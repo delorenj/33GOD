@@ -992,7 +992,10 @@
         "hermes-gw",
         "hook-hub",
         "hindsight",
-        "asm"
+        "asm",
+        "mobile-deploy-hub",
+        "earshot",
+        "shortwave"
       ],
       "kicker": "The agents' desk",
       "title": "Where the agents work.",
@@ -1010,13 +1013,19 @@
             "HERMES",
             "HOOK-HUB",
             "HINDSIGHT",
-            "ASM"
+            "ASM",
+            "MOBILE-DEPLOY-HUB",
+            "EARSHOT",
+            "SHORTWAVE"
           ],
           "components": [
             "hermes-gw",
             "hook-hub",
             "hindsight",
-            "asm"
+            "asm",
+            "mobile-deploy-hub",
+            "earshot",
+            "shortwave"
           ],
           "live": true
         },
@@ -1040,6 +1049,12 @@
             "name": "ASM",
             "role": "The live picture",
             "line": "A live picture of what each agent process is doing."
+          },
+          {
+            "name": "MOBILE LANE",
+            "role": "Phone input and output",
+            "line": "Earshot plays sounds; Shortwave carries dictation; the hub delivers updates.",
+            "detail": "The mobile deploy hub builds and publishes app updates, with in-place installs and version readback. Away devices stay pending for catch-up. Earshot plays sounds on a phone; Shortwave mirrors phone dictation into the focused terminal pane."
           }
         ],
         "figures": [
