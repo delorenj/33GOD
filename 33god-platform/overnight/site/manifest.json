@@ -1033,22 +1033,26 @@
           {
             "name": "HERMES",
             "role": "The gateway",
-            "line": "One gateway hosts every agent profile and its chat bots."
+            "line": "Hosts every agent profile.",
+            "detail": "One gateway hosts every agent profile and its chat bots."
           },
           {
             "name": "HOOK-HUB",
             "role": "The mail slot",
-            "line": "Takes agent hooks and fans them out to handlers."
+            "line": "Fans out agent hooks.",
+            "detail": "Takes agent hooks and fans them out to handlers."
           },
           {
             "name": "HINDSIGHT",
             "role": "Memory",
-            "line": "Long-term memory: agents store and recall project facts."
+            "line": "Remembers across sessions.",
+            "detail": "Long-term memory: agents store and recall project facts."
           },
           {
             "name": "ASM",
             "role": "The live picture",
-            "line": "A live picture of what each agent process is doing."
+            "line": "Shows live agent activity.",
+            "detail": "A live picture of what each agent process is doing."
           },
           {
             "name": "MOBILE LANE",
