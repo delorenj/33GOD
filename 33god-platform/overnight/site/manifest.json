@@ -1056,7 +1056,7 @@
           },
           {
             "name": "MOBILE LANE",
-            "role": "Phone input and output",
+            "role": "Phone I/O",
             "line": "Earshot plays sounds; Shortwave carries dictation; the hub delivers updates.",
             "detail": "The mobile deploy hub builds and publishes app updates, with in-place installs and version readback. Away devices stay pending for catch-up. Earshot plays sounds on a phone; Shortwave mirrors phone dictation into the focused terminal pane."
           }
