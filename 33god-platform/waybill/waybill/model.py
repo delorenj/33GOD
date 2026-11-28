@@ -129,7 +129,7 @@ class Ids:
 # ---------- scrubbing ----------
 
 _SECRET_PATTERNS = [
-    re.compile(r"ops_[A-Za-z0-9_\-]{40,}"),                       # 1Password service tokens
+    re.compile(r"ops_[A-Za-z0-9_\-]{40,}"),                       # DeLoSecrets service tokens
     re.compile(r"\bsk-(?:ant-|or-|proj-)?[A-Za-z0-9_\-]{20,}"),     # OpenAI / Anthropic / OpenRouter
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}"),                    # GitHub
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),                            # AWS access key

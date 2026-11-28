@@ -86,7 +86,7 @@ no ports.
 - `nats-init` must finish before the durable Candystore sidecar starts.
 - Candystore readiness includes PostgreSQL; app liveness alone is insufficient.
 - Plane ingress must verify HMAC over the exact raw request body, select a
-  1Password secret reference by `webhook_id`, and resolve a project route before
+  DeLoSecrets secret reference by `webhook_id`, and resolve a project route before
   publication. Unknown identity, bad signature, or missing route means no event.
 - A healthy Hermes gateway is not proof of dispatch eligibility. The fleet
   registry is a separate route gate: a missing `bloodbank.enabled` means

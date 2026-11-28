@@ -3,7 +3,7 @@ id: op-token-guard
 name: op-token-guard
 role: scheduler
 repo: ../../../.config/zshyzsh/bin/op-token-sync
-description: Self-heals drift in the 1Password service-account token that every service reads.
+description: Self-heals drift in the DeLoSecrets service-account token that every service reads.
 changelog:
   topics:
   - g12
@@ -15,7 +15,7 @@ c4:
   level: component
   parent: onepassword
 status: live
-summary: Self-heals drift in the 1Password service-account token that every service reads.
+summary: Self-heals drift in the DeLoSecrets service-account token that every service reads.
 role_in_system: Prevents a stale token from silently breaking op:// secret reads fleet-wide.
 tech:
 - systemd
@@ -31,7 +31,7 @@ relations:
   kind: calls
   via: ntfy-alert on ExecStopPost when sync fails
   evidence: ~/.config/systemd/user/op-token-guard.service:17
-  anchor: ExecStopPost=/bin/bash -c 'if [ "$EXIT_STATUS" != "0" ]; then /home/delorenj/.local/bin/ntfy-alert --title "1Password token guard FAILED" --priority urgent --ta
+  anchor: ExecStopPost=/bin/bash -c 'if [ "$EXIT_STATUS" != "0" ]; then /home/delorenj/.local/bin/ntfy-alert --title "DeLoSecrets token guard FAILED" --priority urgent --ta
 evidence:
 - systemctl --user list-timers (op-token-guard.timer next Sun 00:01)
 confidence: medium

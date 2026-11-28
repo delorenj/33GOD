@@ -3,7 +3,7 @@ id: redis
 name: Redis
 role: external
 repo: ''
-description: In-memory store for live agent state and the 1Password read cache.
+description: In-memory store for live agent state and the DeLoSecrets read cache.
 changelog:
   topics:
   - g12
@@ -15,7 +15,7 @@ c4:
   level: software-system
   parent: ''
 status: live
-summary: In-memory store for live agent state and the 1Password read cache.
+summary: In-memory store for live agent state and the DeLoSecrets read cache.
 role_in_system: ASM state lives here.
 tech:
 - redis

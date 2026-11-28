@@ -112,7 +112,7 @@ When packaging 33GOD parts for deployment outside the home lab (e.g. a
   durable audit record.
 - **Plane uses one authenticated boundary.** Both self-hosted workspaces target
   `https://n8n.delo.sh/webhook/plane`; raw-body HMAC and `webhook_id` select the
-  per-webhook 1Password secret before provider-neutral publication. The
+  per-webhook DeLoSecrets secret before provider-neutral publication. The
   `automaticai` workspace is a tenant slug, not another infrastructure owner.
 - **Identity is declared, not guessed.** `.project.json` → PJangler supplies
   board-to-repo identity; the org chart Flume writes into the shared Hermes

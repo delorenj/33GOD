@@ -59,7 +59,7 @@ must be set explicitly when this worktree validates against
 ## Configuration boundaries
 
 - Root `_bmad` files use root-relative tokens.
-- Component env files, 1Password references, host systemd configuration,
+- Component env files, DeLoSecrets references, host systemd configuration,
   registries, and provider credentials remain outside root ownership.
 - Three networks and five adopted volumes are declared external so Compose
   cannot silently create replacement identities.

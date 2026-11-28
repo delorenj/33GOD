@@ -53,7 +53,7 @@ configuration boundaries:
   before hosted use.
 - Holocene web reads the optional component-owned
   `holocene/.env.holocene-web`; sensitive inputs originate from its ignored
-  environment/1Password-reference workflow. The host API unit owns
+  environment/DeLoSecrets-reference workflow. The host API unit owns
   `CANDYSTORE_API_URL` and related host-service configuration; unset, holocene-api
   falls back to `CANDYSTORE_URL`, then the `127.0.0.1:8683` port contract that
   `scripts/validate-compose.py` pins for the `candystore-app` publish.
@@ -131,7 +131,7 @@ python3 scripts/cli-launchers.py upgrade --all         # every declared npm-glob
   as an agent shell has them, in a scratch dir whose trusted `mise.toml` pins
   node 20. The third is the one that catches a shim or mise tool shadowing the
   launcher. Limitation: the global mise config's `[env]` runs `op read`; with
-  no 1Password session `mise exec` fails and the probe is skipped with a
+  no DeLoSecrets session `mise exec` fails and the probe is skipped with a
   `W_MISE_PROBE_SKIPPED` warning (never a silent pass; `--no-mise-probe` skips
   it deliberately). Every bin of every package is probed with a no-side-effect
   invocation where one exists (`--version`, `--help`, `--pm-launcher`) and

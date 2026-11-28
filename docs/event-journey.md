@@ -58,7 +58,7 @@ The single active ingress is:
 | Workflow ID | `iMw484J1ZCqKME2C` |
 | Webhook body mode | Raw body enabled |
 | Signature | `X-Plane-Signature`, HMAC-SHA256 over the exact body bytes |
-| Secret selection | `webhook_id` to a 1Password reference; raw secret values are not stored in Git or workflow JSON |
+| Secret selection | `webhook_id` to a DeLoSecrets reference; raw secret values are not stored in Git or workflow JSON |
 | Routing | Plane workspace/board identity to canonical repo/slug registry identity |
 | Publisher provenance | `producer=n8n-plane-webhook`, `source=urn:33god:integration:n8n:plane-webhook` |
 
@@ -105,7 +105,7 @@ sequenceDiagram
 
     P->>W: POST exact JSON bytes + X-Plane-Signature
     W->>V: Preserve raw body
-    V->>V: Select 1Password ref by webhook_id
+    V->>V: Select DeLoSecrets ref by webhook_id
     V->>V: Verify HMAC and resolve workspace/board route
     V->>B: Publish bloodbank.evt.repo.task.created
     B->>C: Durable delivery → POST /events/all

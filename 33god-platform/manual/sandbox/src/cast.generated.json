@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "86f413e3daa8bb29c8bd16c6caf1362cea2f3e68d8aedf20c671d74680339b45",
+  "digest": "59274960bf80d2f4a6560a70f48447dbbda148417218600ba65ade954fafa19c",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -702,7 +702,7 @@
       "aliases": []
     },
     "onepassword": {
-      "name": "1Password",
+      "name": "DeLoSecrets",
       "summary": "Vault holding every credential; services carry references to it, never plaintext.",
       "domain": "G12",
       "first_party": false,
@@ -712,7 +712,7 @@
     },
     "op-token-guard": {
       "name": "op-token-guard",
-      "summary": "Self-heals drift in the 1Password service-account token that every service reads.",
+      "summary": "Self-heals drift in the DeLoSecrets service-account token that every service reads.",
       "domain": "G12",
       "first_party": true,
       "station": null,
@@ -831,7 +831,7 @@
     },
     "redis": {
       "name": "Redis",
-      "summary": "In-memory store for live agent state and the 1Password read cache.",
+      "summary": "In-memory store for live agent state and the DeLoSecrets read cache.",
       "domain": "G12",
       "first_party": false,
       "station": null,

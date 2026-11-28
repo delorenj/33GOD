@@ -51,7 +51,7 @@ they neither produce nor consume the 33GOD contracts.
 1. Events are facts; commands are intent; replies are short-lived request
    correlation, not durable completion evidence.
 2. Plane has one public n8n provenance boundary at `/webhook/plane`.
-3. HMAC uses the exact raw body and chooses a 1Password reference by
+3. HMAC uses the exact raw body and chooses a DeLoSecrets reference by
    `webhook_id` before routing.
 4. `automaticai` is a Plane tenant identity on personal infrastructure, not a
    separate system boundary.

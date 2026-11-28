@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "a8c656b9edffdc24f583e546ddd3a1301efad23410e5048accd905fa301d5d24",
+  "registry_digest": "658723689575590b0b1d7cff5698d113fff09c3cb7fc3e32998a1be41c4cf55b",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1443,7 +1443,7 @@
     },
     {
       "id": "onepassword",
-      "name": "1Password",
+      "name": "DeLoSecrets",
       "kind": "external",
       "first_party": false,
       "domain": "G12",
@@ -1453,7 +1453,7 @@
       "summary": "Vault holding every credential; services carry references to it, never plaintext.",
       "role_in_system": "Services cannot start without their secrets.",
       "tech": [
-        "1password"
+        "DeLoSecrets"
       ],
       "runtime": "Also a local 1Password Connect pair (1pass-op-connect-api-1, 1pass-op-connect-sync-1, v1.8.2) in docker compose project 1pass, plus op-token-guard timer and a Redis read cache (op-cache)",
       "public_card": {}
@@ -1467,7 +1467,7 @@
       "level": "component",
       "parent": "onepassword",
       "status": "live",
-      "summary": "Self-heals drift in the 1Password service-account token that every service reads.",
+      "summary": "Self-heals drift in the DeLoSecrets service-account token that every service reads.",
       "role_in_system": "Prevents a stale token from silently breaking op:// secret reads fleet-wide.",
       "tech": [
         "systemd",
@@ -1700,7 +1700,7 @@
       "level": "software-system",
       "parent": "",
       "status": "live",
-      "summary": "In-memory store for live agent state and the 1Password read cache.",
+      "summary": "In-memory store for live agent state and the DeLoSecrets read cache.",
       "role_in_system": "ASM state lives here.",
       "tech": [
         "redis"

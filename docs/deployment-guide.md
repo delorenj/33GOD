@@ -101,7 +101,7 @@ Document names and sources only; never record secret values.
 | Bloodbank ports | `BLOODBANK_NATS_CLIENT_PORT`, `BLOODBANK_NATS_MONITOR_PORT`, `BLOODBANK_DAPR_PLACEMENT_PORT` | Operator environment/platform defaults |
 | Candystore ports | `CANDYSTORE_POSTGRES_PORT`, `CANDYSTORE_PORT`, `CANDYSTORE_DAPR_HTTP_PORT` | Operator environment/platform defaults |
 | Candystore database | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL` | Candidate has local-development settings; move secrets to ignored env/secret provider before hosted use |
-| Holocene web/API | `HOLOCENE_API_INTERNAL_URL`, `CANDYSTORE_API_URL`, Telegram/HQ keys | Component ignored env, 1Password-reference workflow, and host user unit |
+| Holocene web/API | `HOLOCENE_API_INTERNAL_URL`, `CANDYSTORE_API_URL`, Telegram/HQ keys | Component ignored env, DeLoSecrets-reference workflow, and host user unit |
 | PJangler | `PJ_PROJECT_REGISTRY`, `PJ_SOURCE_SKILL_ROOTS`, `PJ_REGISTRY_PG`, `PJ_AGENT_HOOKS_LAYER`, `PJANGLER_*` overrides | Host user configuration; do not forward the complete host environment |
 
 ## Dependency order and health

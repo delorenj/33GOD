@@ -29,7 +29,7 @@ Equivalent backend commands are `pip install -e '.[dev]'`, `python -m candystore
 
 Runtime variables include `APP_HOST`, `APP_PORT`, `DATABASE_URL`, `SUBSCRIBE_PUBSUB`, `SUBSCRIBE_TOPIC`, `SUBSCRIBE_ROUTE`, `SUBSCRIBE_MODE`, and `LOG_LEVEL`. Compose host ports use `CANDYSTORE_PORT`, `CANDYSTORE_POSTGRES_PORT`, and `CANDYSTORE_DAPR_HTTP_PORT`. UI builds use `VITE_API_URL`.
 
-Entering through mise can link agent files and run `op inject`, which changes local state and requires 1Password. Prefer explicit commands for read-only work.
+Entering through mise can link agent files and run `op inject`, which changes local state and requires DeLoSecrets. Prefer explicit commands for read-only work.
 
 ## Backend Workflow
 

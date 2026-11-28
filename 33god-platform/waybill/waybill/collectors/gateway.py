@@ -11,7 +11,7 @@ Join hint: `attrs._match_llm = {input_tokens, output_tokens, near}` lets the ass
 'subagent' (a sidechain made the call), or 'none' = a background call (ai-title and similar haiku-slot requests) and are
 flagged. Those two classes get no `_match_llm` hint and sync=False.
 
-With ctx.deep the per-request trace `/api/automaticai/traces/<rid>` is fetched (admin PAT from 1Password, held in memory
+With ctx.deep the per-request trace `/api/automaticai/traces/<rid>` is fetched (admin PAT from DeLoSecrets, held in memory
 only, never logged or stored) and attached as attrs.fallback (routing steps and upstream attempts = fallback hops).
 Read-only: SELECTs and HTTP GETs only.
 """
@@ -137,7 +137,7 @@ def match_counterparts(rows: list[dict[str, Any]], calls: list[dict[str, Any]], 
 # =====================================================================================================
 
 def read_pat() -> str | None:
-    """Admin PAT from 1Password. Returned to the caller's memory only; never printed or stored."""
+    """Admin PAT from DeLoSecrets. Returned to the caller's memory only; never printed or stored."""
     try:
         cp = subprocess.run(["op", "read", PAT_REF], capture_output=True, text=True, timeout=15, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -406,7 +406,7 @@ def _deep_traces(ctx: Ctx, frag: Fragment, rows: list[dict[str, Any]], trace_fet
     if fetch is None:
         token = read_pat()
         if not token:
-            frag.gaps.append(Gap(GATEWAY, "gateway traces were not fetched", "the admin PAT could not be read from 1Password", "info"))
+            frag.gaps.append(Gap(GATEWAY, "gateway traces were not fetched", "the admin PAT could not be read from DeLoSecrets", "info"))
             return {}
         fetch = lambda rid: fetch_trace(rid, token)  # noqa: E731
     rids = [r["rid"] for r in rows if r.get("rid")][:150]
