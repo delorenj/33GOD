@@ -48,3 +48,19 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
+cmd coverage help="Read-only: does a board (or a repo's linked board) have a Krebs scope? covered / exempt / uncovered, with the reason" {
+    flag --board help="Board key or id" {
+        arg <KEY>
+    }
+    flag --workspace help="Only boards of this Plane workspace" {
+        arg <W>
+    }
+    flag --repo help="The board bound in PATH/.project.json (not with --board or --workspace)" {
+        arg <PATH>
+    }
+    flag --json help="Machine-readable answer { ok, entries }"
+    flag --registry help="Agents registry path" {
+        arg <PATH>
+    }
+    flag "-h --help" help="Show usage"
+}

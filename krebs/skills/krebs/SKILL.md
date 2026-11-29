@@ -9,6 +9,8 @@ Source of truth: `~/code/33GOD/krebs/spec/lifecycle.v2.yaml` (rules) and
 `~/code/33GOD/krebs/docs/lifecycle.md` (explanation). If this file and the spec disagree, the spec
 wins. Krebs retires Momo: no nine-lane boards, no prompt-driven dispatch, no WIP-by-prose.
 
+A repo with a linked Plane board and no scope gets one from pj (`pj migrate fleet.krebs-scope`, which runs `flume hire pm`, and `pj init` does it for every new project); `krebs coverage --repo <path>` says whether a repo is covered, exempt (client workspace, TIKT, `plane.krebs: false`, not Plane, not active) or uncovered.
+
 ## Lanes: stock five, everywhere
 
 | Lane | Meaning |

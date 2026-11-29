@@ -5,6 +5,7 @@
 //                [--registry PATH] [--journal PATH]
 //   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
+//   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
 //
 // `krebs tick` is the only Todo -> In Progress dispatcher. Candybar runs it
 // (krebs/.candybars/krebs-tick.candybar.toml) as the backstop; `krebs watch`
@@ -20,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadBloodbank, loadDurable, loadPlane, natsUrl, realPublisher } from "../tick/deps.mjs";
 import { scopesFromRegistry } from "../tick/registry.mjs";
+import { boardCoverage, formatCoverage, registryCoverage, repoCoverage } from "../tick/coverage.mjs";
 import { runTick } from "../tick/run.mjs";
 import { Journal, TURN_WINDOW_MS, boardTurnSends, defaultJournalPath, lastBoardTurns, sentCommands, stateDir } from "../tick/journal.mjs";
 import { activityWindows, quietWindows } from "../tick/quiet.mjs";
@@ -37,6 +39,7 @@ Usage:
   krebs tick [--board KEY] [--dry-run] [--json] [--verbose] [--trigger KIND] [--registry PATH] [--journal PATH]
   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
   krebs watch [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
+  krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
 
 tick: for every scope in ~/.hermes/agents-registry.yaml (a row with a plane
 board, or board + scope_label), repair the lifecycle invariants, then dispatch
@@ -65,6 +68,18 @@ the board for the moment it ends; a held tick.lock retries (bounded). Krebs's ow
 recognised in the journal and do not start a run. Writes ~/.local/state/krebs/watch.json (status reads it).
   --trigger KIND  recorded on the journal's tick line (default "schedule", Candybar); watch passes
                   plane-edit | turn-ended | quiet-window
+
+coverage: read-only, registry only (no Plane, no NATS, no journal). Does a board have a Krebs scope?
+For a board (--board KEY: identifier or board id) or the board a repo's .project.json binds (--repo PATH),
+it answers covered (a scope exists: the agent is named), exempt (client workspace, exempt board, plane.krebs
+false, a fenced repo, a non-Plane provider, an unlinked board, a project that is not active: with the reason)
+or uncovered (eligible, no scope: 'flume hire pm' in that repo gives it one; pj does it, rule
+fleet.krebs-scope). With neither flag it lists every board the registry's plane blocks name.
+  --board KEY      one board (a bare key cannot be judged for its workspace; --repo can)
+  --workspace W    only boards of this Plane workspace (with --board or on its own)
+  --repo PATH      the board bound in PATH/.project.json (not with --board or --workspace)
+  --json           { ok, entries: [ {board, boardId, workspace, status, agent, agents, reason, repo?} ] }
+Exit: 0 whatever the answer (the status says it), 1 the registry could not be read, 2 usage error.
 
 status: read-only (no Plane write, no publish, no lock, no journal write). Runs the tick's own
 dry-run plan and adds what the plan cannot say: per scope, the turns in flight right now
@@ -274,6 +289,17 @@ async function status(flags) {
   return { code: 0, status: result, detail, compact: !flags.board && !focusKey };
 }
 
+/** `krebs coverage`: read-only and registry-only. Never loads Plane, opens NATS or touches the journal. */
+async function coverage(flags) {
+  const bb = loadBloodbank();
+  const registryPath = flags.registry || bb.registry.hermesRegistryPath();
+  const registry = await bb.registry.loadHermesRegistry(registryPath);
+  const opts = { activation: bb.registry.bloodbankActivation };
+  if (flags.repo) return [repoCoverage(registry, flags.repo, opts)];
+  if (flags.board) return [boardCoverage(registry, { ...opts, board: flags.board, workspace: flags.workspace })];
+  return registryCoverage(registry, { ...opts, workspace: flags.workspace });
+}
+
 const logLine = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
 
 /**
@@ -387,7 +413,7 @@ async function main() {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
-  if (command !== "tick" && command !== "status" && command !== "watch") {
+  if (command !== "tick" && command !== "status" && command !== "watch" && command !== "coverage") {
     process.stderr.write(`krebs: unknown command ${JSON.stringify(command)}\n\n${USAGE}\n`);
     return 2;
   }
@@ -403,6 +429,8 @@ async function main() {
         json: { type: "boolean" },
         verbose: { type: "boolean" },
         ticket: { type: "string" },
+        workspace: { type: "string" },
+        repo: { type: "string" },
         trigger: { type: "string" },
         "trigger-detail": { type: "string" },
         consumer: { type: "string" },
@@ -419,6 +447,20 @@ async function main() {
     process.stderr.write(`krebs status: --dry-run and --verbose are tick flags (status is always read-only)\n\n${USAGE}\n`);
     return 2;
   }
+  if (command !== "coverage" && (flags.workspace || flags.repo)) {
+    process.stderr.write(`krebs ${command}: --workspace and --repo belong to coverage\n\n${USAGE}\n`);
+    return 2;
+  }
+  if (command === "coverage") {
+    if (flags["dry-run"] || flags.verbose || flags.ticket || flags.journal || flags.consumer || flags.trigger || flags["trigger-detail"]) {
+      process.stderr.write(`krebs coverage: takes --board, --workspace, --repo, --registry and --json only\n\n${USAGE}\n`);
+      return 2;
+    }
+    if (flags.repo && (flags.board || flags.workspace)) {
+      process.stderr.write(`krebs coverage: --repo names the board itself; do not combine it with --board or --workspace\n\n${USAGE}\n`);
+      return 2;
+    }
+  }
   if (command !== "tick" && (flags.trigger || flags["trigger-detail"])) {
     process.stderr.write(`krebs ${command}: --trigger belongs to tick\n\n${USAGE}\n`);
     return 2;
@@ -434,6 +476,18 @@ async function main() {
   if (flags.help) {
     process.stdout.write(`${USAGE}\n`);
     return 0;
+  }
+  if (command === "coverage") {
+    try {
+      const result = await coverage(flags);
+      emit(json, { ok: true, entries: result }, formatCoverage(result));
+      return 0;
+    } catch (err) {
+      const msg = String(err?.message ?? err);
+      if (json) emit(true, { ok: false, error: msg }, "");
+      else process.stderr.write(`krebs coverage: ${msg}\n`);
+      return 1;
+    }
   }
   if (command === "watch") {
     try {
