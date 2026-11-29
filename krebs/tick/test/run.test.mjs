@@ -42,6 +42,48 @@ function toltBoard() {
   };
 }
 
+test("PM-only registry dispatches routed delegation on two boards", async () => {
+  const registry = registryFixture();
+  registry.agents = { "solo-pm": registry.agents["solo-pm"], "other-pm": registry.agents["other-pm"] };
+  registry.agents["solo-pm"].role = "PM";
+  const boards = {
+    [SOLO]: { issues: [issue({ seq: 11, labels: ["lifecycle:triaged"] })] },
+    [OTHER]: { issues: [issue({ seq: 12, labels: ["lifecycle:triaged"] })] },
+  };
+  const { publish, run } = setup({ boards, registry });
+  const report = await run();
+  assert.equal(report.ok, true, JSON.stringify(report.scopes.map((s) => s.errors)));
+  const byAgent = Object.fromEntries(publish.sent.map((c) => [c.data.target_agent_id, c.data.prompt]));
+  assert.deepEqual(Object.keys(byAgent).sort(), ["other-pm", "solo-pm"]);
+  for (const id of ["solo-pm", "other-pm"]) {
+    const prompt = byAgent[id];
+    assert.match(prompt, new RegExp(`Routed recipient: ${id} \\(registered PM\\)`));
+    assert.match(prompt, /Delegate the coding to a supervised coding worker/);
+    assert.match(prompt, /independent code review from someone who did not implement it/);
+    assert.match(prompt, /PM charter forbids editing application code yourself/);
+    assert.match(prompt, /Todo-to-In Progress dispatch/);
+    assert.match(prompt, /not a wrong-role reason/);
+    assert.match(prompt, /normal hold with the concrete blocker/);
+    assert.equal(prompt.match(/Routed recipient:/g)?.length, 1);
+  }
+  assert.match(byAgent["solo-pm"], /REQUIRES review/);
+  assert.match(byAgent["other-pm"], /NO review step/);
+});
+
+test("coding-role registry fixture keeps the ordinary implementation prompt", async () => {
+  const registry = registryFixture();
+  registry.agents = { "tolt-director": { ...registry.agents["tolt-director"], role: "developer" } };
+  const boards = { [TOLT]: { issues: [issue({ seq: 13, labels: ["lifecycle:triaged", "repo:tolt"] })] } };
+  const { publish, run } = setup({ boards, registry });
+  const report = await run();
+  assert.equal(report.ok, true, JSON.stringify(report.scopes.map((s) => s.errors)));
+  assert.equal(publish.sent.length, 1);
+  const prompt = publish.sent[0].data.prompt;
+  assert.equal(publish.sent[0].data.target_agent_id, "tolt-director");
+  assert.match(prompt, /Krebs has just dispatched it to you/);
+  assert.doesNotMatch(prompt, /Routed recipient:|PM charter forbids|supervised coding worker/);
+});
+
 test("shared board: each scope sees only the tickets routed to it, and dispatches to its own agent", async () => {
   const { plane, publish, run } = setup({ boards: toltBoard(), board: "TOLT" });
   const report = await run();
@@ -78,6 +120,7 @@ test("shared board: each scope sees only the tickets routed to it, and dispatche
   assert.equal(byTicket["TOLT-6"].data.target_agent_id, "tolt-pm");
   assert.equal(byTicket["TOLT-4"].data.target_agent_id, "lost-things-forge-pm");
   assert.equal(byTicket["TOLT-5"].data.target_agent_id, "tolt-director");
+  assert.doesNotMatch(byTicket["TOLT-5"].data.prompt, /Routed recipient:|PM charter forbids/);
   for (const c of publish.sent.filter((x) => x.data.context.reason !== "ticket-review")) {
     assert.equal(c.type, COMMAND_TYPE);
     assert.equal(c.kind, "command");

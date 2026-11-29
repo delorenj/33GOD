@@ -190,6 +190,7 @@ export function scopesFromRegistry(registry, { activation, executionMode = execu
     const wip = launch.mode === "polish" ? Math.max(rowWip, launch.polishWip ?? POLISH_DEFAULT_WIP) : rowWip;
     scopes.push({
       agentId,
+      role: text(row.role).toLowerCase() || null,
       repo: text(row.repo) || null,
       profileName: text(row.profile_name),
       projectPath,
