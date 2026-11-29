@@ -947,7 +947,12 @@ if not pid and ident:
     pid=next((p["id"] for p in rows if (p.get("identifier") or "").upper()==ident), "")
 print(pid)')"
     LIVE_IDENTIFIER=""
+    # PJAN-172: say whether THIS call made the board. `pj init` applies the
+    # standard schema (default state included) only to a board it just created
+    # and knows to be empty; an existing board it linked is never touched.
+    BOARD_CREATED=false
     if [ -n "$EXIST" ]; then PID="$EXIST"; else
+      BOARD_CREATED=true
       CREATED="$(api POST "projects/" \
         "$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"identifier":sys.argv[2],"description":sys.argv[3]}))' "$NAME" "$IDENT" "$DESC")")"
       PID="$(printf '%s' "$CREATED" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))')"
@@ -961,8 +966,8 @@ try: print(str(json.load(sys.stdin).get("identifier") or ""))
 except Exception: print("")')"
     fi
     [ -n "$LIVE_IDENTIFIER" ] || die "live Plane project omitted its authoritative identifier"
-    printf '{"board_id":"%s","board_url":"%s/%s/projects/%s/issues/","identifier":"%s"}\n' \
-      "$PID" "$BASE" "$WS" "$PID" "$LIVE_IDENTIFIER"
+    printf '{"board_id":"%s","board_url":"%s/%s/projects/%s/issues/","identifier":"%s","created":%s}\n' \
+      "$PID" "$BASE" "$WS" "$PID" "$LIVE_IDENTIFIER" "$BOARD_CREATED"
     ;;
 
   create_issue)
