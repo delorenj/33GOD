@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { boardCoverage, formatCoverage, registryCoverage, repoBinding, repoCoverage } from "../coverage.mjs";
+import { boardCoverage, formatCoverage, registryCoverage, repoBinding, repoCoverage, withPlaneState } from "../coverage.mjs";
 import { loadBloodbank } from "../deps.mjs";
 import { registryFixture, tempDir, SOLO, TOLT } from "./helpers.mjs";
 
@@ -206,4 +206,28 @@ test("cli coverage: usage errors exit 2; an unreadable registry exits 1 with JSO
 test("cli coverage: help and the usage spec list it", () => {
   assert.match(run(["--help"]).stdout, /krebs coverage \[--board KEY\] \[--workspace W\] \[--repo PATH\]/);
   assert.match(run(["--usage-spec"]).stdout, /cmd coverage /);
+});
+
+test("coverage: an archived or deleted Plane board is exempt, a live one stays uncovered, a failed read is flagged", async () => {
+  const base = { status: "uncovered", board: "X", boardId: "b-x", workspace: "33god", reason: "no agents-registry row names board X" };
+  const archived = await withPlaneState([base], async () => ({ archived_at: "2026-11-20T05:42:51Z" }));
+  assert.equal(archived[0].status, "exempt");
+  assert.match(archived[0].reason, /archived on Plane \(2026-11-20\)/);
+  const gone = await withPlaneState([base], async () => { const e = new Error("404 Not Found"); e.status = 404; throw e; });
+  assert.equal(gone[0].status, "exempt");
+  assert.match(gone[0].reason, /no longer exists/);
+  const live = await withPlaneState([base], async () => ({ archived_at: null }));
+  assert.equal(live[0].status, "uncovered");
+  const down = await withPlaneState([base], async () => { throw new Error("ECONNREFUSED"); });
+  assert.equal(down[0].status, "uncovered");
+  assert.equal(down[0].plane, "unchecked");
+  const covered = { ...base, status: "covered" };
+  assert.equal((await withPlaneState([covered], async () => { throw new Error("must not be called"); }))[0].status, "covered");
+});
+
+test("coverage: a board whose only owner is retired is exempt and points at flume rehire", () => {
+  const reg = registryWith({ "old-pm": row("old-pm", { workspace: "33god", identifier: "OLD", project_id: "b-old" }, { status: "retired" }) });
+  const e = boardCoverage(reg, { ...opts, board: "OLD", workspace: "33god" });
+  assert.equal(e.status, "exempt");
+  assert.match(e.reason, /flume rehire old-pm/);
 });

@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadBloodbank, loadDurable, loadPlane, natsUrl, realPublisher } from "../tick/deps.mjs";
 import { scopesFromRegistry } from "../tick/registry.mjs";
-import { boardCoverage, formatCoverage, registryCoverage, repoCoverage } from "../tick/coverage.mjs";
+import { boardCoverage, formatCoverage, registryCoverage, repoCoverage, withPlaneState } from "../tick/coverage.mjs";
 import { runTick } from "../tick/run.mjs";
 import { Journal, TURN_WINDOW_MS, boardTurnSends, defaultJournalPath, lastBoardTurns, sentCommands, stateDir } from "../tick/journal.mjs";
 import { activityWindows, quietWindows } from "../tick/quiet.mjs";
@@ -69,7 +69,7 @@ recognised in the journal and do not start a run. Writes ~/.local/state/krebs/wa
   --trigger KIND  recorded on the journal's tick line (default "schedule", Candybar); watch passes
                   plane-edit | turn-ended | quiet-window
 
-coverage: read-only, registry only (no Plane, no NATS, no journal). Does a board have a Krebs scope?
+coverage: read-only (registry, then one Plane read per uncovered board; no NATS, no journal). Does a board have a Krebs scope?
 For a board (--board KEY: identifier or board id) or the board a repo's .project.json binds (--repo PATH),
 it answers covered (a scope exists: the agent is named), exempt (client workspace, exempt board, plane.krebs
 false, a fenced repo, a non-Plane provider, an unlinked board, a project that is not active: with the reason)
@@ -289,15 +289,28 @@ async function status(flags) {
   return { code: 0, status: result, detail, compact: !flags.board && !focusKey };
 }
 
-/** `krebs coverage`: read-only and registry-only. Never loads Plane, opens NATS or touches the journal. */
+/**
+ * `krebs coverage`: read-only. Registry first; an `uncovered` board is then read
+ * once on Plane, so an archived or deleted board is exempt, not a hire. Never
+ * opens NATS or touches the journal. KREBS_COVERAGE_NO_PLANE=1 skips the read.
+ */
 async function coverage(flags) {
   const bb = loadBloodbank();
   const registryPath = flags.registry || bb.registry.hermesRegistryPath();
   const registry = await bb.registry.loadHermesRegistry(registryPath);
   const opts = { activation: bb.registry.bloodbankActivation };
-  if (flags.repo) return [repoCoverage(registry, flags.repo, opts)];
-  if (flags.board) return [boardCoverage(registry, { ...opts, board: flags.board, workspace: flags.workspace })];
-  return registryCoverage(registry, { ...opts, workspace: flags.workspace });
+  const entries = flags.repo ? [repoCoverage(registry, flags.repo, opts)]
+    : flags.board ? [boardCoverage(registry, { ...opts, board: flags.board, workspace: flags.workspace })]
+      : registryCoverage(registry, { ...opts, workspace: flags.workspace });
+  if (process.env.KREBS_COVERAGE_NO_PLANE === "1" || !entries.some((e) => e.status === "uncovered" && e.boardId)) return entries;
+  let project;
+  try {
+    const { plane } = await loadPlane();
+    project = (ws, board) => plane.project(ws, board);
+  } catch (err) {
+    project = async () => { throw new Error(`Plane client unavailable: ${String(err?.message ?? err).split("\n")[0]}`); };
+  }
+  return withPlaneState(entries, project);
 }
 
 const logLine = (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);

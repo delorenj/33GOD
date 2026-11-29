@@ -1,13 +1,16 @@
 // `krebs coverage`: does a board have a Krebs scope, and if not, may it have one?
 //
-// Read-only and registry-only: no Plane, no NATS, no journal. Eligibility is
+// Read-only: the registry decides, then the CLI reads each uncovered board once
+// on Plane (withPlaneState: archived or deleted boards are exempt). No NATS, no
+// journal. Eligibility is
 // Krebs's decision (spec out_of_scope, tick/registry.mjs), so this module asks
 // scopesFromRegistry and its constants instead of keeping a second list:
 //
 //   covered    a scope owns the board (a registry row `scopesFromRegistry` accepts)
 //   exempt     Krebs will never own it: client workspace, exempt board, plane.krebs
 //              false, a fenced repo, a non-Plane provider, an unlinked board, a
-//              project that is not active
+//              project that is not active, a retired owner (flume rehire), a board
+//              archived or deleted on Plane
 //   uncovered  eligible and nobody owns it: `flume hire pm` would give it a scope
 //
 // A repo's board comes from its `.project.json` ticket_provider. A bare
@@ -29,7 +32,7 @@ const mapping = (value) => (value !== null && typeof value === "object" && !Arra
 const same = (a, b) => text(a).toLowerCase() === text(b).toLowerCase();
 
 /** Skipped-row reasons (registry.mjs wording) that mean "the owner keeps Krebs out", not "nobody got round to it". */
-const EXEMPT_SKIP = [/^plane\.krebs is false/, /^client workspace /, /is out of scope/, /^fenced: /];
+const EXEMPT_SKIP = [/^plane\.krebs is false/, /^client workspace /, /is out of scope/, /^fenced: /, /^retired /];
 
 function entry(fields) {
   return { board: null, boardId: null, workspace: null, status: UNCOVERED, agent: null, agents: [], reason: "", ...fields };
@@ -70,7 +73,11 @@ export function boardCoverage(registry, { board, workspace, identifier, activati
     return entry({ ...base, status: EXEMPT, reason: `board ${shown} is out of scope (owner keeps its own lanes)` });
   }
   const exemptRow = skipped.find((s) => EXEMPT_SKIP.some((re) => re.test(s.why)));
-  if (exemptRow) return entry({ ...base, status: EXEMPT, reason: `${exemptRow.agentId}: ${exemptRow.why}` });
+  if (exemptRow) {
+    // A retired owner comes back with `flume rehire`, never a fresh `flume hire`.
+    const hint = /^retired /.test(exemptRow.why) ? ` (bring it back with flume rehire ${exemptRow.agentId})` : "";
+    return entry({ ...base, status: EXEMPT, reason: `${exemptRow.agentId}: ${exemptRow.why}${hint}` });
+  }
 
   if (!matchedRows) {
     return entry({ ...base, reason: `no agents-registry row names board ${shown ?? board}` });
@@ -141,6 +148,30 @@ export function registryCoverage(registry, { workspace, ...opts } = {}) {
   return [...boards.values()]
     .map((b) => boardCoverage(registry, { ...opts, ...b }))
     .sort((a, b) => String(a.board).localeCompare(String(b.board)));
+}
+
+/**
+ * The board itself must still exist on Plane: an archived or deleted board is
+ * dead, so it is exempt rather than a hire. Only `uncovered` entries with a board
+ * id are checked (one project read each). `project(ws, boardId)` is the pilot
+ * Plane client's read; it throws with a status on 404. A failed read leaves the
+ * entry uncovered and says Plane was not checked, so callers can decide.
+ */
+export async function withPlaneState(entries, project) {
+  const out = [];
+  for (const e of entries) {
+    if (e.status !== UNCOVERED || !e.boardId) { out.push(e); continue; }
+    try {
+      const p = await project(e.workspace || DEFAULT_WORKSPACE, e.boardId);
+      if (p?.archived_at) out.push({ ...e, status: EXEMPT, reason: `board ${e.board} is archived on Plane (${String(p.archived_at).slice(0, 10)})` });
+      else out.push(e);
+    } catch (err) {
+      const status = err?.status ?? err?.statusCode ?? (/\b404\b/.test(String(err?.message)) ? 404 : undefined);
+      if (status === 404) out.push({ ...e, status: EXEMPT, reason: `board ${e.board} no longer exists on Plane (404)` });
+      else out.push({ ...e, plane: "unchecked", reason: `${e.reason}; Plane not checked (${String(err?.message ?? err).split("\n")[0]})` });
+    }
+  }
+  return out;
 }
 
 /** Plain-text report for one or more entries. */

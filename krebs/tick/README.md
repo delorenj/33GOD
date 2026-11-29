@@ -50,7 +50,7 @@ Row knobs: `plane.wip` (non-negative integer, default 2) and `plane.review` (whe
 
 ### Coverage: which boards have a scope
 
-`krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json]` is read-only and registry-only (no Plane, no NATS, no journal, no lock). It answers, per board, from the same `scopesFromRegistry` and the same exemption constants the tick uses (`tick/coverage.mjs`):
+`krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json]` is read-only (no Plane write, no NATS, no journal, no lock). It reads the registry, then reads each still-uncovered board once on Plane: an archived or deleted board is `exempt`, and a board whose only owner is retired is `exempt` with a `flume rehire` hint, so pj never hires for a dead board (`KREBS_COVERAGE_NO_PLANE=1` skips the Plane read). It answers, per board, from the same `scopesFromRegistry` and the same exemption constants the tick uses (`tick/coverage.mjs`):
 
 - **covered**: a scope owns the board; the agent is named.
 - **exempt**: Krebs never owns it, with the reason: a client workspace (`CLIENT_WORKSPACES`), an exempt board (`EXEMPT_BOARDS`, TIKT), `plane.krebs: false`, a fenced repo, and, for `--repo` (judged from `.project.json`), a non-Plane provider, an unlinked board, or a project whose `status` is not `active`.
