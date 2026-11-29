@@ -87,8 +87,10 @@ Stuck mid-work: `+lifecycle:needs-input` (question as a comment) or `+lifecycle:
 it waits on; record the blocker as a Plane relation, `px link add A B --blocks`). The lane stays In
 Progress and the ticket stops holding a slot, so krebs can dispatch the next one. Park, do not tunnel.
 The relation is what wakes it: once every `blocked_by` ticket is Done or Cancelled, krebs removes
-`lifecycle:blocked` and the ticket re-enters the flow. A blocked label with no relation never wakes; if
-the wait is on a person or an outside event, say so with `lifecycle:needs-input` instead.
+`lifecycle:blocked` and the ticket re-enters the flow. A blocked label with no relation lapses after 3
+quiet days: krebs lifts it and the ticket gets a turn (at most once a week). If the wait is on a person,
+use `lifecycle:needs-input`; if it is on something outside Plane (an inbox, a store review), give it a
+Candybar that removes the hold when the answer arrives (play-closed-test-coordinator's reply watch).
 
 ## Verdict giver (the PM)
 

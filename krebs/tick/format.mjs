@@ -68,7 +68,10 @@ export function formatReport(report, { verbose = false } = {}) {
     if ((s.parks ?? []).length) lines.push(`  parked (looping board turns): ${list(s.parks, (p) => `${p.key} ${p.kind} x${p.attempts} ${p.result ?? "?"}${p.why ? ` (${p.why})` : ""}${p.error ? ` (${p.error})` : ""}`)}`);
     if (s.waiting.length) lines.push(`  queued: ${s.waiting.join(", ")}`);
     if (s.blocked.length) lines.push(`  blocked: ${list(s.blocked, (b) => `${b.key} (${b.why})`)}`);
-    if ((s.wakes ?? []).length) lines.push(`  woken (every blocker finished): ${list(s.wakes, (w) => `${w.key} ${w.result ?? "?"} (${w.blockers.join(", ")})${w.error ? ` (${w.error})` : ""}`)}`);
+    const finishedWakes = (s.wakes ?? []).filter((w) => !w.unnamed);
+    const lapsed = (s.wakes ?? []).filter((w) => w.unnamed);
+    if (finishedWakes.length) lines.push(`  woken (every blocker finished): ${list(finishedWakes, (w) => `${w.key} ${w.result ?? "?"} (${w.blockers.join(", ")})${w.error ? ` (${w.error})` : ""}`)}`);
+    if (lapsed.length) lines.push(`  lapsed (blocked on nothing named, 3+ quiet days): ${list(lapsed, (w) => `${w.key} ${w.result ?? "?"}${w.error ? ` (${w.error})` : ""}`)}`);
     if ((s.holdsUnnamed ?? []).length) lines.push(`  blocked on nothing named (no blocked_by relation): ${s.holdsUnnamed.map((h) => h.key).join(", ")}`);
     if (s.excluded.length) lines.push(`  todo not dispatchable: ${list(s.excluded, (e) => `${e.key} (${e.why})`)}`);
     for (const w of s.warnings) lines.push(`  warning: ${w}`);

@@ -131,7 +131,7 @@ test("a Todo ticket woken this tick is dispatched on the same tick", async () =>
 });
 
 test("re-blocked on the same finished blockers after a wake: reported, not woken again", async () => {
-  const journal = new MemoryJournal([{ ts: minsAgo(60 * 24), action: "hold.wake", ok: true, key: "OTH-1", ticket_id: "i-1" }]);
+  const journal = new MemoryJournal([{ ts: minsAgo(60 * 24), action: "hold.wake", ok: true, key: "OTH-1", ticket_id: "i-1", blockers: ["OTH-8 Done", "OTH-9 Cancelled", "#77 Done"] }]);
   const { plane, run } = setup({ boards: board(), journal });
   const s = scopeOf(await run());
   assert.deepEqual(s.wakes.map((w) => [w.key, w.result]), [["OTH-1", "re-blocked"]]);
@@ -160,4 +160,65 @@ test("unreadable relations leave the hold alone; a scope never reads more than t
   assert.equal(s.wakes.length, 0);
   assert.ok(s.warnings.some((w) => /relations unreadable/.test(w)));
   assert.deepEqual(plane.writes(), []);
+});
+
+test("a hold that names no blocker lapses after 3 quiet days: label off, one comment, journal reason unnamed", async () => {
+  const boards = {
+    [OTHER]: {
+      issues: [
+        issue({ seq: 1, state: "ip", labels: ["lifecycle:triaged", "lifecycle:blocked"], updated: minsAgo(60 * 24 * 3 + 30) }), // quiet 3 days: lapses
+        issue({ seq: 2, state: "ip", labels: ["lifecycle:triaged", "lifecycle:blocked"], updated: minsAgo(60 * 24 * 2) }), // quiet 2 days: reported only
+      ],
+    },
+  };
+  const { plane, journal, run } = setup({ boards });
+  const report = await run();
+  const s = scopeOf(report);
+  assert.deepEqual(s.wakes.map((w) => [w.key, w.result, w.unnamed]), [["OTH-1", "woken", true]]);
+  assert.deepEqual(s.holdsUnnamed.map((h) => h.key).sort(), ["OTH-1", "OTH-2"]);
+  assert.ok(!labelsOf(plane, "i-1").includes(labelId("lifecycle:blocked")));
+  assert.ok(labelsOf(plane, "i-2").includes(labelId("lifecycle:blocked")));
+  const comments = plane.calls.filter((c) => c.method === "comment");
+  assert.equal(comments.length, 1);
+  assert.match(comments[0].html, /named no blocker .* for 3 days/);
+  assert.deepEqual(journal.read().filter((e) => e.action === "hold.wake").map((e) => [e.key, e.reason, e.ok]), [["OTH-1", "unnamed", true]]);
+  assert.match(formatReport(report), /lapsed \(blocked on nothing named, 3\+ quiet days\): OTH-1 woken/);
+  assert.doesNotMatch(formatReport(report), /woken \(every blocker finished\)/);
+});
+
+test("a lapsed hold blocked again on nothing named inside 7 days is reported, not lifted again", async () => {
+  const journal = new MemoryJournal([{ ts: minsAgo(60 * 24 * 4), action: "hold.wake", ok: true, reason: "unnamed", key: "OTH-1", ticket_id: "i-1" }]);
+  const boards = { [OTHER]: { issues: [issue({ seq: 1, state: "ip", labels: ["lifecycle:blocked"], updated: minsAgo(60 * 24 * 3 + 30) })] } };
+  const { plane, run } = setup({ boards, journal });
+  const s = scopeOf(await run());
+  assert.deepEqual(s.wakes.map((w) => [w.key, w.result]), [["OTH-1", "re-blocked"]]);
+  assert.ok(s.warnings.some((w) => /OTH-1: blocked again on nothing named .* name what it waits on/.test(w)), s.warnings.join("\n"));
+  assert.deepEqual(plane.writes(), []);
+});
+
+test("a lapse answered with a relation is woken when that blocker closes, inside the 7-day window", async () => {
+  const journal = new MemoryJournal([{ ts: minsAgo(60 * 24 * 2), action: "hold.wake", ok: true, reason: "unnamed", blockers: [], key: "OTH-1", ticket_id: "i-1" }]);
+  const boards = {
+    [OTHER]: {
+      issues: [issue({ seq: 1, state: "ip", labels: ["lifecycle:blocked"], updated: OLD }), issue({ seq: 8, state: "done" })],
+      relations: { "i-1": { blocked_by: [{ project_id: OTHER, issue_id: "i-8" }] } },
+    },
+  };
+  const { plane, run } = setup({ boards, journal });
+  const s = scopeOf(await run());
+  assert.deepEqual(s.wakes.map((w) => [w.key, w.result]), [["OTH-1", "woken"]]);
+  assert.ok(!labelsOf(plane, "i-1").includes(labelId("lifecycle:blocked")));
+});
+
+test("a wake followed by a new blocker that has since closed is woken again", async () => {
+  const journal = new MemoryJournal([{ ts: minsAgo(60 * 24), action: "hold.wake", ok: true, blockers: ["OTH-8 Done"], key: "OTH-1", ticket_id: "i-1" }]);
+  const boards = {
+    [OTHER]: {
+      issues: [issue({ seq: 1, state: "ip", labels: ["lifecycle:blocked"], updated: OLD }), issue({ seq: 8, state: "done" }), issue({ seq: 9, state: "done" })],
+      relations: { "i-1": { blocked_by: [{ project_id: OTHER, issue_id: "i-8" }, { project_id: OTHER, issue_id: "i-9" }] } },
+    },
+  };
+  const { run } = setup({ boards, journal });
+  const s = scopeOf(await run());
+  assert.deepEqual(s.wakes.map((w) => [w.key, w.result]), [["OTH-1", "woken"]]);
 });

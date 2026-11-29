@@ -29,7 +29,7 @@
 #      Candystore, and the triage quiet window drops from 10 minutes to 2.
 #
 # Human-readable companion: ../docs/lifecycle.md.
-spec_version: 2.6.0
+spec_version: 2.7.0
 
 lanes:                       # exact Plane state names; order is the board order
   - {name: Backlog,     group: backlog,   default: true}
@@ -61,7 +61,7 @@ labels:                      # lifecycle labels; every board carries all seven
   lifecycle:blocked:
     meaning: waiting on another ticket or an external thing (record the blocker as a Plane relation)
     set_by: [any turn]
-    cleared_by: [whoever clears the blocker, krebs tick once every blocked_by ticket is finished (holds.wake)]
+    cleared_by: [whoever clears the blocker, "krebs tick once every blocked_by ticket is finished, or after 3 quiet days when none is named (holds.wake)"]
   agent:failed:
     meaning: an agent turn on this ticket failed and nobody has looked yet
     set_by: [lane errors]
@@ -165,8 +165,8 @@ holds:                       # added 2026-11-29: a hold the relation already ans
     who: a Todo or In Progress ticket whose ONLY hold label is lifecycle:blocked, not an epic, no agent:working, unchanged for 30 minutes
     when: it has at least one blocked_by relation and every blocked_by ticket (this board or another) is in the completed or cancelled group
     does: one write removes lifecycle:blocked (other labels and the lane stay) and one comment names the finished blockers; In Progress then goes to Todo through orphans.release, Todo is a dispatch candidate on the same tick
-    unnamed: a lifecycle:blocked ticket with no blocked_by relation is never woken; the tick lists it as blocked on nothing named
-    loop_guard: a ticket Krebs woke in the last 7 days and that is blocked again on finished blockers is not woken again; the tick warns instead
+    unnamed: a lifecycle:blocked ticket with no blocked_by relation is listed as blocked on nothing named; unchanged for 3 days it lapses (added 2.7.0, 43 such holds on 2026-11-29 that nothing could lift) - the same single write removes the label, one comment says it named no blocker and how to hold it properly (a relation, needs-input, or a Candybar that lifts it), journal hold.wake with reason unnamed
+    loop_guard: a ticket Krebs woke or lapsed in the last 7 days and that is blocked again with nothing new (on nothing named, or only on blockers already finished at that wake) is not woken again; the tick warns instead, so a hold that really waits gets at most one turn a week. A lapse answered with a blocked_by relation, or a newly named blocker that has since finished, is woken as usual
     caps: relations read for at most 6 held tickets per scope per tick (a window that moves every 10 minutes, so every held ticket is read within ceil(n/6) ticks); at most 12 wakes per tick
     unreadable: relations or a blocker state that cannot be read leave the hold alone
   journal: hold.wake
