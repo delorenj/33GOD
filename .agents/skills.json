@@ -5,8 +5,7 @@
     "automaticai-gateway-ops",
     "crank-engine",
     "litellm-fallback-ladders",
-    "typesafe-ai",
-    "g33-33god-integration"
+    "typesafe-ai"
   ],
   "exclude": [
     "bmad-advanced-elicitation",
