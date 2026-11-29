@@ -4,6 +4,7 @@ The Krebs lifecycle v2 dispatcher ([spec](../spec/lifecycle.v2.yaml), [explainer
 
 ```bash
 node ~/code/33GOD/krebs/bin/krebs.mjs status --board PX         # what is happening, and when each ticket moves
+node ~/code/33GOD/krebs/bin/krebs.mjs coverage --repo ~/code/foo  # does this repo's linked board have a scope?
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --dry-run            # read-only plan, every scope
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --dry-run --board TOLT --verbose
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --json               # what Candybar runs (live)
@@ -46,6 +47,16 @@ Scopes come from `~/.hermes/agents-registry.yaml`, one per row that has a `plane
 On a shared board, each ticket is routed by `resolveFleetAgentForBoard`, the same resolver the n8n Fleet node and pickup chip use (`scope_label`, then `scope_default`). Krebs and the chip therefore always agree on which scope owns a ticket. Unlabelled TOLT intake belongs to `tolt-pm`.
 
 Row knobs: `plane.wip` (non-negative integer, default 2) and `plane.review` (when `true`, handback is `lifecycle:review`; otherwise the ticket is closed Done). The handback rule is appended to the dispatch prompt. When the scope's repo commits a `.launch.yaml` with `mode: polish`, the scope runs more lanes: `max(plane.wip or 2, polish.wip or 4)`; the declared mode is carried on the scope as `mode` and shown in status headers (`mode:polish`, `mode:launch`) when it is not the default.
+
+### Coverage: which boards have a scope
+
+`krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json]` is read-only and registry-only (no Plane, no NATS, no journal, no lock). It answers, per board, from the same `scopesFromRegistry` and the same exemption constants the tick uses (`tick/coverage.mjs`):
+
+- **covered**: a scope owns the board; the agent is named.
+- **exempt**: Krebs never owns it, with the reason: a client workspace (`CLIENT_WORKSPACES`), an exempt board (`EXEMPT_BOARDS`, TIKT), `plane.krebs: false`, a fenced repo, and, for `--repo` (judged from `.project.json`), a non-Plane provider, an unlinked board, or a project whose `status` is not `active`.
+- **uncovered**: eligible and nobody owns it. `flume hire pm --yes --skip-telegram` in the repo appends the registry row; pjangler's `fleet.krebs-scope` rule does that (`pj migrate fleet.krebs-scope`, and `pj init` runs it as an optional phase) and re-runs coverage to confirm.
+
+`--board KEY` takes an identifier or board id; a bare key has no workspace, so only `--repo` can tell a client board from an unowned one. With neither flag it lists every board the registry's plane blocks name. Exit 0 whatever the answer (the status says it), 1 when the registry cannot be read, 2 for a usage error. `--json`: `{ ok, entries: [{ board, boardId, workspace, status, agent, agents, reason, repo?, projectId?, rows? }] }`.
 
 ## Journal
 
