@@ -1,16 +1,25 @@
 // The prompt a Krebs dispatch sends: the n8n package's delegationPrompt (the
-// v2 "Krebs has already dispatched it to you" text, kept in one place for every
-// producer), plus the one fact only the registry row knows: whether this
-// scope's handback is a review or a close.
+// v2 "Krebs has already dispatched it to you" text), plus facts only the
+// registry row knows: handback policy and the recipient's role.
 
-export function dispatchPrompt(fleet, facts, projectPath, review) {
+export function dispatchPrompt(fleet, facts, projectPath, review, recipient) {
   const base = fleet.delegationPrompt(facts, projectPath);
   const handback = review
     ? "This scope REQUIRES review (agents-registry plane.review: true): hand back by adding " +
       "`lifecycle:review` with the evidence comment, and leave the ticket In Progress. Do not close it."
     : "This scope has NO review step (agents-registry plane.review is not true): hand back by " +
       "closing the ticket Done with the evidence comment.";
-  return `${base}\nHandback for this scope (from krebs tick): ${handback}\n`;
+  const delegation = recipient?.role === "pm"
+    ? `Routed recipient: ${recipient.agentId} (registered PM). Krebs has already dispatched this ticket; ` +
+      "being a PM is not a wrong-role reason to refuse this implementation turn or wait for an invented dev. " +
+      "Your PM charter forbids editing application code yourself. Delegate the coding to a supervised coding worker " +
+      "and obtain an independent code review from someone who did not implement it; then verify the evidence " +
+      "and hand back under this scope's rule. 'PM never implements or dispatches' means do not edit the code " +
+      "or take over Krebs's Todo-to-In Progress dispatch, not that you cannot delegate after Krebs dispatched. " +
+      "If a real coding worker is unavailable, use the normal hold with the concrete blocker; do not pretend " +
+      "the work was done.\n"
+    : "";
+  return `${base}\n${delegation}Handback for this scope (from krebs tick): ${handback}\n`;
 }
 
 /**

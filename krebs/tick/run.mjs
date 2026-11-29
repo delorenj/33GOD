@@ -124,7 +124,7 @@ export function dispatchCommand({ fleet }, { scope, ticket, route, inProgressNam
     kind: "command",
     data: {
       target_agent_id: route.agentId,
-      prompt: dispatchPrompt(fleet, facts, route.projectPath, scope.review),
+      prompt: dispatchPrompt(fleet, facts, route.projectPath, scope.review, { agentId: route.agentId, role: scope.role }),
       context: {
         reason: INVOCATION_REASON,
         repo: facts.repo,
