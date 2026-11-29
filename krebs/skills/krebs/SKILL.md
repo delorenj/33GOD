@@ -80,6 +80,8 @@ Evidence comment: a few plain sentences for Jarad: what changed, how you know it
 you ran and its result, in words), and anything you did not do. Link the commit or PR rather than
 pasting SHAs, hashes, ids, test counts or command output; those belong in the commit message. A
 handback with no evidence is a failed handback, and so is one nobody can read in ten seconds.
+Keep implemented, tested, installed, deployed and outstanding apart: say which of those each
+change actually reached, and never let "implemented" stand in for "deployed".
 
 Stuck mid-work: `+lifecycle:needs-input` (question as a comment) or `+lifecycle:blocked` (comment what
 it waits on; record the blocker as a Plane relation, `px link add A B --blocks`). The lane stays In
