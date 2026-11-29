@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "658723689575590b0b1d7cff5698d113fff09c3cb7fc3e32998a1be41c4cf55b",
+  "registry_digest": "e32e86246bc34cc12387deecc36bd242f5c43325f7452db964f557fe6f6cd086",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1748,6 +1748,25 @@
       }
     },
     {
+      "id": "store",
+      "name": "AutomaticAI Store",
+      "kind": "ui",
+      "first_party": true,
+      "domain": "G11",
+      "level": "container",
+      "parent": "",
+      "status": "live",
+      "summary": "Static storefront for AutomaticAI apps sold outside the app stores.",
+      "role_in_system": "Catalog and storefront for AutomaticAI apps.",
+      "tech": [
+        "html",
+        "css",
+        "javascript"
+      ],
+      "runtime": "Cloudflare Pages project automaticai-store serves store.automaticai.io",
+      "public_card": {}
+    },
+    {
       "id": "target-watch",
       "name": "target-watch",
       "kind": "service",
@@ -3483,6 +3502,12 @@
       "via": "resyncs strict desks under ~/.hermes/profiles/<name>"
     },
     {
+      "from": "store",
+      "to": "cloudflare",
+      "kind": "deploys",
+      "via": "mise deploy publishes dist/ to Cloudflare Pages project automaticai-store"
+    },
+    {
       "from": "target-watch",
       "to": "bb-nats",
       "kind": "publishes-to",
@@ -3718,10 +3743,10 @@
     }
   ],
   "counts": {
-    "components": 100,
-    "first_party": 80,
+    "components": 101,
+    "first_party": 81,
     "external": 20,
-    "live": 88,
-    "edges": 302
+    "live": 89,
+    "edges": 303
   }
 }

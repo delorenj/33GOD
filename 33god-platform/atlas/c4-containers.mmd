@@ -69,6 +69,7 @@ flowchart LR
     c_farm_command_bridge["farm-command-bridge"]
     c_genesis["Genesis client liaison"]
     c_milkshake["Milkshake billing"]
+    c_store["AutomaticAI Store"]
   end
   subgraph G12["Shared Infra"]
     c_cloudflare["Cloudflare"]
@@ -266,6 +267,7 @@ flowchart LR
   c_shortwave -->|calls| c_heyma
   c_shortwave -->|calls| c_mobile_deploy_hub
   c_skillex -->|writes| c_hermes_fleet
+  c_store -->|deploys| c_cloudflare
   c_target_watch -->|publishes-to| c_bloodbank
   c_target_watch -->|calls| c_pilot
   c_target_watch -->|consumes-from| c_bloodbank

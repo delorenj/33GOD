@@ -1,0 +1,35 @@
+id: store
+name: AutomaticAI Store
+role: ui
+repo: ~/code/storefront
+description: Static storefront for AutomaticAI apps sold outside the app stores.
+changelog:
+  topics: [g11, ui]
+kind: ui
+first_party: true
+domain: G11
+c4:
+  level: container
+  parent: ''
+status: live
+summary: Static storefront for AutomaticAI apps sold outside the app stores.
+role_in_system: Catalog and storefront for AutomaticAI apps.
+tech:
+- html
+- css
+- javascript
+runtime: Cloudflare Pages project automaticai-store serves store.automaticai.io
+relations:
+- to: cloudflare
+  kind: deploys
+  via: mise deploy publishes dist/ to Cloudflare Pages project automaticai-store
+  evidence: ~/code/storefront/mise.toml:72
+  anchor: wrangler pages deploy dist --project-name automaticai-store --branch main --commit-hash "$(git rev-parse HEAD)" --commit-dirty=false
+evidence:
+- ~/code/storefront/README.md
+- ~/code/storefront/wrangler.toml
+- ~/code/storefront/site/products.json
+confidence: high
+surfaces: []
+factory:
+  near: entrance

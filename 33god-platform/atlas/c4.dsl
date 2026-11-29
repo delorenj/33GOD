@@ -171,6 +171,8 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
         c_milkshake = container "Milkshake billing" "Turns usage and cost events into client billing." "" {
         }
+        c_store = container "AutomaticAI Store" "Static storefront for AutomaticAI apps sold outside the app stores." "html, css, javascript" {
+        }
       }
       group "Shared Infra" {
         c_op_token_guard = container "op-token-guard" "Self-heals drift in the DeLoSecrets service-account token that every service reads." "systemd, shell" {
@@ -463,6 +465,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_shortwave -> c_vinyl "calls" "VinylSession to vinyl serve :7733 (mic stream)"
     c_shortwave -> c_mobile_deploy_hub "calls" "deploy.yml invokes the hub's reusable mobile-deploy workflow for the Android app"
     c_skillex -> c_hermes_fleet "writes" "resyncs strict desks under ~/.hermes/profiles/<name>"
+    c_store -> c_cloudflare "deploys" "mise deploy publishes dist/ to Cloudflare Pages project automaticai-store"
     c_target_watch -> c_bb_nats "publishes-to" "bloodbank.watch.target.detected (matcher) and bloodbank.watch.target.routed (sink)"
     c_target_watch -> c_pilot "calls" "sink files or updates a ticket on the target's board"
     c_target_watch -> c_bb_nats "consumes-from" "durable target-watch-matcher, bloodbank.evt.messaging.> and telephony.>"

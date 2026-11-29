@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "59274960bf80d2f4a6560a70f48447dbbda148417218600ba65ade954fafa19c",
+  "digest": "71f34495e51a8786051ea07a869bcf48224867a8ec44671ee008f9b440680d41",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -854,6 +854,15 @@
       "first_party": true,
       "station": null,
       "near": "dock",
+      "aliases": []
+    },
+    "store": {
+      "name": "AutomaticAI Store",
+      "summary": "Static storefront for AutomaticAI apps sold outside the app stores.",
+      "domain": "G11",
+      "first_party": true,
+      "station": null,
+      "near": "entrance",
       "aliases": []
     },
     "target-watch": {

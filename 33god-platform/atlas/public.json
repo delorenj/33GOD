@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "658723689575590b0b1d7cff5698d113fff09c3cb7fc3e32998a1be41c4cf55b",
+  "registry_digest": "e32e86246bc34cc12387deecc36bd242f5c43325f7452db964f557fe6f6cd086",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1554,6 +1554,23 @@
       }
     },
     {
+      "id": "store",
+      "name": "AutomaticAI Store",
+      "kind": "ui",
+      "first_party": true,
+      "domain": "G11",
+      "level": "container",
+      "parent": "",
+      "status": "live",
+      "summary": "Static storefront for AutomaticAI apps sold outside the app stores.",
+      "tech": [
+        "html",
+        "css",
+        "javascript"
+      ],
+      "public_card": {}
+    },
+    {
       "id": "target-watch",
       "name": "target-watch",
       "kind": "service",
@@ -3006,6 +3023,11 @@
       "from": "skillex",
       "to": "hermes-fleet",
       "kind": "writes"
+    },
+    {
+      "from": "store",
+      "to": "cloudflare",
+      "kind": "deploys"
     },
     {
       "from": "target-watch",
