@@ -502,14 +502,14 @@
         "name": "Earshot",
         "status": "on-sale",
         "pill": "Android · Beta",
-        "line": "Drop a sound or text file in your own S3-compatible bucket and your Android phone says it out loud.",
+        "line": "Let your Hermes agents speak out loud on your Android phone, no tap, through your own S3-compatible bucket.",
         "chips": [
           "Plays or speaks files, no tap",
           "Your bucket, never our servers",
           "Normal messages wait for calls"
         ],
         "offer": "$4.99 once, after a 30-day free trial",
-        "asOf": "23 Nov 2026",
+        "asOf": "29 Nov 2026",
         "href": "https://store.automaticai.io/earshot/",
         "button": "See Earshot in the store"
       },
