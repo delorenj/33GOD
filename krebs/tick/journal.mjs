@@ -153,6 +153,18 @@ export function sentCommands(entries) {
 }
 
 /** Successful orphan releases per ticket id since `sinceMs` (the loop guard's count). */
+/** ticket id -> the latest successful hold.wake at or after sinceMs (ISO ts). The wake loop guard reads it. */
+export function lastWakes(entries, sinceMs) {
+  const out = new Map();
+  for (const e of entries) {
+    if (e?.action !== "hold.wake" || e.ok !== true || !e.ticket_id) continue;
+    const t = Date.parse(e.ts ?? "");
+    if (!Number.isFinite(t) || t < sinceMs) continue;
+    out.set(e.ticket_id, e.ts);
+  }
+  return out;
+}
+
 export function releaseCounts(entries, sinceMs) {
   const counts = new Map();
   for (const e of entries) {

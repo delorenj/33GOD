@@ -86,6 +86,9 @@ change actually reached, and never let "implemented" stand in for "deployed".
 Stuck mid-work: `+lifecycle:needs-input` (question as a comment) or `+lifecycle:blocked` (comment what
 it waits on; record the blocker as a Plane relation, `px link add A B --blocks`). The lane stays In
 Progress and the ticket stops holding a slot, so krebs can dispatch the next one. Park, do not tunnel.
+The relation is what wakes it: once every `blocked_by` ticket is Done or Cancelled, krebs removes
+`lifecycle:blocked` and the ticket re-enters the flow. A blocked label with no relation never wakes; if
+the wait is on a person or an outside event, say so with `lifecycle:needs-input` instead.
 
 ## Verdict giver (the PM)
 

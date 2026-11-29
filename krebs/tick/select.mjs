@@ -159,6 +159,35 @@ export function orphanKind(ticket, nowMs, quietMs) {
 }
 
 /**
+ * spec holds.wake: tickets whose only hold is lifecycle:blocked, in Todo or In Progress, not an epic,
+ * not being worked on, unchanged for quietMs (a turn that is still writing its relations is left alone).
+ * The tick reads each one's blocked_by relations and wakes it when every blocker is finished.
+ */
+export function blockedHoldsOf(tickets, nowMs, quietMs) {
+  return tickets.filter((t) => {
+    if (t.archived || t.draft) return false;
+    if (t.lane !== "todo" && t.lane !== "started") return false;
+    const holds = heldBy(t.labels);
+    if (holds.length !== 1 || holds[0] !== LABEL.blocked) return false;
+    if (t.labels.includes(LABEL.working) || isContainer(t.labels)) return false;
+    const updated = Date.parse(t.updatedAt ?? "");
+    return Number.isFinite(updated) && nowMs - updated > quietMs;
+  });
+}
+
+/**
+ * Which `cap` of the held tickets this tick checks. A relation read costs a Plane call per ticket, so a
+ * board with many blocked tickets is read a window at a time; the window moves every ten minutes, which
+ * covers every held ticket within ceil(n / cap) ticks without keeping any state.
+ */
+export function holdWindow(held, nowMs, cap) {
+  if (held.length <= cap) return held;
+  const sorted = [...held].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const start = (Math.floor(nowMs / 600000) * cap) % sorted.length;
+  return Array.from({ length: cap }, (_, i) => sorted[(start + i) % sorted.length]);
+}
+
+/**
  * spec board_turns.triage_quiet_seconds: a Todo ticket unchanged this long gets a triage turn.
  * krebs is the only triage sender since the n8n Ticket Triage lane was retired (2026-11-18, ADR 0001),
  * and the quiet window only keeps it from triaging a ticket someone is still writing. Since the event

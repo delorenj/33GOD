@@ -29,7 +29,7 @@
 #      Candystore, and the triage quiet window drops from 10 minutes to 2.
 #
 # Human-readable companion: ../docs/lifecycle.md.
-spec_version: 2.5.0
+spec_version: 2.6.0
 
 lanes:                       # exact Plane state names; order is the board order
   - {name: Backlog,     group: backlog,   default: true}
@@ -61,7 +61,7 @@ labels:                      # lifecycle labels; every board carries all seven
   lifecycle:blocked:
     meaning: waiting on another ticket or an external thing (record the blocker as a Plane relation)
     set_by: [any turn]
-    cleared_by: [whoever clears the blocker]
+    cleared_by: [whoever clears the blocker, krebs tick once every blocked_by ticket is finished (holds.wake)]
   agent:failed:
     meaning: an agent turn on this ticket failed and nobody has looked yet
     set_by: [lane errors]
@@ -159,6 +159,17 @@ orphans:                     # 33GOD-93: turns that ended with no handback and n
     loop_guard: a ticket released 2 times in 7 days gets +agent:failed (and -agent:working) instead, stays In Progress, and a comment asks for a look
   caps: 2 releases per scope and 12 per tick; 30 label removals per tick
   journal: orphan.release, orphan.unstick, orphan.fail
+
+holds:                       # added 2026-11-29: a hold the relation already answers is woken
+  wake:
+    who: a Todo or In Progress ticket whose ONLY hold label is lifecycle:blocked, not an epic, no agent:working, unchanged for 30 minutes
+    when: it has at least one blocked_by relation and every blocked_by ticket (this board or another) is in the completed or cancelled group
+    does: one write removes lifecycle:blocked (other labels and the lane stay) and one comment names the finished blockers; In Progress then goes to Todo through orphans.release, Todo is a dispatch candidate on the same tick
+    unnamed: a lifecycle:blocked ticket with no blocked_by relation is never woken; the tick lists it as blocked on nothing named
+    loop_guard: a ticket Krebs woke in the last 7 days and that is blocked again on finished blockers is not woken again; the tick warns instead
+    caps: relations read for at most 6 held tickets per scope per tick (a window that moves every 10 minutes, so every held ticket is read within ceil(n/6) ticks); at most 12 wakes per tick
+    unreadable: relations or a blocker state that cannot be read leave the hold alone
+  journal: hold.wake
 
 catch_up:                    # krebs sends every board turn (triage, review) itself
   triage: a Todo ticket with no lifecycle:triaged, no hold_label, no agent:working and no epic container label, unchanged for board_turns.triage_quiet_seconds (2 minutes, since the event path debounces the edit itself) and with no live turn (orphans.liveness), gets a triage turn (the Fleet node's groomTicket command; no Plane write); krebs is the only triage sender (the n8n Ticket Triage lane is retired, ADR 0001); the command id is derived from board + ticket + updated_at (a ticket version is sent at most once), and a ticket is capped per episode (catch_up_attempts); at most 1 per scope per tick and 6 per tick, triage before review across the tick, oldest first, and none at all while the scope already has a board turn queued or running (board_turns.per_scope, ADR 0002); a candidate with a live turn is skipped and the next oldest takes the scope's turn (at most 3 liveness checks per scope per tick; ADR 0001)

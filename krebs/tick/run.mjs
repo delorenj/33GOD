@@ -14,9 +14,11 @@ import {
   TRIAGE_MIN_AGE_MS,
   TRIAGE_SCOPE_CAP,
   TRIAGE_TICK_CAP,
+  blockedHoldsOf,
   candidatesOf,
   compareTriage,
   dispatchGuard,
+  holdWindow,
   normalizeTicket,
   orphanKind,
   pickDispatches,
@@ -27,7 +29,7 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
+import { PENDING_MAX_AGE_MS, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
 import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
@@ -40,6 +42,25 @@ export const ORPHAN_UNSTICK_TICK_CAP = 30;
 export const ORPHAN_RELEASE_LIMIT = 2;
 export const ORPHAN_LOOP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const LIVENESS_CONCURRENCY = 8;
+
+/**
+ * spec holds.wake: lifecycle:blocked tickets whose relations are read per scope per tick (a Plane call each,
+ * plus one per cross-board blocker), and wakes written per tick.
+ */
+export const HOLD_CHECK_SCOPE_CAP = 6;
+export const HOLD_WAKE_TICK_CAP = 12;
+/** A ticket Krebs woke is not woken again inside this window: re-blocked on finished blockers, it is reported instead. */
+export const HOLD_WAKE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function wakeComment(finished) {
+  const list = finished.map((b) => `${b.ref} (${b.state ?? b.group})`).join(", ");
+  return (
+    `<p>Krebs removed <code>lifecycle:blocked</code>. Every ticket this was waiting on is finished: ${list}. ` +
+    `It is back in the flow: In Progress goes to Todo once nobody is on it, and Todo is dispatched in order. ` +
+    `If it still waits on something, record that ticket as a <code>blocked_by</code> relation, or ask the ` +
+    `question with <code>lifecycle:needs-input</code>.</p>`
+  );
+}
 
 function releaseComment(why) {
   return (
@@ -347,6 +368,8 @@ export async function runTick({
   const boardTurnsSent = sentBoardTurnsByAgent(journalEntries);
   let releasesThisTick = 0;
   let unsticksThisTick = 0;
+  let wakesThisTick = 0;
+  const wokenBefore = lastWakes(journalEntries, started.getTime() - HOLD_WAKE_WINDOW_MS);
   let parksThisTick = 0;
   const triagePlans = []; // board turns {kind, scope, snap, out, entry, ticket}: picked per scope, capped tick-wide after the loop
   const inspected = []; // per scope {scope, out, snap, tickets()}, handed to `inspect` (krebs status) when the plan is complete
@@ -435,6 +458,8 @@ export async function runTick({
       republishes: [],
       repairs: [],
       orphans: [],
+      wakes: [],
+      holdsUnnamed: [],
       dispatches: [],
       blocked: [],
       triage: [],
@@ -665,6 +690,80 @@ export async function runTick({
           }
           replace(t, { lane: "todo", stateId: todoId, stateName: todoName, labels: t.labels.filter((l) => l !== LABEL.working) });
         }
+      }
+    }
+
+    // 2c. Stale holds (spec holds.wake). lifecycle:blocked is cleared "by whoever clears the blocker", but
+    // the agent that closes a blocker never sees who it blocked, so nobody did: on 2026-11-29, 17 open tickets
+    // on 9 boards were still held after every blocked_by ticket was Done (POOL-65 for 12 days). A ticket whose
+    // only hold is lifecycle:blocked and whose blockers are all finished gets the label removed, once, with a
+    // comment, and re-enters the flow. A hold that names no blocker is reported, not touched.
+    {
+      const nowMs = started.getTime();
+      const blockedId = snap.labelIdOf.get(LABEL.blocked);
+      const held = blockedHoldsOf(mine, nowMs, orphanQuietMs);
+      for (const t of holdWindow(held, nowMs, HOLD_CHECK_SCOPE_CAP)) {
+        let rel;
+        try {
+          rel = await plane.relations(t.id, ws, board);
+        } catch (err) {
+          out.warnings.push(`${t.key}: blocked, relations unreadable (${message(err)}); left alone`);
+          continue;
+        }
+        const refs = (rel?.blocked_by ?? [])
+          .map((raw) => ({ issueId: typeof raw === "string" ? raw : raw?.issue_id ?? raw?.id, projectId: typeof raw === "string" ? null : raw?.project_id ?? null }))
+          .filter((r) => r.issueId);
+        if (!refs.length) {
+          out.holdsUnnamed.push({ ...ticketRef(t) });
+          continue;
+        }
+        const states = [];
+        for (const r of refs) states.push(await groupOfIssue(ws, board, r.issueId, r.projectId));
+        if (!states.every((b) => b.group === "completed" || b.group === "cancelled")) continue;
+        const entry = { ...ticketRef(t), blockers: states.map((b) => `${b.ref} ${b.state ?? b.group}`) };
+        out.wakes.push(entry);
+        const woke = wokenBefore.get(t.id);
+        if (woke) {
+          entry.result = "re-blocked";
+          out.warnings.push(
+            `${t.key}: blocked again on finished blockers (${entry.blockers.join(", ")}) after Krebs woke it ${woke.slice(0, 10)}; name what it waits on`,
+          );
+          continue;
+        }
+        if (!blockedId) {
+          entry.result = "skipped";
+          out.warnings.push(`${t.key}: would wake, but the board has no ${LABEL.blocked} label`);
+          continue;
+        }
+        if (wakesThisTick >= HOLD_WAKE_TICK_CAP) {
+          entry.result = "capped";
+          continue;
+        }
+        wakesThisTick++;
+        if (dryRun) {
+          entry.result = "planned";
+          continue;
+        }
+        const record2 = (ok, extra = {}) =>
+          record({ action: "hold.wake", agent_id: scope.agentId, board_id: board, key: t.key, ticket_id: t.id, blockers: entry.blockers, ok, ...extra });
+        try {
+          await plane.editIssue(t.id, { removeLabels: [blockedId] }, ws, board);
+          entry.result = "woken";
+          record2(true);
+        } catch (err) {
+          entry.result = "failed";
+          entry.error = message(err);
+          out.errors.push(`${t.key}: waking a finished hold failed: ${entry.error}`);
+          record2(false, { error: entry.error });
+          continue;
+        }
+        try {
+          await plane.comment(t.id, wakeComment(states), ws, board);
+        } catch (err) {
+          out.warnings.push(`${t.key}: woken, but the comment failed: ${message(err)}`);
+        }
+        // Its updated_at is now, so this tick neither releases nor dispatches it; the next one does.
+        mine = mine.map((x) => (x.id === t.id ? { ...x, labels: x.labels.filter((l) => l !== LABEL.blocked), updatedAt: started.toISOString() } : x));
       }
     }
 

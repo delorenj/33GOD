@@ -42,6 +42,8 @@ It replaces two things:
 
 Four of these are hold labels: `lifecycle:needs-input`, `lifecycle:blocked`, `agent:failed` and `lifecycle:human`. A held ticket is never dispatched and never takes a slot.
 
+Krebs clears one of them itself. When a ticket's only hold is `lifecycle:blocked` and every ticket in its `blocked_by` relations is Done or Cancelled, the tick removes the label once and comments why, and the ticket re-enters the flow (spec `holds.wake`). The agent that closes a blocker never sees what it blocked, so before this nobody cleared these: on 2026-11-29, 17 open tickets on 9 boards were still held after their last blocker closed. A `lifecycle:blocked` with no relation names nothing to check, so Krebs leaves it alone and lists it in the tick report as blocked on nothing named. Put the blocker in a relation, or ask with `lifecycle:needs-input`.
+
 ## Flow
 
 ```mermaid
