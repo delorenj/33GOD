@@ -432,7 +432,9 @@ export async function runTick({
     const known = cached?.byId?.get(issueId);
     if (known) return { group: cached.lanes.groupOf.get(known.stateId) ?? null, ref: known.key, state: known.stateName };
     try {
-      const issue = await plane.issue(issueId, ws, board);
+      // A blocker's state for a plan, never a write guard: up to PLANE_RECENT_CACHE_TTL_S old (pilot plane.js) so
+      // `px show`/`krebs status` polled every minute do not re-read every blocker each time.
+      const issue = await (plane.issueRecent ?? plane.issue).call(plane, issueId, ws, board);
       const stateId = typeof issue?.state === "object" && issue.state !== null ? issue.state.id : issue?.state;
       const states = await statesOf(ws, board);
       const state = (states ?? []).find((s) => s.id === stateId);
