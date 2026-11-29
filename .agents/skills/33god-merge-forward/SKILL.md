@@ -72,9 +72,9 @@ Changes to these boundaries require an explicit product decision. Routine implem
    A workflow completion notice is neither
    user approval nor an acceptance result. Read requested or already-running
    review outputs before final closeout: fix confirmed in-scope findings, rerun
-   their focused checks, and name any deferred finding and why. Small verified
-   slices may land while review runs; distinguish pushed/live from review-complete
-   rather than adding automatic review rounds or calling pending checks passed.
+   their focused checks, and name any deferred finding and why. Land a verified
+   slice without waiting for unrelated broad suites; review may continue in
+   parallel. Distinguish pushed/live from review-complete and pending from passed.
    When moving an existing delivery target, confirm the replacement's delivery
    receipt before disabling the old path.
    When a change crosses a nested component boundary, run that component's

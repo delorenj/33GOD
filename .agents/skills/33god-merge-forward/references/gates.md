@@ -76,14 +76,21 @@ Select checks that demonstrate the slice's actual behavior:
   a required field cannot be true (for example, nothing hideable at the
   station), leave it honest, flag it for the integrator, and report the
   verifier failure rather than a pass.
-- Scroll/playhead and page-layout changes: exercise small wheel and keyboard
-  inputs separated by pauses in both directions across a transition, including
-  stopping midway, plus a held key's auto-repeat. Verify progress is not snapped
-  back to the starting boundary and a held key cannot outrun the playhead;
-  frame-motion counts or one fast continuous scroll miss these failures. Check
-  layout at phone, tablet, and small-laptop viewports, not only one desktop
-  size; on a phone, check sideways scroll, content under a fixed header, and
-  pinned stages taller than the visible height. When positions are cached
+- Public video embeds: use the requested existing hosted clip, not an
+  illustration or a replacement render. Verify actual inline playback and
+  framing on the changed page; a reachable player link or poster is not proof.
+  For viewport-paused, lazy-loaded video, scroll away while `play()` is pending,
+  then return: an observer's own `pause()` can reject it with `AbortError` and
+  must not permanently disable autoplay intent. Treat `NotAllowedError` as
+  autoplay denial, not every rejected play promise.
+- Scroll/playhead and page-layout changes: select only affected behavior.
+  For playhead changes, exercise small wheel and keyboard inputs separated by
+  pauses in both directions across a transition, stopping midway and holding
+  a key. Progress must not snap back or be outrun by auto-repeat; one fast
+  continuous scroll misses these failures. For layout changes, check affected
+  placements at representative phone and laptop sizes; add tablet or widescreen
+  checks when their layout differs. On phones, check sideways scroll, fixed
+  header overlap, and pinned-stage height where present. When positions are cached
   rather than measured per frame, resize a loaded page and
   compare it with a fresh load at the target size, snapshotting both only after
   fonts load and page height stops changing. For frame-rate or animation work
