@@ -111,14 +111,6 @@ today = ["bloodbank services/target-watch", "skillex all-skills/target-watch"]
 requires = ["project.identity", "clock"]
 initiatives = ["I-9"]
 
-[candidate.g33-companion]
-summary = "BMAD expansion module that enrolls a repo in 33GOD (binding, Krebs, tools)"
-repo = "delorenj/g33"
-status = "embedded"
-today = ["skillex all-skills/g33-33god-integration", "pjangler src/bmad/companion.ts, src/parity/rules.ts"]
-requires = ["project.identity"]
-initiatives = ["I-4", "I-9"]
-
 [candidate.git-guards]
 summary = "Global pre-commit/pre-push/post-commit guards and `git unpushed`"
 repo = "delorenj/git-guards"
