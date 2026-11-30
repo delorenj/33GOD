@@ -145,6 +145,8 @@ a { color: inherit; }
 .ex__in { width: 100%; max-width: var(--maxw); margin: auto; flex: none; padding: 28px var(--gut) 24px; display: grid; grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "copy" "piece" "foot"; row-gap: 22px; }
 .ex__copy { grid-area: copy; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ex__video-jump { align-self: flex-start; color: var(--acc); }
+.ex__video-jump:hover { color: var(--stage-ink); }
 .ex__piece { grid-area: piece; min-width: 0; display: flex; align-items: center; justify-content: center; container: piece / inline-size; }
 .ex__foot { grid-area: foot; display: flex; align-items: center; gap: 14px; }
 .ex__sky { flex: none; height: var(--sky-h); position: relative; opacity: .9; pointer-events: none; }
@@ -386,7 +388,7 @@ a { color: inherit; }
 .ha .stamp { padding: 0 2px; }
 /* a real demo video (piece.video): the picture is cropped out of its black bars by the custom properties front.js sets
    from the record's crop; the frame is never taller than about a third of the screen, so a pinned exhibit still fits */
-.demo { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.demo { display: flex; flex-direction: column; gap: 4px; margin: 0; scroll-margin-top: calc(var(--hdr) + 8px); }
 .ex__piece:has(> .demo) { flex-direction: column; align-items: stretch; }
 .ex__piece > .demo { margin-top: 14px; }
 .demo__frame { --demo-h: max(34svh, 200px); position: relative; overflow: hidden; aspect-ratio: var(--ar); width: min(100%, calc(var(--demo-h) * var(--ar)));

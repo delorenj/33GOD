@@ -134,7 +134,7 @@
         '<div class="fl__bar">' + pill() + '</div><ol class="pipe">' + pipe + '</ol><p class="stamp">' + esc(p.stamp) + '</p></div>';
     }
     if (f.id === 'holocene-auto') {
-      var s = p.screen, film = demo(p.video);
+      var s = p.screen, film = demo(p.video, f.id);
       var li = p.standup.map(function (x, i) { return '<li' + (i === p.standup.length - 1 ? ' class="ahead"' : '') + '><small>0' + (i + 1) + '</small><span>' + esc(x) + '</span></li>'; }).join('');
       /* the real footage, when there is any, takes the drawn car screen's place (and the panel is no longer staged) */
       return '<div class="panel ha">' + (film || '<div class="car" role="img" aria-label="' + esc(p.aria) + '">' +
@@ -156,12 +156,13 @@
      player for sound. */
   var VIDEO_HOST = 'https://v.delo.sh/';
   function onHost(u) { return typeof u === 'string' && u.indexOf(VIDEO_HOST) === 0 && u.length > VIDEO_HOST.length; }
-  function demo(v) {
-    if (!v || !onHost(v.src) || !onHost(v.poster) || !onHost(v.page) || !v.size || !(v.size[0] > 0 && v.size[1] > 0)) return '';
+  function demoReady(v) { return v && onHost(v.src) && onHost(v.poster) && onHost(v.page) && v.size && v.size[0] > 0 && v.size[1] > 0; }
+  function demo(v, id) {
+    if (!demoReady(v)) return '';
     var W = v.size[0], H = v.size[1], c = v.crop && v.crop[2] > 0 && v.crop[3] > 0 ? v.crop : [0, 0, W, H];
     var pct = function (x) { return (Math.round(x * 10000) / 100) + '%'; };
     var box = '--ar:' + c[2] + ' / ' + c[3] + ';--vw:' + pct(W / c[2]) + ';--vh:' + pct(H / c[3]) + ';--vx:' + pct(-c[0] / c[2]) + ';--vy:' + pct(-c[1] / c[3]);
-    return '<figure class="demo"><div class="demo__frame" style="' + box + '">' +
+    return '<figure class="demo" id="video-f-' + esc(id) + '"><div class="demo__frame" style="' + box + '">' +
       '<video muted loop playsinline preload="none" disablepictureinpicture poster="' + esc(v.poster) + '" aria-label="' + esc(v.label) + '">' +
       '<source src="' + esc(v.src) + '" type="video/mp4"></video>' +
       '<span class="demo__tag">' + esc(v.tag) + '</span>' +
@@ -169,11 +170,13 @@
       ic('play', 'demo__on') + ic('pause', 'demo__off') + '</button></div>' +
       '<figcaption><a class="textlink demo__open" href="' + esc(v.page) + '" target="_blank" rel="noopener">' + ic('speaker') + esc(v.open) + ' ' + ic('right') + '</a></figcaption></figure>';
   }
-  function demoAfter(f) { return f.id === 'holocene-auto' ? '' : demo(f.piece.video); }
+  function demoAfter(f) { return f.id === 'holocene-auto' ? '' : demo(f.piece.video, f.id); }
 
   function exhibit(f, i) {
     var steps = '<span class="steps" aria-hidden="true"><i></i><i></i><i></i></span>';
     var next = '<a class="next" href="#' + esc(f.next.to) + '">' + esc(t(F.next, { name: f.next.label })) + ' ' + ic('down') + '</a>';
+    var videoJump = demoReady(f.piece.video)
+      ? '<a class="textlink ex__video-jump" href="#video-f-' + esc(f.id) + '">' + esc(F.videoJump) + ' ' + ic('down') + '</a>' : '';
     var ticks = f.id === 'pjangler' ? ' data-ticks="' + f.piece.steps.length + '" data-tick-sel=".check li"' :
       f.id === 'flume' ? ' data-ticks="' + f.piece.pipeline.length + '" data-tick-sel=".pipe li"' :
         f.id === 'holocene-auto' ? ' data-ticks="' + (f.piece.standup.length - 1) + '" data-tick-sel=".standup li:not(.ahead)"' : '';
@@ -182,7 +185,7 @@
       '<div class="ex__stage"><div class="ex__in">' +
       '<div class="ex__copy"><div class="ex__badge"><span class="ex__icon">' + ic(f.icon) + '</span><span class="ex__meta"><span class="ex__num">' + esc(f.num) + '</span><span class="kicker">' + esc(f.kicker) + '</span></span></div>' +
       '<h2 id="h-' + f.id + '">' + esc(f.headline) + ' <em>' + esc(f.headlineTurn) + '</em></h2>' +
-      '<p class="ex__line">' + esc(f.line) + '</p>' + chips(f) + '</div>' +
+      videoJump + '<p class="ex__line">' + esc(f.line) + '</p>' + chips(f) + '</div>' +
       '<div class="ex__piece">' + pieceHtml(f) + demoAfter(f) + '</div>' +
       '<div class="ex__foot">' + steps + next + '</div>' +
       '</div>' + (morning ? '' : '<div class="ex__sky" aria-hidden="true"></div>') + '</div></section>';
@@ -508,7 +511,13 @@
   function go(id, instant) {
     var el = id === 'top' ? null : document.getElementById(id);
     if (id !== 'top' && !el) return false;
-    var y = id === 'top' ? 0 : el.getBoundingClientRect().top + scrollY - (el.classList.contains('hero') ? 0 : hdrH());
+    var y = id === 'top' ? 0 : el.getBoundingClientRect().top + scrollY - (el.classList.contains('hero') ? 0 : hdrH()) - (el.classList.contains('demo') ? 8 : 0);
+    /* A pinned stage fits in the viewport; its demo cannot scroll independently of the stage.
+       Land on the section instead, keeping the video visible without changing pinning. */
+    if (el.classList.contains('demo')) {
+      var ex = el.closest('.ex');
+      if (ex && ex.classList.contains('is-pinned')) y = ex.getBoundingClientRect().top + scrollY - hdrH();
+    }
     scrollTo({ top: Math.max(0, y), behavior: flat || instant ? 'auto' : 'smooth' });
     return true;
   }
@@ -616,7 +625,9 @@
     measure();
     var nt = ''; try { nt = (performance.getEntriesByType('navigation')[0] || {}).type || ''; } catch (e) { nt = ''; }
     if (want && document.getElementById(want)) {
-      landing = want; go(want, true);
+      landing = want;
+      /* A demo hash arrives before late fonts and pinning settle. Re-land after each measure. */
+      go(want, true);
       var settle = function () { landing = ''; };
       ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) { addEventListener(ev, settle, { passive: true, once: true }); });
       setTimeout(settle, 4000);
