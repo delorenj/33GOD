@@ -47,7 +47,7 @@ relations:
 - to: plane
   kind: calls
   via: GET /api/v1/workspaces/{ws}/projects/{board}/ (X-API-Key)
-  evidence: pjangler/src/project/boardQuery.ts:326
+  evidence: pjangler/src/project/boardQuery.ts:327
   anchor: response = await fetch(url, {
 - to: open-notebook
   kind: calls

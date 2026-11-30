@@ -40,7 +40,7 @@ relations:
 - to: plane
   kind: calls
   via: REST https://plane.delo.sh
-  evidence: pilot/src/config.js:230
+  evidence: pilot/src/config.js:255
   anchor: 'base: (process.env.PLANE_BASE || userCfg.base || DEFAULT_BASE).replace(/\/+$/, ""),'
 - to: onepassword
   kind: calls
@@ -60,7 +60,7 @@ relations:
 - to: krebs
   kind: reads
   via: KREBS_MANIFESTS / ~/.config/krebs/manifests.json ownership registry
-  evidence: pilot/src/config.js:138
+  evidence: pilot/src/config.js:161
   anchor: 'const configuredRegistry=process.env.KREBS_MANIFESTS ? parseManifestList(process.env.KREBS_MANIFESTS) :'
 - to: bb-cli
   kind: calls

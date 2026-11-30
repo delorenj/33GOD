@@ -63,7 +63,7 @@ relations:
 - to: aai-gateway
   kind: routes-llm-via
   via: llm_base_url api.automaticai.io/v1 (pydantic-ai)
-  evidence: ~/code/Wingman/src/wingman/brain.py:56
+  evidence: ~/code/Wingman/src/wingman/brain.py:62
   anchor: provider = OpenAIProvider(base_url=cfg.llm_base_url, api_key=cfg.llm_key)
 evidence:
 - /home/delorenj/code/Wingman
