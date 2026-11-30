@@ -24,6 +24,7 @@ async function acceptedDispatch(f) {
 }
 
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "krebs.mjs");
+const prototype = fileURLToPath(new URL("./fixtures/delivery-prototype.mjs", import.meta.url));
 function run(bin, args, cwd, env = process.env) {
   const r = spawnSync(bin, args, { cwd, env, encoding: "utf8", timeout: 45000 });
   assert.equal(r.status, 0, `${bin} ${args.join(" ")}: ${r.stderr || r.stdout}`);
@@ -68,7 +69,7 @@ async function fixture(t) {
   writeFileSync(input, JSON.stringify(observation));
   writeFileSync(request, JSON.stringify({ version: 1, ticket, operation: "close", destinationGroup: "completed" }));
   const call = (verb, file = verb === "admit" ? input : request) => {
-    const r = spawnSync(process.execPath, [cli, "delivery", verb, "--input", file, "--json"], { env, encoding: "utf8", timeout: 45000 });
+    const r = spawnSync(process.execPath, [prototype, "delivery", verb, "--input", file, "--json"], { env, encoding: "utf8", timeout: 45000 });
     assert.ok(r.stdout, r.stderr || String(r.error));
     return { code: r.status, ...JSON.parse(r.stdout) };
   };
@@ -266,7 +267,7 @@ test("CLI admission replay and normal remote-target proof; feature push alone re
   if (process.env.KREBS_DELIVERY_RECEIPT) writeFileSync(process.env.KREBS_DELIVERY_RECEIPT, JSON.stringify({ runtime: process.execPath, node: process.version, fixture: f.dir, observation: f.observation, request: JSON.parse(readFileSync(f.request)), nativeAuthority: f.authority, response: pass }, null, 2));
   assert.equal(f.call("verify").code, 0);
   if (process.env.KREBS_CONSUMER_NODE) {
-    const consumer = spawnSync(process.env.KREBS_CONSUMER_NODE, [fileURLToPath(new URL("./fixtures/delivery-consumer.mjs", import.meta.url)), process.execPath, cli, f.request], { env: f.env, encoding: "utf8", timeout: 45_000 });
+    const consumer = spawnSync(process.env.KREBS_CONSUMER_NODE, [fileURLToPath(new URL("./fixtures/delivery-consumer.mjs", import.meta.url)), process.execPath, prototype, f.request], { env: f.env, encoding: "utf8", timeout: 45_000 });
     assert.equal(consumer.status, 0, consumer.stderr || consumer.stdout);
     const result = JSON.parse(consumer.stdout);
     assert.match(result.callerNode, /^v22\./);

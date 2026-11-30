@@ -56,13 +56,88 @@ function fixture() {
   save();
   return { dir, repo, bare, worker, state, log, base, oid, observation, input, env, call, save, evidence };
 }
+test("observation review: bare roots and symlinks are canonical but nested/nonbare identities refuse", () => {
+  const f = fixture(); const first = f.call("ingest");
+  const alias = join(f.dir, "native-symlink.git"); symlinkSync(f.bare, alias);
+  const linked = structuredClone(f.observation); linked.candidate.repository = `file://${alias}`; f.save(linked);
+  assert.equal(f.call("ingest").record.id, first.record.id);
+  for (const path of [join(f.bare, "objects"), join(f.bare, "refs"), f.repo]) {
+    const invalid = structuredClone(f.observation); invalid.candidate.repository = `file://${path}`; f.save(invalid);
+    assert.equal(f.call("ingest").code, 2, `must not certify ${path}`);
+  }
+  noEffects(f);
+});
+test("observation review: portable/native Unicode URI and full-ref boundary corpus agree", () => {
+  const f = fixture();
+  const cases = [
+    ["astral-over-limit", (v) => { v.producer = "😀".repeat(4097); }, false],
+    ["query-uri", (v) => { v.candidate.repository = "https://example.invalid/team/repo?token=x"; }, false],
+    ["target-query", (v) => { v.candidate.target.repository = "https://example.invalid/team/repo?token=x"; }, false],
+    ["remote-query", (v) => { v.remoteObservations[0].repository = "https://example.invalid/team/repo?token=x"; }, false],
+    ["uri-credentials", (v) => { v.candidate.repository = "https://name:secret@example.invalid/team/repo"; }, false],
+    ["uri-dot-segment", (v) => { v.candidate.repository = "https://example.invalid/team/../repo"; }, false],
+    ...[".hidden/x", "feature/.hidden", "feature..x", "feature.lock/x", "feature//x", "feature/", "feature.", "feature@{x", "feature x", "feature?x"].map((ref) => [ref, (v) => { v.candidate.target.ref = `refs/heads/${ref}`; }, false]),
+    ["astral-at-limit", (v) => { v.producer = "😀".repeat(4096); }, true],
+    ["valid-ssh", (v) => { v.candidate.repository = "ssh://git@EXAMPLE.invalid:22/team/repo.git"; }, true],
+  ];
+  const schema = resolve(dirname(cli), "../tick/delivery/observation-v1.schema.json");
+  for (const [name, mutate, valid] of cases) {
+    const value = structuredClone(f.observation); mutate(value); f.save(value);
+    const python = spawnSync("python3", ["-c", "import json,sys,jsonschema; s=json.load(open(sys.argv[1])); jsonschema.Draft202012Validator.check_schema(s); v=json.load(open(sys.argv[2])); print(jsonschema.Draft202012Validator(s).is_valid(v))", schema, f.input], { encoding: "utf8", timeout: 10000 });
+    assert.equal(python.status, 0, python.stderr);
+    assert.equal(python.stdout.trim(), valid ? "True" : "False", name);
+    assert.equal(f.call("validate-observation").code, valid ? 0 : 2, name);
+    assert.equal(f.call("ingest").code, valid ? 0 : 2, name);
+    if (!valid) {
+      assert.equal(existsSync(f.state), false, `${name}: invalid input writes no state`);
+      if (name.startsWith(".") || name.startsWith("feature")) assert.notEqual(spawnSync("git", ["check-ref-format", value.candidate.target.ref]).status, 0, name);
+    }
+  }
+  const measured = noEffects(f);
+  receipt.push({ case: "portable-native-boundaries", corpus: cases.length, ...measured });
+});
+test("observation review: malformed UTF8 refuses before writes and stored corruption returns 3", () => {
+  const f = fixture();
+  const bytes = f.save(); const marker = Buffer.from("pj-fixture"); const at = bytes.indexOf(marker); assert.ok(at > 0);
+  const malformed = Buffer.concat([bytes.subarray(0, at), Buffer.from([0xff]), bytes.subarray(at + marker.length)]);
+  writeFileSync(f.input, malformed);
+  assert.equal(f.call("validate-observation").code, 2);
+  assert.equal(f.call("ingest").code, 2); assert.equal(existsSync(f.state), false);
+  f.save(); const a = f.call("ingest"); const badDigest = digest(malformed);
+  writeFileSync(join(f.state, "delivery/snapshots", `${badDigest}.json`), malformed);
+  assert.equal(f.call("read-snapshot", "--sha256", badDigest).code, 3);
+  assert.equal(f.call("read-observation", "--id", a.record.id).code, 0);
+  const record = join(f.state, "delivery/observations", `${a.record.id}.json`);
+  const originalRecord = readFileSync(record);
+  writeFileSync(record, malformed);
+  assert.equal(f.call("read-observation", "--id", a.record.id).code, 3);
+  writeFileSync(record, originalRecord);
+  const invalidShape = Buffer.from(JSON.stringify({ ...f.observation, producer: 0 }));
+  const shapeDigest = digest(invalidShape);
+  writeFileSync(join(f.state, "delivery/snapshots", `${shapeDigest}.json`), invalidShape);
+  assert.equal(f.call("read-snapshot", "--sha256", shapeDigest).code, 3);
+  receipt.push({ case: "fatal-utf8", ...noEffects(f) });
+});
+test("observation review: public CLI closure excludes experimental completion verbs", () => {
+  const f = fixture();
+  for (const verb of ["admit", "verify"]) assert.equal(f.call(verb).code, 2);
+  const help = run(process.execPath, [cli, "delivery", "--help"], f.dir);
+  assert.doesNotMatch(help, /admit|verify/);
+  const usage = run(process.execPath, [cli, "--usage-spec"], f.dir);
+  assert.doesNotMatch(usage, /cmd (admit|verify)\b/);
+  assert.equal(existsSync(f.state), false);
+  receipt.push({ case: "public-observation-only-closure", ...noEffects(f) });
+});
 function noEffects(f) {
   const entries = existsSync(f.log) ? readFileSync(f.log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
   assert.ok(entries.length > 0, "preload observer actually ran");
-  const effects = entries.filter((e) => e.kind !== "start" && e.kind !== "git-read");
+  const modules = entries.filter((e) => e.kind === "delivery-module");
+  assert.ok(modules.length > 0, "native loader observed public dependency closure");
+  assert.ok(modules.every((e) => e.url.endsWith("/delivery/observations.mjs")), "no completion prototype loaded");
+  const effects = entries.filter((e) => !["start", "git-read", "delivery-module"].includes(e.kind));
   assert.deepEqual(effects, [], "no effect process, network, LLM or turn invocation");
   assert.equal(existsSync(join(f.state, "tick-journal.jsonl")), false);
-  return { observedCliProcesses: entries.filter((e) => e.kind === "start").length, localGitReads: entries.filter((e) => e.kind === "git-read").length, effectProcesses: effects.length, llmOrTurnInvocations: 0 };
+  return { observedCliProcesses: entries.filter((e) => e.kind === "start").length, observedDeliveryModules: [...new Set(modules.map((e) => e.url.split("/").at(-1)))], localGitReads: entries.filter((e) => e.kind === "git-read").length, effectProcesses: effects.length, llmOrTurnInvocations: 0 };
 }
 test("observation CLI: portable schema, invalid input writes nothing, exact bytes immutable readback", () => {
   const f = fixture();

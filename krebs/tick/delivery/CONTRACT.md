@@ -2,9 +2,11 @@
 
 **Independent observation intake is separate and usable without completion authority:** see [OBSERVATIONS.md](OBSERVATIONS.md), portable [observation-v1.schema.json](observation-v1.schema.json) and `krebs delivery ingest|validate-observation|read-observation|read-snapshot|observation-schema`. An intake success retains evidence only; it never promotes these experimental `admit|verify` mechanics into completion readiness.
 
-Krebs owns this protocol; Pilot consumes verification and PJangler admits observations. Neither consumer owns a Git verdict or a second delivery ledger. Executable validators: [`schema.mjs`](schema.mjs); candidate CLI: [`../../bin/krebs.mjs`](../../bin/krebs.mjs). Canonical PATH `krebs` still runs shared main until independently reviewed source lands. This is not installed enforcement, consumer readiness or full recovery.
+**DARK SOURCE — not a public command or shipped completion prerequisite.** The observation-only release removes the prototype routes/imports from `krebs/bin/krebs.mjs`, help and usage, with no environment opt-in or alternate public entry point. The source below is preserved for future work; regression mechanics run solely through `tick/test/fixtures/delivery-prototype.mjs`. Historical command examples/results in this document describe rejected checkpoints, not current CLI availability. No accepted native producer, installed enforcement or completion readiness is claimed.
 
-## Invocation and bounded result
+Krebs owns the proposed protocol; Pilot remains the completion writer. This preserved prototype is outside the new observation entry points' dependency closure.
+
+## Historical prototype invocation and bounded result (unavailable publicly)
 
 ```text
 krebs delivery admit --input /absolute/observation.json --json

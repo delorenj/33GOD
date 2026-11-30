@@ -6,7 +6,7 @@
 //   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
 //   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
-//   krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json
+//   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
 //
 // `krebs tick` is the only Todo -> In Progress dispatcher. Candybar runs it
 // (krebs/.candybars/krebs-tick.candybar.toml) as the backstop; `krebs watch`
@@ -32,10 +32,7 @@ import { acquireLockWait } from "../tick/lock.mjs";
 import { formatReport } from "../tick/format.mjs";
 import { candystoreClient, candystoreLiveness, candystoreScopeBusy } from "../tick/liveness.mjs";
 import { SPEC_VERSION } from "../tick/lifecycle.mjs";
-import { readJson, validateObservation } from "../tick/delivery/schema.mjs";
-import { admit } from "../tick/delivery/store.mjs";
-import { verify } from "../tick/delivery/verify.mjs";
-import { observationSchema, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
+import { observationSchema, observationHash, readInventoryInput, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -49,7 +46,6 @@ Usage:
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-  krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json (experimental; completion NOT READY)
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
@@ -442,8 +438,7 @@ async function main() {
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/corrupt/runtime.
-Experimental admit|verify remain NOT READY for completion; use their distinct legacy format.\n`;
+Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/corrupt/runtime.\n`;
     if (action === "--help" || action === "help" || args.includes("--help")) { process.stdout.write(intakeUsage); return 0; }
     if (["ingest", "validate-observation", "read-observation", "read-snapshot", "observation-schema"].includes(action)) {
       try {
@@ -459,9 +454,9 @@ Experimental admit|verify remain NOT READY for completion; use their distinct le
             const s = readInventorySnapshot(args[1]);
             result = { version: 1, ok: true, reason: "OBSERVATION_SNAPSHOT", sha256: s.sha256, artifact: s.artifact, encoding: "base64", bytes: s.bytes.toString("base64"), observation: s.value };
           } else {
-            const { value, bytes } = readJson(args[1]);
+            const { value, bytes } = readInventoryInput(args[1]);
             validateInventory(value);
-            if (action === "validate-observation") result = { version: 1, ok: true, reason: "OBSERVATION_VALID", schema: value.schema, sha256: (await import("../tick/delivery/schema.mjs")).hash(bytes) };
+            if (action === "validate-observation") result = { version: 1, ok: true, reason: "OBSERVATION_VALID", schema: value.schema, sha256: observationHash(bytes) };
             else {
               const imported = ingestInventory(value, bytes);
               result = { version: 1, ok: true, reason: imported.replay ? "OBSERVATION_REPLAY" : "OBSERVATION_INGESTED", ...imported };
@@ -476,26 +471,8 @@ Experimental admit|verify remain NOT READY for completion; use their distinct le
         return badInput ? 2 : 3;
       }
     }
-    if (!["admit", "verify"].includes(action) || args.length !== 3 || args[0] !== "--input" || !args[1]?.startsWith("/") || args[2] !== "--json") {
-      process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "INVALID_REQUEST", detail: "usage: krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json" }) + "\n");
-      return 2;
-    }
-    try {
-      const { bytes, value } = readJson(args[1]);
-      if (action === "admit") {
-        validateObservation(value);
-        const result = admit(value, bytes);
-        process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: result.replay ? "REPLAY" : "ADMITTED", record: result.record, replay: result.replay }) + "\n");
-        return 0;
-      }
-      const result = verify(value);
-      process.stdout.write(JSON.stringify(result) + "\n");
-      return result.ok ? 0 : 3;
-    } catch (err) {
-      const reason = err.usage || err instanceof SyntaxError ? "INVALID_REQUEST" : "ADMISSION_REFUSED";
-      process.stdout.write(JSON.stringify({ version: 1, ok: false, reason, detail: String(err.message).slice(0, 300) }) + "\n");
-      return reason === "INVALID_REQUEST" ? 2 : 3;
-    }
+    process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "OBSERVATION_INVALID", detail: "unknown delivery command; use krebs delivery --help" }) + "\n");
+    return 2;
   }
   if (!command || command === "help" || command === "--help" || command === "-h") {
     process.stdout.write(`${USAGE}\n`);

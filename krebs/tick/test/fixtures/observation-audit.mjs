@@ -5,6 +5,15 @@ const require = module.createRequire(import.meta.url);
 const cp = require("node:child_process");
 const record = (event) => appendFileSync(process.env.KREBS_OBSERVATION_AUDIT, JSON.stringify(event) + "\n");
 record({ kind: "start", pid: process.pid });
+module.registerHooks({
+  load(url, context, nextLoad) {
+    if (url.includes("/tick/delivery/")) {
+      record({ kind: "delivery-module", url });
+      if (!url.endsWith("/delivery/observations.mjs")) throw new Error("public observation CLI loaded a dark completion module");
+    }
+    return nextLoad(url, context);
+  },
+});
 for (const method of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
   const original = cp[method];
   cp[method] = function (bin, args, ...rest) {

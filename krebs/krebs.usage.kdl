@@ -48,7 +48,7 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
-cmd delivery help="Observation-only schema/intake/readback; experimental completion verifier remains NOT READY" {
+cmd delivery help="Observation-only schema, validation, intake and readback; no completion authority" {
     cmd ingest help="Retain observation bytes and candidate associations; no completion authority or effects" {
         flag --input required=#true help="Absolute path to krebs.delivery.observation.v1 JSON" { arg <PATH> }
         flag --json required=#true help="OBSERVATION_INGESTED or OBSERVATION_REPLAY; exits 0/2/3"
@@ -69,18 +69,6 @@ cmd delivery help="Observation-only schema/intake/readback; experimental complet
         flag --json required=#true help="Versioned response containing the schema"
     }
     flag "-h --help" help="Show observation commands and result semantics"
-    cmd admit help="EXPERIMENTAL NOT READY: native completion-admission prototype, distinct legacy format" {
-        flag --input required=#true help="Absolute path to observation JSON (up to 1 MB)" {
-            arg <PATH>
-        }
-        flag --json required=#true help="One versioned JSON response"
-    }
-    cmd verify help="Fresh bounded completion proof; no integration, cleanup or LLM" {
-        flag --input required=#true help="Absolute path to completion request JSON (up to 1 MB)" {
-            arg <PATH>
-        }
-        flag --json required=#true help="One versioned JSON response; nonzero refuses completion"
-    }
 }
 cmd coverage help="Read-only: does a board (or a repo's linked board) have a Krebs scope? covered / exempt / uncovered, with the reason" {
     flag --board help="Board key or id" {

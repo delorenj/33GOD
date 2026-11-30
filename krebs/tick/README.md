@@ -13,11 +13,11 @@ cd ~/code/33GOD/krebs && npm test                               # node:test; dis
 
 It has no dependencies and no install step. It reads Candystore at `KREBS_CANDYSTORE_URL` (default `http://127.0.0.1:8683`) to tell whether an agent turn is live. It loads Pilot's Plane client from `../pilot/src` and the bloodbank n8n package's built `dist/` from `../bloodbank/integrations/n8n-nodes-bloodbank`. `KREBS_PILOT_DIR` and `KREBS_BLOODBANK_N8N_DIR` override those paths. If `dist/` is stale, rebuild it there; Krebs takes the routing, the command ids, the delegation prompt and the envelope from it.
 
-## Delivery prerequisite (33GOD-151)
+## Observation intake (33GOD-151 first slice)
 
-The versioned [delivery contract](delivery/CONTRACT.md) specifies `krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json`. Admission retains immutable observations under the existing state root after native owner/provider readback; verification performs fresh bounded Worktrunk/Git reads, never integration, cleanup, provider mutation or an LLM turn. Missing authority refuses, including on already-Done requests. Completed creation refuses; Pilot owns placing that guard before preparations in its writer paths.
+The public [observation contract](delivery/OBSERVATIONS.md) exposes `krebs delivery ingest|validate-observation|read-observation|read-snapshot|observation-schema`. It retains valid unknown/incomplete producer evidence, exact bytes and stable candidate associations. Exit 0 is observation success, **never** completion, integration, cleanup or dispatch authority. This intake requires no accepted-handoff producer, registry/provider call or manual enrollment.
 
-Admission is observation storage, not an implementation handoff. It does **not** change ordinary orphan repair, triage, review, owed publication, slot accounting or implementation dispatch. The premature delivery takeover from the first checkpoint was removed after independent review; changed-generation and zero-obligation records cannot freeze native work. Full bounded integration/recovery and safe cleanup remain deferred, and will need a validated finished-code transition plus revision escape before takeover can be enabled. Existing event/watch/Candybar invocation is unchanged. Do not advertise full delivery enforcement or consumer readiness before independent re-review and native activation.
+The prior completion prototype is retained safely as **dark, NOT READY source**: no public CLI/help/usage route or import from the observation dependency closure. Existing prototype regressions use a test-only driver, not an optional public feature. Ordinary orphan repair, triage, review, owed publication, slot accounting, tick/status/watch and Candybar remain unchanged. Full accepted authority, recovery, integration, cleanup, consumer enforcement and installed activation remain unfinished.
 
 ## What one tick does
 

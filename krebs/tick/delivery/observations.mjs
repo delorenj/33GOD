@@ -1,12 +1,29 @@
 // Observation intake only. No completion authority, network, lifecycle runner or effect adapter.
-import { readFileSync, mkdirSync, realpathSync, openSync, closeSync, writeFileSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, statSync, mkdirSync, realpathSync, openSync, closeSync, writeFileSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
+import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { stateDir } from "../journal.mjs";
 import { acquireLock } from "../lock.mjs";
-import { hash } from "./schema.mjs";
+
+export const observationHash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const hash = observationHash;
+// Observation decoding is deliberately separate from the preserved dark completion prototype.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+export function parseInventory(bytes) {
+  let text;
+  try { text = utf8.decode(bytes); } catch { invalid("observation must be valid UTF-8 JSON"); }
+  return JSON.parse(text);
+}
+export function readInventoryInput(path) {
+  if (!isAbsolute(path)) invalid("input path must be absolute");
+  const stat = statSync(path);
+  if (!stat.isFile() || stat.size > 1_000_000) invalid("input must be a regular file up to 1 MB");
+  const bytes = readFileSync(path);
+  if (bytes.length > 1_000_000) invalid("input exceeds 1 MB");
+  return { bytes, value: parseInventory(bytes) };
+}
 
 export const observationSchema = JSON.parse(readFileSync(new URL("./observation-v1.schema.json", import.meta.url)));
 const invalid = (message) => { throw Object.assign(new Error(message), { usage: true }); };
@@ -28,7 +45,8 @@ function check(value, rule, path = "$") {
     if (type !== rule.type) invalid(`${path}: expected ${rule.type}`);
   }
   if (typeof value === "string") {
-    if (rule.minLength !== undefined && value.length < rule.minLength || rule.maxLength !== undefined && value.length > rule.maxLength || rule.pattern && !new RegExp(rule.pattern).test(value)) invalid(`${path}: invalid string`);
+    const length = Array.from(value).length;
+    if (rule.minLength !== undefined && length < rule.minLength || rule.maxLength !== undefined && length > rule.maxLength || rule.pattern && !new RegExp(rule.pattern).test(value)) invalid(`${path}: invalid string`);
     if (rule.format === "date-time" && !Number.isFinite(Date.parse(value))) invalid(`${path}: invalid date-time`);
   }
   if (Array.isArray(value)) {
@@ -46,9 +64,10 @@ export function validateInventory(value) {
   check(value, observationSchema);
   const target = value.candidate.target;
   if ((target.repository === null) !== (target.ref === null)) invalid("unknown target requires both repository and ref null");
+  // Shared non-stateful URI checks: validation never probes Git or retained records.
+  for (const repository of [value.candidate.repository, target.repository, ...value.remoteObservations.map((r) => r.repository)]) if (repository !== null) repositoryURI(repository);
   if (value.lineage && !sha.test(value.lineage.evidence.sha256 ?? "")) invalid("lineage evidence requires sha256");
-  // Landed cherry-pick/squash mappings are observations of the original candidate,
-  // not candidate revisions. Only an explicit lineage field asserts a revision link.
+  // Landed mappings describe the original candidate; only explicit lineage asserts a revision link.
   for (const r of value.remoteObservations) if (Date.parse(r.endedAt) < Date.parse(r.startedAt)) invalid("remote observation end precedes start");
   return value;
 }
@@ -60,8 +79,8 @@ function git(path, args) {
   if (r.error || r.status !== 0) throw new Error("local repository identity unavailable");
   return r.stdout.trim();
 }
-/** Conservative URI equivalence only. No host aliases, protocol, .git, path case or fork guessing. */
-export function canonicalRepository(input) {
+function repositoryURI(input) {
+  check(input, observationSchema.$defs.repository, "repository");
   let text = input;
   const scp = /^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):([^/].*)$/.exec(text);
   if (scp) text = `ssh://${scp[1]}@${scp[2]}/${scp[3]}`;
@@ -70,20 +89,28 @@ export function canonicalRepository(input) {
   if (!["https:", "ssh:", "file:"].includes(u.protocol) || u.search || u.hash || u.password || /[%\\\s]/.test(text) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(text.replace(/^[a-z]+:\/\//, ""))) invalid("ambiguous repository URI");
   if (u.protocol === "file:") {
     if (u.host || u.username || !u.pathname.startsWith("/")) invalid("file repository must be a local absolute URI");
-    // Paths are otherwise never canonical identities. file:// is explicitly host-local,
-    // and only a real bare Git root earns relocation/symlink equivalence.
+  } else {
+    if (!u.hostname || u.pathname === "/" || !/^\/[A-Za-z0-9._/-]+$/.test(u.pathname) || u.pathname.includes("//") || u.protocol === "https:" && u.username) invalid("ambiguous repository authority/path");
+    u.hostname = u.hostname.toLowerCase();
+    if (u.protocol === "ssh:" && u.port === "22") u.port = "";
+  }
+  return u;
+}
+/** Conservative URI equivalence only. No host aliases, protocol, .git, path case or fork guessing. */
+export function canonicalRepository(input) {
+  const u = repositoryURI(input);
+  if (u.protocol === "file:") {
     try {
       const path = realpathSync(fileURLToPath(u));
       if (git(path, ["rev-parse", "--is-bare-repository"]) !== "true") invalid("file identity must name a bare Git repository");
-      return { canonical: pathToFileURL(path).href, verification: "native-local-bare" };
+      const gitRoot = realpathSync(git(path, ["rev-parse", "--absolute-git-dir"]));
+      if (gitRoot !== path) invalid("file identity must name the bare Git repository root, not a subdirectory");
+      return { canonical: pathToFileURL(gitRoot).href, verification: "native-local-bare" };
     } catch (e) {
       if (e.usage) throw e;
       return { canonical: u.href, verification: "unknown" };
     }
   }
-  if (!u.hostname || u.pathname === "/" || !/^\/[A-Za-z0-9._/-]+$/.test(u.pathname) || u.pathname.includes("//") || u.protocol === "https:" && u.username) invalid("ambiguous repository authority/path");
-  u.hostname = u.hostname.toLowerCase();
-  if (u.protocol === "ssh:" && u.port === "22") u.port = "";
   return { canonical: u.href, verification: "syntax-only" };
 }
 function prepare(value) {
@@ -116,13 +143,15 @@ function atomic(path, bytes) {
   } finally { try { unlinkSync(tmp); } catch { /* rename already consumed it */ } }
 }
 function parseStored(bytes, label) {
-  try { return JSON.parse(bytes); } catch { throw new Error(`${label} corrupt; preserve existing evidence`); }
+  try { return parseInventory(bytes); } catch { throw new Error(`${label} corrupt; preserve existing evidence`); }
 }
 export function readInventorySnapshot(digest, env = process.env) {
   if (!sha.test(digest)) invalid("snapshot digest must be sha256");
   const bytes = readFileSync(join(root(env), snapshotRef(digest)));
   if (hash(bytes) !== digest) throw new Error("observation snapshot corrupt; preserve record");
-  const value = validateInventory(parseStored(bytes, "observation snapshot"));
+  let value;
+  try { value = validateInventory(parseStored(bytes, "observation snapshot")); }
+  catch { throw new Error("observation snapshot corrupt; preserve existing evidence"); }
   return { sha256: digest, artifact: snapshotRef(digest), bytes, value };
 }
 export function readInventory(id, env = process.env) {
@@ -150,7 +179,7 @@ function previousRecord(prepared, value, env) {
 const union = (items, next, key) => [...new Map([...items, ...next].map((v) => [key(v), v])).values()];
 export function ingestInventory(value, bytes, env = process.env) {
   // Every shape/URI/lineage error is detected before lock directories/snapshots are created.
-  if (!Buffer.isBuffer(bytes) || bytes.length > 1_000_000 || !same(JSON.parse(bytes), value)) invalid("snapshot bytes do not match observation");
+  if (!Buffer.isBuffer(bytes) || bytes.length > 1_000_000 || !same(parseInventory(bytes), value)) invalid("snapshot bytes do not match observation");
   const p = prepare(value);
   previousRecord(p, value, env);
   const lock = acquireLock(join(root(env), "delivery", "admit.lock"));
