@@ -590,7 +590,7 @@ def test_front_copy_budgets(slot, where, text):
 def test_front_record_has_every_slot():
     F = manifest().get("front")
     assert isinstance(F, dict), "manifest.json: missing the top-level `front` record (the front page's words)"
-    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "well", "ask", "footer"):
+    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "videoJump", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "well", "ask", "footer"):
         assert k in F, f"front.{k} is missing"
     for k in ("flagships", "progress", "skip", "home", "counts", "org", "more"):
         assert F["aria"].get(k), f"front.aria.{k}"
@@ -1288,6 +1288,76 @@ class TestFront(_Browser):
         assert pg.evaluate("document.querySelector('#f-holocene-auto video').paused"), "reduced motion: the video started by itself"
         pg.close()
 
+    def test_demo_jump_on_short_viewports(self, server, pw):
+        """A section deep link keeps the heading and a visible route to its real footage; clicking it lands the
+        video below the fixed header with a usable player. The same route is rendered for any video-bearing flagship."""
+        F = manifest()["front"]
+        for w, h in ((800, 513), (360, 780), (390, 844)):
+            pg = pw.new_page(viewport={"width": w, "height": h})
+            errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.goto(server + "#f-holocene-auto")
+            pg.wait_for_selector("html.ready")
+            pg.wait_for_timeout(500)
+            before = pg.evaluate("""() => { const ex = document.querySelector('#f-holocene-auto'), h = document.querySelector('.hdr').getBoundingClientRect(),
+              j = ex.querySelector('.ex__video-jump'), r = j.getBoundingClientRect(), f = ex.querySelector('.demo__frame').getBoundingClientRect();
+              return { link: j.textContent.trim(), href: j.getAttribute('href'), height: r.height, top: r.top,
+                bottom: r.bottom, header: h.bottom, videoTop: f.top, videoBottom: f.bottom }; }""")
+            assert before["href"] == "#video-f-holocene-auto" and F["videoJump"] in before["link"]
+            assert before["height"] >= 44 and before["top"] >= before["header"] - 1 and before["bottom"] <= h + 1, (w, h, before)
+            if w == 800:
+                assert before["videoTop"] >= h, f"{w}x{h}: expected the original short-screen below-fold case: {before}"
+            pg.click("#f-holocene-auto .ex__video-jump")
+            pg.wait_for_timeout(1300)
+            r = pg.evaluate("""() => { const ex = document.querySelector('#f-holocene-auto'), d = ex.querySelector('.demo'),
+              f = d.querySelector('.demo__frame').getBoundingClientRect(), b = d.querySelector('button').getBoundingClientRect();
+              return { hash: location.hash, header: document.querySelector('.hdr').getBoundingClientRect().bottom,
+                top: f.top, bottom: f.bottom, button: { x: b.left + b.width / 2, y: b.top + b.height / 2 },
+                pinned: ex.classList.contains('is-pinned'), sound: d.querySelector('.demo__open').href }; }""")
+            assert r["hash"] == "#video-f-holocene-auto" and r["top"] >= r["header"] - 1 and r["bottom"] <= h + 1, (w, h, r)
+            assert r["header"] <= r["button"]["y"] < h and 0 <= r["button"]["x"] < w, (w, h, r)
+            assert r["sound"] == F["flagships"][4]["piece"]["video"]["page"]
+            # The half-visible observer may have auto-started it already. Exercise both controls from the real state.
+            if pg.evaluate("document.querySelector('#f-holocene-auto video').paused"):
+                pg.click("#f-holocene-auto .demo__play")
+            pg.wait_for_timeout(1200)
+            media = pg.evaluate("""() => { const v = document.querySelector('#f-holocene-auto video');
+              return { paused: v.paused, time: v.currentTime, ready: v.readyState, network: v.networkState,
+                error: v.error && { code: v.error.code, message: v.error.message }, source: v.currentSrc }; }""")
+            assert not media["paused"], f"{w}x{h}: video failed to play: {media}"
+            start = media["time"]
+            pg.wait_for_timeout(650)
+            end = pg.evaluate("document.querySelector('#f-holocene-auto video').currentTime")
+            assert end > start, f"{w}x{h}: video did not advance: {start} -> {end}"
+            pg.click("#f-holocene-auto .demo__play")
+            assert pg.evaluate("document.querySelector('#f-holocene-auto video').paused"), f"{w}x{h}: pause button failed"
+            pg.click("#f-holocene-auto .demo__play")
+            pg.wait_for_function("!document.querySelector('#f-holocene-auto video').paused")
+            assert pg.evaluate("document.querySelector('#f-holocene-auto video').currentTime") >= end, f"{w}x{h}: resume restarted the clip"
+            pg.evaluate("window.scrollTo(0, 0)")
+            pg.wait_for_function("document.querySelector('#f-holocene-auto video').paused")
+            assert not errs, errs
+            pg.close()
+
+        pg = self._open(pw, server, 390, 844)
+        for f in F["flagships"]:
+            selector = f"#f-{f['id']} .ex__video-jump"
+            assert pg.locator(selector).count() == int(bool(f["piece"].get("video"))), selector
+        pg.close()
+
+        for w, h, kw in ((360, 780, {}), (360, 780, {"reduced_motion": "reduce"}), (1440, 900, {})):
+            pg = pw.new_page(viewport={"width": w, "height": h}, **kw)
+            pg.goto(server + "#video-f-holocene-auto")
+            pg.wait_for_selector("html.ready")
+            pg.wait_for_timeout(500)
+            r = pg.evaluate("""() => { const f = document.querySelector('#video-f-holocene-auto .demo__frame').getBoundingClientRect();
+              return { top: f.top, bottom: f.bottom, header: document.querySelector('.hdr').getBoundingClientRect().bottom,
+                paused: document.querySelector('#video-f-holocene-auto video').paused }; }""")
+            assert r["top"] >= r["header"] - 1 and r["bottom"] <= h + 1, ((w, h), kw, r)
+            if kw:
+                assert r["paused"], "reduced motion started the demo on a video deep link"
+            pg.close()
+
     def test_deep_link_to_a_flagship_lands_on_it(self, server, pw):
         """#f-holocene-auto lands on the exhibit, at every width: late fonts re-pin the exhibits above it, which used to
         leave a 1440x900 reader 3,000px short of it, on the shelf."""
@@ -1408,10 +1478,14 @@ class TestFront(_Browser):
             r = pg.evaluate("""() => { const b = s => document.querySelector(s).getBoundingClientRect();
               const pn = b('#f-gateway .ex__piece > .panel'), dm = b('#f-gateway .ex__piece > .demo');
               return { below: dm.top >= pn.bottom - 0.5, panelW: pn.width, pieceW: b('#f-gateway .ex__piece').width,
-                       flume: !!document.querySelector('#f-flume .demo') }; }""")
+                       jump: document.querySelector('#f-gateway .ex__video-jump')?.getAttribute('href'),
+                       target: document.querySelector('#f-gateway .demo')?.id,
+                       flume: !!document.querySelector('#f-flume .demo'),
+                       flumeJump: !!document.querySelector('#f-flume .ex__video-jump') }; }""")
             assert r["below"], f"{w}x{h}: the gateway's video is not under its piece {r}"
             assert r["panelW"] >= r["pieceW"] - 1, f"{w}x{h}: the video squeezed the gateway's panel {r}"
-            assert not r["flume"], f"{w}x{h}: a video off the video host was drawn"
+            assert r["jump"] == "#video-f-gateway" and r["target"] == "video-f-gateway", f"{w}x{h}: generic flagship video has no jump {r}"
+            assert not r["flume"] and not r["flumeJump"], f"{w}x{h}: a video off the video host was drawn or linked"
             pg.close()
 
 # ---------------------------------------------------------------- the phone and small-tablet tour (the flow view)

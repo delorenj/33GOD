@@ -43,7 +43,7 @@ Any flagship's `piece` may carry a `video` record: real footage of the thing, no
 
 It plays muted and looped while at least half of it is on screen and pauses off screen; the button pauses it for good (until pressed again); under `prefers-reduced-motion` it never starts by itself. The frame is never taller than about a third of the screen (`max(34svh, 200px)`), so a pinned exhibit still fits. To swap the clip, publish the new one with `video.py` and paste its three URLs (republishing under the same name changes the file hashes, so the old `src` and `poster` stop working; `OVERNIGHT_LIVE_LINKS=1 python3 -m pytest tests/test_overnight_site.py -k videos` catches that). Tests: `test_front_videos_are_real_and_on_the_video_host`, `test_front_videos_are_live` (live), and `TestFront.test_demo_video_is_cropped_and_fits`.
 
-A deep link to a flagship (`#f-holocene-auto`) lands on it at every width: late fonts re-pin the exhibits above it, so every re-measure lands it again until the reader touches the page (`TestFront.test_deep_link_to_a_flagship_lands_on_it`).
+A deep link to a flagship (`#f-holocene-auto`) lands on it at every width: late fonts re-pin the exhibits above it, so every re-measure lands it again until the reader touches the page (`TestFront.test_deep_link_to_a_flagship_lands_on_it`). A video-bearing flagship also shows **Jump to demo video** beside its heading; the link targets `#video-f-<id>`, positions the frame below the fixed header on short screens and keeps the sound-player link and original section anchor. A pinned stage fits in the viewport, so its jump lands on the section instead. `TestFront.test_demo_jump_on_short_viewports` exercises 800x513, 360x780 and 390x844 with real Chromium playback.
 
 ### The store shelf (`front.shelf[]`)
 
