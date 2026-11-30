@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import { loadBloodbank, loadPlane } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
 import { hash, identity, ticketKey } from "./schema.mjs";
-import { dispatchedAuthority } from "./machine.mjs";
 
 const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const actorId = (value) => typeof value === "string" ? value : value?.id;
@@ -60,15 +59,14 @@ export async function readNativeAuthority(ticket) {
       statements.push({ authority: a, comment: comment.id, issuer });
     }
   }
-  let selected;
-  if (statements.length) {
-    const generation = Math.max(...statements.map((s) => s.authority.generation));
-    const latest = statements.filter((s) => s.authority.generation === generation);
-    if (new Set(latest.map((s) => hash(JSON.stringify(s.authority)))).size !== 1) throw new Error("conflicting native authority generation");
-    selected = latest.sort((a, b) => a.comment.localeCompare(b.comment))[0];
-  } else {
-    selected = dispatchedAuthority({ ticket, issue, states: await plane.collection("states", ticket.workspace, ticket.board), scopes, projectId: manifest.project_id });
-  }
+  // Dispatch proves execution was started, not accepted completion, an explicit
+  // landing target or an exhaustive immutable obligation set. No heuristic fallback.
+  // A supervised native handoff producer is still missing: prerequisite NOT READY.
+  if (!statements.length) throw new Error("accepted native delivery binding unavailable; prerequisite not ready");
+  const generation = Math.max(...statements.map((s) => s.authority.generation));
+  const latest = statements.filter((s) => s.authority.generation === generation);
+  if (new Set(latest.map((s) => hash(JSON.stringify(s.authority)))).size !== 1) throw new Error("conflicting native authority generation");
+  const selected = latest.sort((a, b) => a.comment.localeCompare(b.comment))[0];
   if (!Array.isArray(selected.authority.obligations)) throw new Error("native obligations unavailable");
   const projects = new Map();
   for (const o of selected.authority.obligations) {

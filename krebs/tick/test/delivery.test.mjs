@@ -89,39 +89,77 @@ function changeCandidate(f, content) {
   writeFileSync(f.input, JSON.stringify(f.observation));
   return next;
 }
-test("review: machine authority needs no owner comment or native actor enrollment", async (t) => {
+async function dispatchedFixture(t, { nativeActor = true } = {}) {
+  const f = await fixture(t);
+  run("git", ["branch", "-m", "TST-1-candidate"], f.candidateRepo);
+  run("git", ["commit", "--amend", "-qm", "TST-1: accepted implementation"], f.candidateRepo);
+  f.obligation.candidate = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
+  f.obligation.base = f.base;
+  writeFileSync(f.input, JSON.stringify(f.observation));
+  const registry = JSON.parse(readFileSync(f.registry));
+  if (!nativeActor) delete registry.agents["tst-pm"].company_identity;
+  writeFileSync(f.registry, JSON.stringify(registry));
+  writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
+  await acceptedDispatch(f);
+  return f;
+}
+
+test("authority-review: advertised preview HEAD cannot grant an accepted target", async (t) => {
+  const f = await dispatchedFixture(t);
+  run("git", ["push", "-q", "origin", "HEAD:preview"], f.candidateRepo);
+  run("git", ["symbolic-ref", "HEAD", "refs/heads/preview"], f.bare);
+  f.obligation.targetRef = "refs/heads/preview";
+  writeFileSync(f.input, JSON.stringify(f.observation));
+  assert.equal(run("git", ["rev-parse", "refs/heads/main"], f.bare), f.base);
+  assert.equal(run("git", ["rev-parse", "refs/heads/preview"], f.bare), f.obligation.candidate);
+  const admitted = f.call("admit");
+  assert.equal(admitted.code, 3, "advertised preview is discovery, never an accepted target grant");
+  const verdict = f.call("verify");
+  assert.equal(verdict.code, 3);
+  assert.equal(verdict.reason, "AUTHORITY_UNKNOWN");
+  assert.notEqual(verdict.integrated, true);
+});
+
+test("authority-review: unqualified and detached obligations cannot be omitted as complete", async (t) => {
+  const f = await dispatchedFixture(t);
+  run("git", ["symbolic-ref", "HEAD", "refs/heads/main"], f.bare);
+  run("git", ["push", "-q", "origin", "HEAD:main"], f.candidateRepo);
+  run("wt", ["-C", f.repo, "switch", "-c", "unqualified-worker", "--base", f.base, "-y"], f.repo);
+  const other = join(f.repo, ".worktrees", "unqualified-worker");
+  writeFileSync(join(other, "unqualified.txt"), "unlanded obligation\n");
+  run("git", ["add", "unqualified.txt"], other);
+  run("git", ["commit", "-qm", "TST-1: second implementation obligation"], other);
+  const omitted = run("git", ["rev-parse", "HEAD"], other);
+  assert.notEqual(omitted, f.obligation.candidate);
+  assert.notEqual(spawnSync("git", ["merge-base", "--is-ancestor", omitted, "refs/heads/main"], { cwd: f.bare }).status, 0);
+  const assertUnknown = (why) => {
+    assert.equal(f.call("admit").code, 3, why);
+    assert.equal(f.call("verify").reason, "AUTHORITY_UNKNOWN", why);
+  };
+  assertUnknown("a one-obligation observation cannot certify a hidden unqualified candidate");
+  run("git", ["checkout", "--detach", "-q", omitted], other);
+  run("git", ["branch", "-D", "unqualified-worker"], other);
+  assertUnknown("a detached worker candidate still lacks accepted exhaustive handoff");
+  f.obligation.base = f.obligation.candidate;
+  writeFileSync(f.input, JSON.stringify(f.observation));
+  assertUnknown("caller base substitution cannot supply handoff authority");
+  f.obligation.base = f.base;
+  writeFileSync(join(f.candidateRepo, "file.txt"), "base\nchange\nlater tip\n");
+  run("git", ["add", "file.txt"], f.candidateRepo);
+  run("git", ["commit", "-qm", "TST-1: arbitrary later branch tip"], f.candidateRepo);
+  f.obligation.candidate = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
+  run("git", ["push", "-q", "origin", "HEAD:main"], f.candidateRepo);
+  writeFileSync(f.input, JSON.stringify(f.observation));
+  assertUnknown("old dispatch cannot authorize arbitrary later matching branch tips");
+});
+
+test("authority-review: dispatch alone refuses with or without native actor mapping", async (t) => {
   for (const nativeActor of [true, false]) {
-    const f = await fixture(t);
-    run("git", ["branch", "-m", "TST-1-candidate"], f.candidateRepo);
-    run("git", ["commit", "--amend", "-qm", "TST-1: accepted implementation"], f.candidateRepo);
-    f.obligation.candidate = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
-    writeFileSync(f.input, JSON.stringify(f.observation));
-    const registry = JSON.parse(readFileSync(f.registry));
-    if (!nativeActor) delete registry.agents["tst-pm"].company_identity;
-    writeFileSync(f.registry, JSON.stringify(registry));
-    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
-    assert.equal(f.call("admit").code, 3, "branch and caller observation alone cannot grant authority");
-    await acceptedDispatch(f);
+    const f = await dispatchedFixture(t, { nativeActor });
     run("git", ["symbolic-ref", "HEAD", "refs/heads/main"], f.bare);
     run("git", ["push", "-q", "origin", "HEAD:main"], f.candidateRepo);
-    const admitted = f.call("admit");
-    assert.equal(admitted.code, 0, JSON.stringify(admitted));
-    const pass = f.call("verify");
-    assert.equal(pass.code, 0, JSON.stringify(pass));
-    assert.equal(pass.authority.issuer, "krebs-native-dispatch");
-    assert.equal(pass.authority.comment, null, "machine must not impersonate an owner comment");
-    if (process.env.KREBS_MACHINE_RECEIPT) writeFileSync(process.env.KREBS_MACHINE_RECEIPT, JSON.stringify({ node: process.version, fixture: f.dir, nativeActor, dispatch: new Journal(defaultJournalPath(f.env)).read(), observation: f.observation, admitted, response: pass }, null, 2));
-    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true, human: true }));
-    assert.equal(f.call("verify").code, 3);
-    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
-    run("git", ["remote", "add", "ambiguous", f.obligation.repository], f.repo);
-    assert.equal(f.call("verify").code, 3, "multiple genuine targets require native resolution, not caller choice");
-    run("git", ["remote", "remove", "ambiguous"], f.repo);
-    const journalPath = defaultJournalPath(f.env), originalJournal = readFileSync(journalPath, "utf8");
-    const intent = JSON.parse(originalJournal.split("\n").find((line) => line.includes('"dispatch.intent"')));
-    writeFileSync(journalPath, originalJournal + JSON.stringify({ action: "dispatch.dropped", dispatch_id: intent.dispatch_id }) + "\n");
-    assert.equal(f.call("verify").code, 3, "withdrawn native dispatch is not authority");
-    writeFileSync(journalPath, originalJournal);
+    assert.equal(f.call("admit").code, 3, "successful dispatch has no accepted candidate/target/handoff binding");
+    assert.equal(f.call("verify").reason, "AUTHORITY_UNKNOWN");
     assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").every((line) => line.startsWith("GET ")));
   }
 });
