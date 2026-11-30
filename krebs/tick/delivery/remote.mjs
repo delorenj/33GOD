@@ -92,6 +92,24 @@ function verifyMapping(repo, o, source, target, commits, owner) {
   }
   return "cherry-pick";
 }
+function currentEffects(repo, o, target) {
+  // Conservative satisfaction: every path changed by the complete candidate
+  // range still has exactly its candidate-tip entry (mode + object), or remains
+  // deleted. Unrelated paths may advance. Later same-path evolution is unknown,
+  // never permission to reapply an intentional revert or replacement.
+  const changed = command("git", ["diff", "--name-only", "-z", "--no-renames", o.base, o.candidate, "--"], repo, 8_000, false).split("\0").filter(Boolean);
+  if (!changed.length) throw new Error("candidate has no provable current effects");
+  const entries = (oid) => new Map(command("git", ["ls-tree", "-r", "-t", "-z", "--full-tree", oid], repo, 8_000, false).split("\0").filter(Boolean).map((entry) => {
+    if (entry.includes("\ufffd")) throw new Error("non-UTF8 tree path unsupported for current-effect proof");
+    const tab = entry.indexOf("\t");
+    return [entry.slice(tab + 1), entry.slice(0, tab)];
+  }));
+  const sourceEntries = entries(o.candidate), targetEntries = entries(target);
+  for (const path of changed) {
+    if (sourceEntries.get(path) !== targetEntries.get(path)) throw new Error("candidate effect reverted, overwritten or evolved; explicit successor disposition required");
+  }
+  return { method: "candidate-path-entries", paths: changed.length, satisfied: true };
+}
 export function prove(o, owner) {
   const startedAt = new Date().toISOString();
   const wt = worktrunk(o.repoPath, o);
@@ -105,9 +123,10 @@ export function prove(o, owner) {
     git(temp, "fetch", "--no-tags", o.targetRepository, o.targetRef);
     if (git(temp, "rev-parse", "FETCH_HEAD") !== target) throw new Error("remote changed during fetch");
     const normal = ancestor(temp, o.candidate, target);
-    const commits = normal ? [o.candidate] : sourceCommits(temp, o.base, o.candidate);
+    const commits = sourceCommits(temp, o.base, o.candidate);
     const method = normal ? "ancestry" : verifyMapping(temp, o, o.candidate, target, commits, owner);
+    const effects = currentEffects(temp, o, target);
     if (remoteRef(temp, o) !== target) throw new Error("remote target drifted");
-    return { method, repository: o.repository, candidate: o.candidate, base: o.base, target, targetRepository: o.targetRepository, targetRef: o.targetRef, startedAt, endedAt: new Date().toISOString(), worktrunk: wt, sourceCommits: commits, mapping: owner.mapping ?? null };
+    return { method, effects, repository: o.repository, candidate: o.candidate, base: o.base, target, targetRepository: o.targetRepository, targetRef: o.targetRef, startedAt, endedAt: new Date().toISOString(), worktrunk: wt, sourceCommits: commits, mapping: owner.mapping ?? null };
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }

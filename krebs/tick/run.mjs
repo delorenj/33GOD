@@ -29,7 +29,6 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { hasDeliveryRecord } from "./delivery/store.mjs";
 import { PENDING_MAX_AGE_MS, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
 import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
@@ -349,10 +348,7 @@ export async function runTick({
   // ADR 0002: probe({scope, sent}) -> {busy, turns, why} | {unknown, why}. A scope with a board turn queued or
   // running (triage or review, any ticket) is sent no new one. Null = no guard (tests, no Candystore).
   scopeBusy = null,
-  // Delivery admission is a separate prerequisite: without a valid record,
-  // existing ticket lifecycle behavior remains unchanged.
-  deliveryRecord = hasDeliveryRecord,
-  // What started this run, for the journal's tick line: "schedule", "plane-edit", "turn-ended", ...
+  // What started this run, for the journal's tick line: "schedule" (Candybar), "plane-edit", "turn-ended", ...
   trigger = "schedule",
   triggerDetail = null,
   boardFilter = null,
@@ -509,15 +505,9 @@ export async function runTick({
       const route = fleet.resolveFleetAgentForBoard(registry, board, "", t.labels);
       return route.matchedBy === "board" ? route.agentId : null;
     };
-    const owned = snap.tickets.filter((t) => ownerOf(t) === scope.agentId);
-    const deliveryTickets = owned.filter((t) => deliveryRecord(t.id, board));
-    if (deliveryTickets.length) out.warnings.push(`${deliveryTickets.length} delivery record(s) await owner reconciliation; ordinary implementation dispatch withheld`);
-    // Detect delivery ownership before terminal/archive filtering. Only active
-    // associations count as occupied slots; all associations are protected.
-    let mine = owned.filter((t) => !t.archived && !deliveryTickets.includes(t));
+    let mine = snap.tickets.filter((t) => !t.archived && ownerOf(t) === scope.agentId);
     out.tickets = mine.length;
-    out.delivery = deliveryTickets.map(ticketRef);
-    inspected.push({ scope, out, snap, tickets: () => mine, deliveryTickets });
+    inspected.push({ scope, out, snap, tickets: () => mine });
 
     // 1. Owed publishes from earlier ticks (same command id, byte-identical command).
     for (const p of pending.filter((x) => x.agentId === scope.agentId && x.boardId === board)) {
@@ -531,7 +521,6 @@ export async function runTick({
       const age = started.getTime() - Date.parse(p.since);
       if (Number.isFinite(age) && age > pendingMaxAgeMs) drop(`publish still owed after ${Math.round(age / 3600000)}h; giving up (ticket stays In Progress: look at it)`);
       else if (!ticket) drop("ticket is no longer on the board");
-      else if (deliveryRecord(p.ticketId, board)) drop("delivery record owns this ticket; do not republish implementation");
       else if (ticket.lane !== "started") drop(`ticket left In Progress (${ticket.stateName ?? ticket.lane})`);
       else if (ticket.labels.includes(LABEL.review)) drop("ticket already handed back (lifecycle:review)");
       else if (heldBy(ticket.labels).length) drop(`ticket is held (${heldBy(ticket.labels).join(", ")}): a turn already ran on it`);
@@ -809,9 +798,7 @@ export async function runTick({
     }
 
     // 3. Slots.
-    // Delivery tickets remain occupied until their real worker/hold state is
-    // reconciled; excluding them from candidates must not open a false slot.
-    const slots = slotsOf(scope.wip, [...mine, ...deliveryTickets.filter((t) => !t.archived)]);
+    const slots = slotsOf(scope.wip, mine);
     out.occupied = slots.occupied.map((t) => t.key);
     out.free = slots.free;
     out.overLimit = slots.overLimit;
@@ -977,7 +964,7 @@ export async function runTick({
           out.errors.push(`${candidate.key}: ${entry.why}`);
           continue;
         }
-        const why = deliveryRecord(ticket.id, board) ? "delivery record owns this ticket" : dispatchGuard(ticket) ?? (ownerOf(ticket) === scope.agentId ? null : "moved to another scope");
+        const why = dispatchGuard(ticket) ?? (ownerOf(ticket) === scope.agentId ? null : "moved to another scope");
         if (why) {
           entry.result = "skipped";
           entry.why = `changed since the listing: ${why}`;
@@ -1232,7 +1219,7 @@ export async function runTick({
 
   report.ok = report.errors.length === 0 && report.scopes.every((s) => s.errors.length === 0);
   // The finished plan, for read-only callers (`krebs status`). It changes nothing in the report.
-  if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, ordinaryTickets: i.tickets(), tickets: [...i.tickets(), ...i.deliveryTickets.map((t) => ({ ...t, delivery: true }))] })));
+  if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, tickets: i.tickets() })));
   record({
     action: "tick",
     ok: report.ok,

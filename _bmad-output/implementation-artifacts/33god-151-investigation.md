@@ -1,5 +1,7 @@
 # 33GOD-151 investigation and source checkpoint — 2026-11-30
 
+> **Superseded checkpoint:** The 214-test evidence and takeover implementation described below belong to rejected candidate `fbf7a7023a7e673fac0c82a764eb2c6f40a07821`, not a passing acceptance claim. Independent review reproduced four defects. The [repair evidence](33god-151-review-repair.md) and revised [contract](../../krebs/tick/delivery/CONTRACT.md) govern the corrected prerequisite: automatic native-dispatch authority, current-effect proof, qualified corruption scope and **no ordinary-lifecycle takeover**. Revised native suite passed 219/219; full recovery and activation remain deferred.
+
 ## Authority, isolation and scope
 
 The checkpoint's first read-only `px --workspace 33god --board 15258893-0206-4e8f-aea6-340eb217988c show 33GOD-151 --json` exited 0 and returned In Progress with only `agent:working` and `lifecycle:triaged`; no human/hold/review label was present. No board write was made. This is historical eligibility evidence, not a replacement status ledger: re-read the live ticket before continuing.

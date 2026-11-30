@@ -1,11 +1,11 @@
 // Atomic admission. Never trust a producer snapshot as target or completion authority.
-import { mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, fsyncSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, openSync, closeSync, fsyncSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { stateDir } from "../journal.mjs";
 import { acquireLock } from "../lock.mjs";
 import { deadline } from "./remote.mjs";
-import { hash, keyFor, ticketKey, validateObservation } from "./schema.mjs";
+import { hash, identity, keyFor, ticketKey, validateObservation } from "./schema.mjs";
 import { assertAuthorized, loadAuthority } from "./authority.mjs";
 
 const root = (env) => join(stateDir(env), "delivery");
@@ -17,12 +17,12 @@ function atomic(path, bytes) {
   const parent = openSync(dirname(path), "r");
   try { fsyncSync(parent); } finally { closeSync(parent); }
 }
-export function recordPath(ticket, env = process.env) { return join(root(env), "records", `${ticketKey(ticket)}.json`); }
+export function recordPath(ticket, env = process.env) { identity(ticket); return join(root(env), "records", `${ticketKey(ticket)}.json`); }
 export function snapshotPath(digest, env = process.env) { return join(root(env), "snapshots", `${digest}.json`); }
 export function loadRecord(ticket, env = process.env) {
   const record = JSON.parse(readFileSync(recordPath(ticket, env), "utf8"));
   if (ticketKey(record.ticket) !== ticketKey(ticket) || record.version !== 1 || !Number.isSafeInteger(record.generation) || record.generation < 1 || !/^[a-f0-9]{64}$/.test(record.authorityDigest)) throw new Error("delivery record identity invalid");
-  if (record.item !== `delivery:${ticketKey(ticket)}` || !Array.isArray(record.obligations) || record.obligations.some((key) => !/^[a-f0-9]{64}$/.test(key))) throw new Error("delivery record obligation identity invalid");
+  if (record.ticket.ref !== ticket.ref || record.ticket.scope !== ticket.scope || record.item !== `delivery:${ticketKey(ticket)}` || !Array.isArray(record.obligations) || record.obligations.some((key) => !/^[a-f0-9]{64}$/.test(key))) throw new Error("delivery record obligation identity invalid");
   if (!/^[a-f0-9]{64}$/.test(record.snapshot)) throw new Error("delivery snapshot identity invalid");
   let bytes;
   try { bytes = readFileSync(snapshotPath(record.snapshot, env)); }
@@ -30,18 +30,20 @@ export function loadRecord(ticket, env = process.env) {
   if (hash(bytes) !== record.snapshot) throw new Error("delivery snapshot digest invalid");
   return record;
 }
-export function hasDeliveryRecord(ticketId, boardId, env = process.env) {
-  const dir = join(root(env), "records");
+export function inspectDeliveryRecord(ticket, env = process.env) {
+  // Never scan unrelated files or collapse different providers/workspaces.
+  // Integrity failure is visible for this exact hash-qualified association only.
+  const path = recordPath(ticket, env);
   try {
-    return readdirSync(dir).some((name) => {
-      if (!/^[a-f0-9]{64}\.json$/.test(name)) return false;
-      try { const r = JSON.parse(readFileSync(join(dir, name), "utf8")); return r.ticket?.ticket === ticketId && r.ticket?.board === boardId; }
-      catch { return true; } // Corrupt delivery state must never reopen ordinary implementation.
-    });
+    loadRecord(ticket, env);
+    return { state: "present", path, item: `delivery:${ticketKey(ticket)}` };
   } catch (err) {
-    if (err.code === "ENOENT") return false;
-    return true; // Unreadable state is unknown, not permission to redispatch.
+    if (err.code === "ENOENT") return { state: "absent", path };
+    return { state: "corrupt", path, item: `delivery:${ticketKey(ticket)}`, detail: String(err.message).slice(0, 200) };
   }
+}
+export function hasDeliveryRecord(ticket, env = process.env) {
+  return inspectDeliveryRecord(ticket, env).state === "present";
 }
 export function admit(observation, bytes, env = process.env) {
   validateObservation(observation);

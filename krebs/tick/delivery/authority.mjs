@@ -19,10 +19,10 @@ export function loadAuthority(ticket, env = process.env) {
   if (authority.obligations.some((o) => o.mapping?.some((m) => m.provenance === "owner-reviewed") && (o.reviewedBy !== ticket.scope || !o.reviewedEvidence))) throw new Error("rewrite lacks native owner's reviewed evidence");
   if (authority.applicability !== "code" && (!authority.allowance || authority.allowance.issuer !== ticket.scope || authority.allowance.allowedOutcome !== "completed" || !authority.allowance.evidence)) throw new Error("missing authenticated terminal allowance");
   if (authority.localOnly && authority.applicability !== "owner-exception") throw new Error("local-only is not integrated");
-  const provenance = { issuer: native.issuer, comment: native.comment, manifest: native.manifest, registryDigest: native.registryDigest };
+  const provenance = { issuer: native.issuer, comment: native.comment, source: native.source ?? { kind: "native-owner-declaration" }, manifest: native.manifest, registryDigest: native.registryDigest };
   const material = { ...authority, obligations: authority.obligations.map(({ repoPath, remoteName, ...o }) => o).sort((a, b) => keyFor(a).localeCompare(keyFor(b))) };
   // Relocation is a locator change, not a new candidate or a new review input.
-  const materialProvenance = { issuer: provenance.issuer, manifest: { projectId: native.manifest.projectId, digest: native.manifest.digest }, registryDigest: provenance.registryDigest };
+  const materialProvenance = { issuer: provenance.issuer, source: provenance.source, manifest: { projectId: native.manifest.projectId, digest: native.manifest.digest }, registryDigest: provenance.registryDigest };
   return { authority, provenance, digest: hash(JSON.stringify({ authority: material, provenance: materialProvenance })) };
 }
 export function assertAuthorized(observation, authority) {

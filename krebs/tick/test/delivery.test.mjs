@@ -6,6 +6,22 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { childTickRunner } from "../watch.mjs";
+import { runTick } from "../run.mjs";
+import { Journal, defaultJournalPath } from "../journal.mjs";
+import { loadBloodbank } from "../deps.mjs";
+import { scopesFromRegistry } from "../registry.mjs";
+import { FakePlane, fakePublisher, issue } from "./helpers.mjs";
+
+async function acceptedDispatch(f) {
+  const bb = loadBloodbank();
+  const registry = await bb.registry.loadHermesRegistry(f.registry);
+  const { scopes, skipped } = scopesFromRegistry(registry, { activation: bb.registry.bloodbankActivation });
+  const plane = new FakePlane({ [f.ticket.board]: { issues: [{ ...issue({ seq: 1, state: "todo", labels: ["lifecycle:triaged"], updated: "2026-01-01T00:00:00Z" }), id: f.ticket.ticket, project: f.ticket.board }] } });
+  const journal = new Journal(defaultJournalPath(f.env));
+  const report = await runTick({ registry, scopes, skipped, plane, fleet: bb.fleet, nats: bb.nats, journal, publish: fakePublisher(), now: () => new Date("2026-11-30T17:00:00Z") });
+  assert.equal(report.scopes[0].dispatches[0].result, "dispatched", JSON.stringify(report));
+  assert.ok(journal.read().some((e) => e.action === "dispatch.publish" && e.ok));
+}
 
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "krebs.mjs");
 function run(bin, args, cwd, env = process.env) {
@@ -73,6 +89,130 @@ function changeCandidate(f, content) {
   writeFileSync(f.input, JSON.stringify(f.observation));
   return next;
 }
+test("review: machine authority needs no owner comment or native actor enrollment", async (t) => {
+  for (const nativeActor of [true, false]) {
+    const f = await fixture(t);
+    run("git", ["branch", "-m", "TST-1-candidate"], f.candidateRepo);
+    run("git", ["commit", "--amend", "-qm", "TST-1: accepted implementation"], f.candidateRepo);
+    f.obligation.candidate = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
+    writeFileSync(f.input, JSON.stringify(f.observation));
+    const registry = JSON.parse(readFileSync(f.registry));
+    if (!nativeActor) delete registry.agents["tst-pm"].company_identity;
+    writeFileSync(f.registry, JSON.stringify(registry));
+    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
+    assert.equal(f.call("admit").code, 3, "branch and caller observation alone cannot grant authority");
+    await acceptedDispatch(f);
+    run("git", ["symbolic-ref", "HEAD", "refs/heads/main"], f.bare);
+    run("git", ["push", "-q", "origin", "HEAD:main"], f.candidateRepo);
+    const admitted = f.call("admit");
+    assert.equal(admitted.code, 0, JSON.stringify(admitted));
+    const pass = f.call("verify");
+    assert.equal(pass.code, 0, JSON.stringify(pass));
+    assert.equal(pass.authority.issuer, "krebs-native-dispatch");
+    assert.equal(pass.authority.comment, null, "machine must not impersonate an owner comment");
+    if (process.env.KREBS_MACHINE_RECEIPT) writeFileSync(process.env.KREBS_MACHINE_RECEIPT, JSON.stringify({ node: process.version, fixture: f.dir, nativeActor, dispatch: new Journal(defaultJournalPath(f.env)).read(), observation: f.observation, admitted, response: pass }, null, 2));
+    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true, human: true }));
+    assert.equal(f.call("verify").code, 3);
+    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
+    run("git", ["remote", "add", "ambiguous", f.obligation.repository], f.repo);
+    assert.equal(f.call("verify").code, 3, "multiple genuine targets require native resolution, not caller choice");
+    run("git", ["remote", "remove", "ambiguous"], f.repo);
+    const journalPath = defaultJournalPath(f.env), originalJournal = readFileSync(journalPath, "utf8");
+    const intent = JSON.parse(originalJournal.split("\n").find((line) => line.includes('"dispatch.intent"')));
+    writeFileSync(journalPath, originalJournal + JSON.stringify({ action: "dispatch.dropped", dispatch_id: intent.dispatch_id }) + "\n");
+    assert.equal(f.call("verify").code, 3, "withdrawn native dispatch is not authority");
+    writeFileSync(journalPath, originalJournal);
+    assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").every((line) => line.startsWith("GET ")));
+  }
+});
+
+test("review: current remote effects survive normal, cherry-pick and squash landing", async (t) => {
+  for (const method of ["ancestry", "cherry-pick", "squash"]) {
+    const f = await fixture(t);
+    if (method === "ancestry") run("git", ["merge", "--ff-only", "candidate"], f.repo);
+    else {
+      writeFileSync(join(f.repo, "unrelated.txt"), "parallel\n");
+      run("git", ["add", "unrelated.txt"], f.repo);
+      run("git", ["commit", "-qm", "parallel"], f.repo);
+      if (method === "cherry-pick") run("git", ["cherry-pick", "-x", f.candidate], f.repo);
+      else {
+        run("git", ["merge", "--squash", "candidate"], f.repo);
+        run("git", ["commit", "-qm", `squash ${f.candidate}`], f.repo);
+      }
+    }
+    const landed = run("git", ["rev-parse", "HEAD"], f.repo);
+    if (method !== "ancestry") {
+      f.obligation.mapping = [{ original: f.candidate, landed, provenance: method === "cherry-pick" ? "cherry-pick-x" : "owner-reviewed" }];
+      f.authority.obligations = [{ ...f.obligation, ...(method === "squash" ? { reviewedBy: "tst-pm", reviewedEvidence: "fixture-reviewed" } : {}) }];
+      replaceAuthority(f); writeFileSync(f.input, JSON.stringify(f.observation));
+    }
+    assert.equal(f.call("admit").code, 0);
+    run("git", ["push", "-q", "origin", "main"], f.repo);
+    assert.equal(f.call("verify").code, 0);
+    writeFileSync(join(f.repo, "later-unrelated.txt"), "preserve\n");
+    run("git", ["add", "later-unrelated.txt"], f.repo);
+    run("git", ["commit", "-qm", "unrelated successor"], f.repo);
+    run("git", ["push", "-q", "origin", "main"], f.repo);
+    assert.equal(f.call("verify").code, 0, "unrelated target changes remain allowed");
+    run("git", ["revert", "--no-edit", landed], f.repo);
+    run("git", ["push", "-q", "origin", "main"], f.repo);
+    assert.equal(f.call("verify").code, 3, `${method} intentional revert is not current integration`);
+    writeFileSync(join(f.repo, "file.txt"), "overwritten\n");
+    run("git", ["add", "file.txt"], f.repo);
+    run("git", ["commit", "-qm", "intentional replacement"], f.repo);
+    run("git", ["push", "-q", "origin", "main"], f.repo);
+    assert.equal(f.call("verify").code, 3, `${method} overwritten effect refuses`);
+    assert.equal(run("git", ["show", "main:file.txt"], f.bare), "overwritten", "verification never reapplies effects");
+  }
+});
+
+test("review: same-path successor is conservatively unknown without authenticated disposition", async (t) => {
+  const f = await fixture(t);
+  const original = { ...f.obligation };
+  changeCandidate(f, "base\nchange\nsuccessor\n");
+  f.authority.obligations = f.observation.obligations = [original, { ...f.obligation }];
+  replaceAuthority(f); writeFileSync(f.input, JSON.stringify(f.observation));
+  assert.equal(f.call("admit").code, 0);
+  run("git", ["push", "-q", "origin", "candidate:main"], f.candidateRepo);
+  assert.equal(f.call("verify").code, 3, "historical earlier obligation is not silently waived");
+});
+
+test("review: deletion cannot pass after a directory replaces the deleted path", async (t) => {
+  const f = await fixture(t);
+  unlinkSync(join(f.candidateRepo, "file.txt"));
+  run("git", ["add", "file.txt"], f.candidateRepo);
+  run("git", ["commit", "-qm", "delete file"], f.candidateRepo);
+  f.obligation.candidate = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
+  replaceAuthority(f); writeFileSync(f.input, JSON.stringify(f.observation));
+  assert.equal(f.call("admit").code, 0);
+  run("git", ["merge", "--ff-only", "candidate"], f.repo);
+  run("git", ["push", "-q", "origin", "main"], f.repo);
+  assert.equal(f.call("verify").code, 0);
+  mkdirSync(join(f.repo, "file.txt"));
+  writeFileSync(join(f.repo, "file.txt", "replacement"), "different type\n");
+  run("git", ["add", "file.txt"], f.repo);
+  run("git", ["commit", "-qm", "replace deletion with directory"], f.repo);
+  run("git", ["push", "-q", "origin", "main"], f.repo);
+  assert.equal(f.call("verify").code, 3);
+});
+
+test("review: corrupt record is scoped to complete native identity", async (t) => {
+  const f = await fixture(t);
+  const { hasDeliveryRecord, inspectDeliveryRecord, recordPath } = await import("../delivery/store.mjs");
+  assert.equal(f.call("admit").code, 0);
+  const other = { ...f.ticket, instance: "https://other.invalid", workspace: "other", board: "33333333-3333-4333-8333-333333333333" };
+  writeFileSync(recordPath(other, f.env), "{corrupt");
+  assert.equal(hasDeliveryRecord(f.ticket, f.env), true);
+  assert.equal(inspectDeliveryRecord(other, f.env).state, "corrupt");
+  const localRecord = JSON.parse(readFileSync(recordPath(f.ticket, f.env)));
+  const sameIds = { ...f.ticket, instance: "https://other-instance.invalid" };
+  writeFileSync(recordPath(sameIds, f.env), JSON.stringify({ ...localRecord, ticket: sameIds, item: `delivery:${(await import("../delivery/schema.mjs")).ticketKey(sameIds)}` }));
+  assert.equal(hasDeliveryRecord(sameIds, f.env), true, "healthy same UUIDs on another instance remain separate");
+  for (const ticket of [{ ...other, instance: "https://third.invalid" }, { ...other, workspace: "third" }, { ...other, board: f.ticket.board }, { ...other, ticket: "44444444-4444-4444-8444-444444444444" }]) {
+    assert.equal(hasDeliveryRecord(ticket, f.env), false, "unrelated corrupt record cannot claim identity");
+  }
+});
+
 test("CLI admission replay and normal remote-target proof; feature push alone refuses", async (t) => {
   const f = await fixture(t);
   assert.equal(f.call("admit").reason, "ADMITTED");
@@ -171,7 +311,10 @@ test("failed remote and refused exception do not produce a verification PASS", a
 test("multi-obligation ticket requires all candidates on remote target", async (t) => {
   const f = await fixture(t);
   const original = { ...f.obligation };
-  const next = changeCandidate(f, "base\nchange\nsecond\n");
+  writeFileSync(join(f.candidateRepo, "second.txt"), "independent obligation\n");
+  run("git", ["add", "second.txt"], f.candidateRepo);
+  run("git", ["commit", "-qm", "second source obligation"], f.candidateRepo);
+  const next = run("git", ["rev-parse", "HEAD"], f.candidateRepo);
   const second = { ...f.obligation, candidate: next, base: f.candidate };
   f.authority.obligations = [original, second];
   f.observation.obligations = [original, second];
@@ -252,18 +395,39 @@ test("native non-code, mixed and allowed local-only exception are distinct outco
   }
 });
 
-test("actual CLI tick, watcher child and schedule repeat never redispatch admitted implementation", async (t) => {
+test("review: observation admission never takes over ordinary lifecycle", async (t) => {
   const f = await fixture(t);
-  assert.equal(f.call("admit").code, 0);
   const env = { ...f.env, KREBS_CANDYSTORE_URL: f.ticket.instance };
-  for (const disposition of [{ lane: "ip" }, { lane: "done" }, { lane: "done", archived: true }]) {
-    writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, ...disposition }));
-    const tick = spawnSync(process.execPath, [cli, "tick", "--board", f.ticket.board, "--json", "--trigger", "schedule"], { env, encoding: "utf8", timeout: 45000 });
-    assert.equal(tick.status, 0, tick.stderr || tick.stdout);
-    const report = JSON.parse(tick.stdout);
-    assert.equal(report.scopes[0].dispatches.length, 0);
-    assert.equal(report.scopes[0].orphans.length, 0);
-    assert.match(report.scopes[0].warnings.join(" "), /delivery record/);
+  const plan = () => {
+    const result = JSON.parse(run(process.execPath, [cli, "tick", "--dry-run", "--board", f.ticket.board, "--json"], f.dir, env));
+    const s = result.scopes[0];
+    // Strip volatile Candystore request timestamps; lifecycle decisions remain exact.
+    return JSON.parse(JSON.stringify({ dispatches: s.dispatches, orphans: s.orphans, reviews: s.reviews, triage: s.triage, warnings: s.warnings, occupied: s.occupied }).replace(/from=[^&\s)]+/g, "from=<bounded-window>"));
+  };
+  for (const applicability of ["code", "non-code", "mixed"]) {
+    f.authority.applicability = f.observation.applicability = applicability;
+    f.authority.obligations = f.observation.obligations = applicability === "non-code" ? [] : [f.obligation];
+    if (applicability !== "code") f.authority.allowance = { issuer: "tst-pm", evidence: "fixture-allowance", allowedOutcome: "completed" };
+    else delete f.authority.allowance;
+    replaceAuthority(f); writeFileSync(f.input, JSON.stringify(f.observation));
+    // Separate native state roots prevent one applicability fixture from revising another record.
+    env.KREBS_STATE_DIR = f.env.KREBS_STATE_DIR = join(f.dir, `state-${applicability}`);
+    const before = plan();
+    assert.equal(f.call("admit").code, 0);
+    assert.deepEqual(plan(), before, `${applicability} admission cannot withhold board work`);
+    f.authority.generation++;
+    replaceAuthority(f);
+    assert.equal(f.call("verify").code, 3);
+    assert.deepEqual(plan(), before, "changed generation cannot trap ordinary work");
+    for (const disposition of [{ lane: "todo" }, { lane: "ip", review: true }, { lane: "done" }, { lane: "done", archived: true }]) {
+      writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, ...disposition }));
+      const populated = plan();
+      const saved = env.KREBS_STATE_DIR;
+      env.KREBS_STATE_DIR = join(f.dir, "no-admission");
+      assert.deepEqual(plan(), populated, "reopened/review/terminal lifecycle is independent of observations");
+      env.KREBS_STATE_DIR = saved;
+    }
+    replaceAuthority(f);
   }
   const outcome = await childTickRunner({ script: cli, env })(f.ticket.board, { trigger: "turn-ended", detail: "fixture" });
   assert.equal(outcome.error, undefined);

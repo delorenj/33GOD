@@ -184,7 +184,7 @@ async function tick(flags) {
       // Tickets that only wait for their quiet window: `krebs watch` re-arms the board for the earliest.
       inspect: (found) => {
         const nowMs = Date.now();
-        quiet = found.flatMap((i) => quietWindows(i.ordinaryTickets ?? i.tickets, nowMs).map((q) => ({ board: i.scope.identifier ?? i.scope.boardId, boardId: i.scope.boardId, ...q })));
+        quiet = found.flatMap((i) => quietWindows(i.tickets, nowMs).map((q) => ({ board: i.scope.identifier ?? i.scope.boardId, boardId: i.scope.boardId, ...q })));
       },
     });
     report.registry = registryPath;

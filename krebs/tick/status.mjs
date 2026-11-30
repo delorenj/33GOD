@@ -195,7 +195,7 @@ export function ticketsInPool(tickets, out, turns, nowMs) {
   const triageSeen = new Set(out.triageSeen ?? []);
   return tickets.filter(
     (t) =>
-      !t.delivery && !(turns?.get(t.id)?.turns ?? []).length &&
+      !(turns?.get(t.id)?.turns ?? []).length &&
       ((triageGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !triageSeen.has(t.key)) || reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null),
   );
 }
@@ -328,7 +328,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   // The projection pool: tickets the tick would take for a board turn, once their window passes.
   const items = [];
   for (const t of tickets) {
-    if (t.delivery || liveTurns(t).length) continue;
+    if (liveTurns(t).length) continue;
     if (triageGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !triageSeen.has(t.key)) {
       items.push({ ticket: t, kind: "triage", eligibleMs: ms(t.updatedAt) + TRIAGE_MIN_AGE_MS });
     } else if (reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !reviewsSeen.has(t.key)) {
@@ -398,10 +398,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
     const live = liveTurns(t);
     const working = t.labels.includes(LABEL.working);
 
-    if (t.delivery) {
-      set("delivery-pending", "delivery: owner reconciliation pending", "delivery record owns this ticket; ordinary implementation, orphan repair and board turns are withheld; integration/cleanup recovery is not active in this slice");
-      if (holds.length) row.reason += `; protected by ${holds.join(", ")}`;
-    } else if (t.lane === "terminal") {
+    if (t.lane === "terminal") {
       set(/cancel/i.test(t.stateName ?? "") ? "cancelled" : "done", t.stateName ?? "done", "finished; krebs ignores it");
     } else if (t.lane === "backlog") {
       set("backlog", "backlog", "the owner's queue: nothing runs from Backlog; move it to Todo to start the pipeline");
@@ -563,7 +560,6 @@ export function whyNothingMoved({ scope, rows, occupied, watch = false }) {
   if (held.length) parts.push(`${held.length} held for you or another ticket (${held.map((r) => `${r.key} ${r.labels.filter((l) => heldBy([l]).length).join("+")}`).join(", ")})`);
   const stuck = by("in-progress-idle", "working", "triage-seen");
   if (stuck.length) parts.push(`${stuck.length} looks stuck (${stuck.map((r) => `${r.key}: ${r.stageLabel}`).join("; ")})`);
-  if (by("delivery-pending").length) parts.push(`${by("delivery-pending").length} delivery record(s) await owner reconciliation; no ordinary implementation or cleanup retry`);
   if (!parts.length) return "nothing to do: no Todo, In Progress or review work on this board";
   return parts.join(" | ");
 }
@@ -699,7 +695,7 @@ export function buildStatus({ inspected, journalEntries, nowMs, turnsByScope, ca
 }
 
 export function defaultInclude(row) {
-  return row.stage === "delivery-pending" || (row.lane !== "terminal" && row.lane !== "backlog");
+  return row.lane !== "terminal" && row.lane !== "backlog";
 }
 
 // ---------------------------------------------------------------------------------------------

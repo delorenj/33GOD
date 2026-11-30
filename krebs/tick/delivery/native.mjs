@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { loadBloodbank, loadPlane } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
 import { hash, identity, ticketKey } from "./schema.mjs";
+import { dispatchedAuthority } from "./machine.mjs";
 
 const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const actorId = (value) => typeof value === "string" ? value : value?.id;
@@ -42,8 +43,7 @@ export async function readNativeAuthority(ticket) {
   if (!route.eligible || route.matchedBy !== "board" || route.agentId !== ticket.scope) throw new Error("native owner routing disagrees");
   if (`${scope.identifier}-${issue.sequence_id}` !== ticket.ref) throw new Error("native ref disagrees");
   const row = registry.agents[ticket.scope];
-  const issuer = row.company_identity?.plane?.native_actor_id;
-  if (!issuer || row.company_identity?.plane?.attribution_mode !== "native") throw new Error("native owner actor unavailable");
+  const issuer = row.company_identity?.plane?.attribution_mode === "native" ? row.company_identity.plane.native_actor_id : null;
   const manifestPath = join(scope.projectPath, ".project.json");
   const manifestBytes = readFileSync(manifestPath);
   const manifest = JSON.parse(manifestBytes);
@@ -52,7 +52,7 @@ export async function readNativeAuthority(ticket) {
   const comments = await plane.pages(`${plane.boardUrl(ticket.workspace, ticket.board)}/issues/${ticket.ticket}/comments/`);
   const statements = [];
   for (const comment of comments) {
-    if (actorId(comment.actor ?? comment.created_by) !== issuer) continue;
+    if (!issuer || actorId(comment.actor ?? comment.created_by) !== issuer) continue;
     const matches = [...String(comment.comment_html ?? "").matchAll(/<pre data-krebs-delivery="1">([\s\S]*?)<\/pre>/g)];
     for (const match of matches) {
       const a = JSON.parse(decode(match[1]));
@@ -60,11 +60,15 @@ export async function readNativeAuthority(ticket) {
       statements.push({ authority: a, comment: comment.id, issuer });
     }
   }
-  if (!statements.length) throw new Error("missing native owner delivery declaration");
-  const generation = Math.max(...statements.map((s) => s.authority.generation));
-  const latest = statements.filter((s) => s.authority.generation === generation);
-  if (new Set(latest.map((s) => hash(JSON.stringify(s.authority)))).size !== 1) throw new Error("conflicting native authority generation");
-  const selected = latest.sort((a, b) => a.comment.localeCompare(b.comment))[0];
+  let selected;
+  if (statements.length) {
+    const generation = Math.max(...statements.map((s) => s.authority.generation));
+    const latest = statements.filter((s) => s.authority.generation === generation);
+    if (new Set(latest.map((s) => hash(JSON.stringify(s.authority)))).size !== 1) throw new Error("conflicting native authority generation");
+    selected = latest.sort((a, b) => a.comment.localeCompare(b.comment))[0];
+  } else {
+    selected = dispatchedAuthority({ ticket, issue, states: await plane.collection("states", ticket.workspace, ticket.board), scopes, projectId: manifest.project_id });
+  }
   if (!Array.isArray(selected.authority.obligations)) throw new Error("native obligations unavailable");
   const projects = new Map();
   for (const o of selected.authority.obligations) {
