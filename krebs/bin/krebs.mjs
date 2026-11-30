@@ -6,6 +6,7 @@
 //   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
 //   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
+//   krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json
 //
 // `krebs tick` is the only Todo -> In Progress dispatcher. Candybar runs it
 // (krebs/.candybars/krebs-tick.candybar.toml) as the backstop; `krebs watch`
@@ -31,6 +32,9 @@ import { acquireLockWait } from "../tick/lock.mjs";
 import { formatReport } from "../tick/format.mjs";
 import { candystoreClient, candystoreLiveness, candystoreScopeBusy } from "../tick/liveness.mjs";
 import { SPEC_VERSION } from "../tick/lifecycle.mjs";
+import { readJson, validateObservation } from "../tick/delivery/schema.mjs";
+import { admit } from "../tick/delivery/store.mjs";
+import { verify } from "../tick/delivery/verify.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -40,6 +44,7 @@ Usage:
   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
   krebs watch [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
+  krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json
 
 tick: for every scope in ~/.hermes/agents-registry.yaml (a row with a plane
 board, or board + scope_label), repair the lifecycle invariants, then dispatch
@@ -179,7 +184,7 @@ async function tick(flags) {
       // Tickets that only wait for their quiet window: `krebs watch` re-arms the board for the earliest.
       inspect: (found) => {
         const nowMs = Date.now();
-        quiet = found.flatMap((i) => quietWindows(i.tickets, nowMs).map((q) => ({ board: i.scope.identifier ?? i.scope.boardId, boardId: i.scope.boardId, ...q })));
+        quiet = found.flatMap((i) => quietWindows(i.ordinaryTickets ?? i.tickets, nowMs).map((q) => ({ board: i.scope.identifier ?? i.scope.boardId, boardId: i.scope.boardId, ...q })));
       },
     });
     report.registry = registryPath;
@@ -422,6 +427,29 @@ async function main() {
   }
   const json = argv.includes("--json");
   const [command, ...rest] = argv;
+  if (command === "delivery") {
+    const [action, ...args] = rest;
+    if (!["admit", "verify"].includes(action) || args.length !== 3 || args[0] !== "--input" || !args[1]?.startsWith("/") || args[2] !== "--json") {
+      process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "INVALID_REQUEST", detail: "usage: krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json" }) + "\n");
+      return 2;
+    }
+    try {
+      const { bytes, value } = readJson(args[1]);
+      if (action === "admit") {
+        validateObservation(value);
+        const result = admit(value, bytes);
+        process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: result.replay ? "REPLAY" : "ADMITTED", record: result.record, replay: result.replay }) + "\n");
+        return 0;
+      }
+      const result = verify(value);
+      process.stdout.write(JSON.stringify(result) + "\n");
+      return result.ok ? 0 : 3;
+    } catch (err) {
+      const reason = err.usage || err instanceof SyntaxError ? "INVALID_REQUEST" : "ADMISSION_REFUSED";
+      process.stdout.write(JSON.stringify({ version: 1, ok: false, reason, detail: String(err.message).slice(0, 300) }) + "\n");
+      return reason === "INVALID_REQUEST" ? 2 : 3;
+    }
+  }
   if (!command || command === "help" || command === "--help" || command === "-h") {
     process.stdout.write(`${USAGE}\n`);
     return 0;

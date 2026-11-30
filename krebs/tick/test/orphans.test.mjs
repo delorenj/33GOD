@@ -67,6 +67,22 @@ test("orphanKind: which tickets are suspects, before asking about liveness", () 
   assert.equal(kind({ seq: 13, state: "ip", labels: ["agent:working"], updated: minsAgo(30) }), null, "exactly 30 minutes is still quiet-window");
 });
 
+test("delivery-record tickets never return to ordinary orphan release or implementation dispatch", async () => {
+  const { plane, publish, run } = setup({
+    liveness: probe(),
+    issues: [
+      issue({ seq: 151, state: "ip", labels: ["agent:working", "lifecycle:triaged"], updated: OLD }),
+      issue({ seq: 152, state: "todo", labels: ["lifecycle:triaged"], updated: OLD }),
+    ],
+  });
+  const report = await run({ deliveryRecord: (id) => id === "i-151" });
+  assert.equal(stateOf(plane, OTHER, "i-151"), "s-ip");
+  assert.equal(plane.writes().filter((w) => w.id === "i-151").length, 0);
+  assert.equal(report.scopes[0].free, 1, "delivery candidate still occupies its original slot");
+  assert.equal(publish.sent.length, 1, "unrelated ticket may use only its genuine free slot");
+  assert.equal(report.scopes[0].orphans.length, 0);
+});
+
 test("33GOD-93 reproduction: an In Progress ticket whose turn ended with no handback is released, and its slot refills in the same tick", async () => {
   const live = probe();
   const { plane, publish, journal, run } = setup({

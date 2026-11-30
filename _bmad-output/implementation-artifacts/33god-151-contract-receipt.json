@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "ticket": "33GOD-151",
+  "kind": "delivery-prerequisite-fixture-receipt",
+  "candidateState": "source-checkpoint-pending-independent-review-not-activated",
+  "baselineCommit": "7ac2ef81d0df11e5aa46ad7332aa2aa45ae0cc14",
+  "limitations": [
+    "Disposable local provider, registered repositories and real Git remotes only; not live ticket authority or native activation.",
+    "The fixture response is parsed JSON; code is added by the test helper for the CLI subprocess exit. Raw CLI response bytes are not retained.",
+    "Historical scratch paths and provider port are not persistent service endpoints. Replay the test to create fresh fixtures.",
+    "The nativeAuthority fixture is an inner payload; delivery-provider.mjs adds kind=krebs-delivery-authority to the native owner comment.",
+    "No integration/publication/cleanup effect runner, crash/retry recovery, affirmative complete worker/lease authority or protective Git refs are implemented.",
+    "Independent source review, reviewed landing, consumer acceptance, native activation, Pilot completion enforcement and HOLOC-86 owner remote/cleanup evidence remain outstanding."
+  ],
+  "suite": {
+    "workdir": "/home/delorenj/code/33GOD/.worktrees/33GOD-151-delivery-recovery",
+    "command": "export PATH=/home/delorenj/.local/share/mise/installs/node/24/bin:$PATH; KREBS_BLOODBANK_N8N_DIR=/home/delorenj/code/33GOD/bloodbank/integrations/n8n-nodes-bloodbank KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot KREBS_DELIVERY_RECEIPT=\"$TMPDIR/33god151-checkpoint-node24-receipt.json\" KREBS_CONSUMER_NODE=/home/delorenj/.local/share/mise/installs/node/22/bin/node KREBS_CONSUMER_RECEIPT=\"$TMPDIR/33god151-checkpoint-node22-consumer.json\" npm --prefix krebs test > \"$TMPDIR/33god151-checkpoint-native-suite.log\" 2>&1",
+    "tmpdir": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch",
+    "node": "v24.15.0",
+    "exit": 0,
+    "tests": 214,
+    "suites": 0,
+    "pass": 214,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "durationMs": 39449.413388,
+    "log": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/33god151-checkpoint-native-suite.log",
+    "scope": "Final executable patches, including native tick-lock fencing and delivery diagnostics. Only documentation/evidence reconciliation followed."
+  },
+  "fixtureSource": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/33god151-checkpoint-node24-receipt.json",
+  "fixture": {
+    "runtime": "/home/delorenj/.local/share/mise/installs/node/24.15.0/bin/node",
+    "node": "v24.15.0",
+    "fixture": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm",
+    "observation": {
+      "version": 1,
+      "producer": "pj-fixture",
+      "projectId": "tst",
+      "scanId": "scan-1",
+      "observedAt": "2026-11-30T17:24:18.257Z",
+      "coverage": { "complete": true },
+      "ticket": {
+        "provider": "plane",
+        "instance": "http://127.0.0.1:44327",
+        "workspace": "fleet",
+        "board": "11111111-1111-4111-8111-111111111111",
+        "ticket": "22222222-2222-4222-8222-222222222222",
+        "ref": "TST-1",
+        "scope": "tst-pm"
+      },
+      "applicability": "code",
+      "obligations": [
+        {
+          "repository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRepository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRef": "refs/heads/main",
+          "remoteName": "origin",
+          "candidate": "5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd",
+          "base": "c5b8c4d27d056209e566688d18e81e2f88d1d344",
+          "repoPath": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/repo/.worktrees/candidate",
+          "owner": "tst-pm"
+        }
+      ]
+    },
+    "request": {
+      "version": 1,
+      "ticket": {
+        "provider": "plane",
+        "instance": "http://127.0.0.1:44327",
+        "workspace": "fleet",
+        "board": "11111111-1111-4111-8111-111111111111",
+        "ticket": "22222222-2222-4222-8222-222222222222",
+        "ref": "TST-1",
+        "scope": "tst-pm"
+      },
+      "operation": "close",
+      "destinationGroup": "completed"
+    },
+    "nativeAuthority": {
+      "version": 1,
+      "complete": true,
+      "generation": 1,
+      "projectId": "tst",
+      "ticket": {
+        "provider": "plane",
+        "instance": "http://127.0.0.1:44327",
+        "workspace": "fleet",
+        "board": "11111111-1111-4111-8111-111111111111",
+        "ticket": "22222222-2222-4222-8222-222222222222",
+        "ref": "TST-1",
+        "scope": "tst-pm"
+      },
+      "applicability": "code",
+      "obligations": [
+        {
+          "repository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRepository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRef": "refs/heads/main",
+          "remoteName": "origin",
+          "candidate": "5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd",
+          "base": "c5b8c4d27d056209e566688d18e81e2f88d1d344",
+          "repoPath": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/repo/.worktrees/candidate",
+          "owner": "tst-pm"
+        }
+      ]
+    },
+    "response": {
+      "code": 0,
+      "version": 1,
+      "ok": true,
+      "reason": "INTEGRATED",
+      "verificationId": "fc8a378c20c1dd290b3048fe58e7fce7271e4f22d4cdfb742680c427956f721e",
+      "request": {
+        "version": 1,
+        "ticket": {
+          "provider": "plane",
+          "instance": "http://127.0.0.1:44327",
+          "workspace": "fleet",
+          "board": "11111111-1111-4111-8111-111111111111",
+          "ticket": "22222222-2222-4222-8222-222222222222",
+          "ref": "TST-1",
+          "scope": "tst-pm"
+        },
+        "operation": "close",
+        "destinationGroup": "completed"
+      },
+      "applicability": "code",
+      "allowance": null,
+      "authority": {
+        "issuer": "fixture-native-owner",
+        "comment": "declaration-1",
+        "manifest": {
+          "projectId": "tst",
+          "repository": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/repo",
+          "digest": "66c2b31a9d5598caef0d66359f976a5e95f520af8028485f77b3e6b183fce9a8"
+        },
+        "registryDigest": "e95305ee2e3ef21929208a353d7cf0323e19be88fcf1cec6aba6d55dd784d6e0"
+      },
+      "record": {
+        "item": "delivery:3a1e67a0ec5659a67347fbb80653332830d9957f59ae585a76dd197e6d247650",
+        "generation": 1,
+        "snapshot": "d2bdb937aadc3199d1c5cbab22a62fc1573e63be99453b11a6d2cbf6cdaafd3c",
+        "snapshotReference": "delivery/snapshots/d2bdb937aadc3199d1c5cbab22a62fc1573e63be99453b11a6d2cbf6cdaafd3c.json",
+        "ticket": {
+          "provider": "plane",
+          "instance": "http://127.0.0.1:44327",
+          "workspace": "fleet",
+          "board": "11111111-1111-4111-8111-111111111111",
+          "ticket": "22222222-2222-4222-8222-222222222222",
+          "ref": "TST-1",
+          "scope": "tst-pm"
+        },
+        "obligations": ["7664c128b317c9bb429f78182b92385552092ca4451e25fee82aac7282198639"]
+      },
+      "obligations": [
+        {
+          "repository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRepository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRef": "refs/heads/main",
+          "remoteName": "origin",
+          "candidate": "5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd",
+          "base": "c5b8c4d27d056209e566688d18e81e2f88d1d344",
+          "repoPath": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/repo/.worktrees/candidate",
+          "owner": "tst-pm"
+        }
+      ],
+      "recovery": {
+        "item": "delivery:3a1e67a0ec5659a67347fbb80653332830d9957f59ae585a76dd197e6d247650",
+        "owner": "krebs-tick",
+        "nextAction": "krebs status --board 11111111-1111-4111-8111-111111111111 --ticket TST-1 --json"
+      },
+      "proofs": [
+        {
+          "method": "ancestry",
+          "repository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "candidate": "5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd",
+          "base": "c5b8c4d27d056209e566688d18e81e2f88d1d344",
+          "target": "5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd",
+          "targetRepository": "file:///home/delorenj/.hermes/profiles/33god-pm/cache/scratch/krebs-delivery-test-AHMBlm/remote.git",
+          "targetRef": "refs/heads/main",
+          "startedAt": "2026-11-30T17:24:20.343Z",
+          "endedAt": "2026-11-30T17:24:20.443Z",
+          "worktrunk": { "version": "wt v0.76.0", "items": 2 },
+          "sourceCommits": ["5c3b4b31cc930d6acd9fb1cdf2f209d6a76b98bd"],
+          "mapping": null
+        }
+      ],
+      "integrated": true,
+      "deployed": "unknown",
+      "storePublished": "unknown",
+      "verifiedAt": "2026-11-30T17:24:21.166Z"
+    }
+  },
+  "consumerExcerpt": {
+    "source": "/home/delorenj/.hermes/profiles/33god-pm/cache/scratch/33god151-checkpoint-node22-consumer.json",
+    "callerNode": "v22.22.2",
+    "status": 0,
+    "reason": "INTEGRATED",
+    "verificationId": "bb140eb54e834b8be30ac9b7263f604f479b5d9a1c7a6393b37d96e524eb2c03",
+    "snapshot": "d2bdb937aadc3199d1c5cbab22a62fc1573e63be99453b11a6d2cbf6cdaafd3c"
+  }
+}

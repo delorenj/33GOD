@@ -8,10 +8,16 @@ node ~/code/33GOD/krebs/bin/krebs.mjs coverage --repo ~/code/foo  # does this re
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --dry-run            # read-only plan, every scope
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --dry-run --board TOLT --verbose
 node ~/code/33GOD/krebs/bin/krebs.mjs tick --json               # what Candybar runs (live)
-cd ~/code/33GOD/krebs && npm test                               # node:test, fakes only
+cd ~/code/33GOD/krebs && npm test                               # node:test; disposable real Git plus provider fakes
 ```
 
 It has no dependencies and no install step. It reads Candystore at `KREBS_CANDYSTORE_URL` (default `http://127.0.0.1:8683`) to tell whether an agent turn is live. It loads Pilot's Plane client from `../pilot/src` and the bloodbank n8n package's built `dist/` from `../bloodbank/integrations/n8n-nodes-bloodbank`. `KREBS_PILOT_DIR` and `KREBS_BLOODBANK_N8N_DIR` override those paths. If `dist/` is stale, rebuild it there; Krebs takes the routing, the command ids, the delegation prompt and the envelope from it.
+
+## Delivery prerequisite (33GOD-151)
+
+The versioned [delivery contract](delivery/CONTRACT.md) specifies `krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json`. Admission retains immutable observations under the existing state root after native owner/provider readback; verification performs fresh bounded Worktrunk/Git reads, never integration, cleanup, provider mutation or an LLM turn. Missing authority refuses, including on already-Done requests. Completed creation refuses; Pilot owns placing that guard before preparations in its writer paths.
+
+A ticket with a delivery record is excluded from ordinary orphan repair, triage, review and implementation dispatch, including owed implementation publication. Active delivery tickets retain their occupied slots; terminal/archived associations are protected but do not create slots. This first slice deliberately reports pending owner reconciliation: it does **not yet** execute integration/cleanup or recover stuck reviews. Existing event/watch/Candybar invocation remains unchanged. Do not advertise full delivery enforcement or consumer readiness before independent review and native activation.
 
 ## What one tick does
 

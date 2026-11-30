@@ -48,6 +48,20 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
+cmd delivery help="Durable observation admission and read-only fresh remote verification (v1)" {
+    cmd admit help="Validate native authority and retain an immutable producer snapshot" {
+        flag --input required=#true help="Absolute path to observation JSON (up to 1 MB)" {
+            arg <PATH>
+        }
+        flag --json required=#true help="One versioned JSON response"
+    }
+    cmd verify help="Fresh bounded completion proof; no integration, cleanup or LLM" {
+        flag --input required=#true help="Absolute path to completion request JSON (up to 1 MB)" {
+            arg <PATH>
+        }
+        flag --json required=#true help="One versioned JSON response; nonzero refuses completion"
+    }
+}
 cmd coverage help="Read-only: does a board (or a repo's linked board) have a Krebs scope? covered / exempt / uncovered, with the reason" {
     flag --board help="Board key or id" {
         arg <KEY>

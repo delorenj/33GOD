@@ -1093,3 +1093,18 @@ related_initiatives: [I-10, I-12]
   (`skillex tree route`) lands on the right leaf, and the set runs in Skillex's tests.
 - Single-root activation is a selection change (depth-1 listing first, then root only), reversible, and never
   removes a skill from disk.
+
+## I-14 — Candidate delivery across the native lifecycle
+
+The integration outcome spans Krebs delivery/recovery (33GOD-151), Pilot's completed-writer gate (PX-41), and PJangler's registered candidate observations (PJAN-242). Flume owns its separate policy refinement (FLUME-128); HOLOC-86 supplies an owner-coordinated accepted-logo landing case. No implementation stories or root loop run here.
+
+- Krebs owns one durable qualified repo/candidate/remote-target record, immutable inventory admission, fresh remote-content/provenance verification, Worktrunk integration and safe cleanup in the existing event/Candybar lifecycle. It does not write Pilot completion or PJangler inventory.
+- Pilot refuses completed writes until the shared verifier establishes every native owned obligation; completed creation must refuse before preparatory writes until an authoritative pre-create binding exists. PJangler observes registered projects but cannot assert a lifecycle verdict.
+- A candidate contract slice is independently deliverable before the fleet scan: checked schema, ingestion and read-only verification commands, valid/invalid examples and real disposable Git receipt. Its publication is not full lifecycle activation or HOLOC release proof; each is checked separately after independent review.
+
+```yaml
+owner_project: 33god
+project_home: krebs
+integrations: [33GOD-151, PX-41, PJAN-242, FLUME-128, HOLOC-86]
+depends_on: []
+```
