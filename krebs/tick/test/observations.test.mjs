@@ -118,7 +118,9 @@ test("observation CLI: rewrite is distinct, evidence-bound lineage preserves sou
   receipt.push({ case: "rewrite-lineage", original: a.record.id, successor: next.record.id, ...noEffects(f) });
 });
 test("observation CLI: unknown target/protections/errors remain unknown; repeat invokes no effect or model", () => {
-  const f = fixture(); f.observation.candidate.target = { repository: null, ref: null }; f.save();
+  const f = fixture(); f.observation.candidate.target = { repository: null, ref: null };
+  f.observation.candidate.rewriteMapping = [{ original: f.oid, landed: f.base, method: "squash", evidence: f.evidence }];
+  f.save();
   const a = f.call("ingest"); assert.equal(a.code, 0);
   for (const v of Object.values(a.record.effective)) assert.equal(v, "unknown");
   assert.equal(a.record.observations[0].coverage.complete, false);

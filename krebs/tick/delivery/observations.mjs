@@ -47,7 +47,8 @@ export function validateInventory(value) {
   const target = value.candidate.target;
   if ((target.repository === null) !== (target.ref === null)) invalid("unknown target requires both repository and ref null");
   if (value.lineage && !sha.test(value.lineage.evidence.sha256 ?? "")) invalid("lineage evidence requires sha256");
-  if (value.candidate.rewriteMapping?.length && !value.lineage) invalid("observed rewrite mapping requires explicit retained-record lineage");
+  // Landed cherry-pick/squash mappings are observations of the original candidate,
+  // not candidate revisions. Only an explicit lineage field asserts a revision link.
   for (const r of value.remoteObservations) if (Date.parse(r.endedAt) < Date.parse(r.startedAt)) invalid("remote observation end precedes start");
   return value;
 }
