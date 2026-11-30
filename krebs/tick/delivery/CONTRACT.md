@@ -1,4 +1,6 @@
-# Delivery contract v1 — fail-closed prerequisite, NOT READY
+# Completion prototype v1 — fail-closed prerequisite, NOT READY
+
+**Independent observation intake is separate and usable without completion authority:** see [OBSERVATIONS.md](OBSERVATIONS.md), portable [observation-v1.schema.json](observation-v1.schema.json) and `krebs delivery ingest|validate-observation|read-observation|read-snapshot|observation-schema`. An intake success retains evidence only; it never promotes these experimental `admit|verify` mechanics into completion readiness.
 
 Krebs owns this protocol; Pilot consumes verification and PJangler admits observations. Neither consumer owns a Git verdict or a second delivery ledger. Executable validators: [`schema.mjs`](schema.mjs); candidate CLI: [`../../bin/krebs.mjs`](../../bin/krebs.mjs). Canonical PATH `krebs` still runs shared main until independently reviewed source lands. This is not installed enforcement, consumer readiness or full recovery.
 

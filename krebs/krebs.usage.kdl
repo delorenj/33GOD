@@ -48,8 +48,28 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
-cmd delivery help="Durable observation admission and read-only fresh remote verification (v1)" {
-    cmd admit help="Validate native authority and retain an immutable producer snapshot" {
+cmd delivery help="Observation-only schema/intake/readback; experimental completion verifier remains NOT READY" {
+    cmd ingest help="Retain observation bytes and candidate associations; no completion authority or effects" {
+        flag --input required=#true help="Absolute path to krebs.delivery.observation.v1 JSON" { arg <PATH> }
+        flag --json required=#true help="OBSERVATION_INGESTED or OBSERVATION_REPLAY; exits 0/2/3"
+    }
+    cmd validate-observation help="Validate the portable observation schema without state writes" {
+        flag --input required=#true help="Absolute path to observation JSON" { arg <PATH> }
+        flag --json required=#true help="Versioned validation result"
+    }
+    cmd read-observation help="Read exact candidate record and verify referenced snapshot integrity" {
+        flag --id required=#true help="SHA256 candidate record identity" { arg <SHA256> }
+        flag --json required=#true help="Observational record; effective authority remains unknown"
+    }
+    cmd read-snapshot help="Read immutable exact original bytes, base64 encoded, and parsed observation" {
+        flag --sha256 required=#true help="SHA256 of original snapshot bytes" { arg <SHA256> }
+        flag --json required=#true help="State-relative artifact, digest, bytes and observation"
+    }
+    cmd observation-schema help="Print portable observation JSON Schema draft 2020-12" {
+        flag --json required=#true help="Versioned response containing the schema"
+    }
+    flag "-h --help" help="Show observation commands and result semantics"
+    cmd admit help="EXPERIMENTAL NOT READY: native completion-admission prototype, distinct legacy format" {
         flag --input required=#true help="Absolute path to observation JSON (up to 1 MB)" {
             arg <PATH>
         }

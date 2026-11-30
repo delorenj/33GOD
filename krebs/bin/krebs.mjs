@@ -35,6 +35,7 @@ import { SPEC_VERSION } from "../tick/lifecycle.mjs";
 import { readJson, validateObservation } from "../tick/delivery/schema.mjs";
 import { admit } from "../tick/delivery/store.mjs";
 import { verify } from "../tick/delivery/verify.mjs";
+import { observationSchema, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -44,7 +45,14 @@ Usage:
   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
   krebs watch [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
-  krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json
+  krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
+  krebs delivery read-observation --id SHA256 --json
+  krebs delivery read-snapshot --sha256 SHA256 --json
+  krebs delivery observation-schema --json
+  krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json (experimental; completion NOT READY)
+
+Observation intake retains producer evidence only; it grants no completion, delivery,
+cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
 
 tick: for every scope in ~/.hermes/agents-registry.yaml (a row with a plane
 board, or board + scope_label), repair the lifecycle invariants, then dispatch
@@ -429,6 +437,45 @@ async function main() {
   const [command, ...rest] = argv;
   if (command === "delivery") {
     const [action, ...args] = rest;
+    const intakeUsage = `Observation intake (krebs.delivery.observation.v1; never completion authority):
+  krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
+  krebs delivery read-observation --id SHA256 --json
+  krebs delivery read-snapshot --sha256 SHA256 --json
+  krebs delivery observation-schema --json
+Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/corrupt/runtime.
+Experimental admit|verify remain NOT READY for completion; use their distinct legacy format.\n`;
+    if (action === "--help" || action === "help" || args.includes("--help")) { process.stdout.write(intakeUsage); return 0; }
+    if (["ingest", "validate-observation", "read-observation", "read-snapshot", "observation-schema"].includes(action)) {
+      try {
+        let result;
+        if (action === "observation-schema") {
+          if (args.length !== 1 || args[0] !== "--json") throw Object.assign(new Error(intakeUsage), { usage: true });
+          result = { version: 1, ok: true, reason: "OBSERVATION_SCHEMA", schema: observationSchema };
+        } else {
+          const flag = action === "read-observation" ? "--id" : action === "read-snapshot" ? "--sha256" : "--input";
+          if (args.length !== 3 || args[0] !== flag || args[2] !== "--json") throw Object.assign(new Error(intakeUsage), { usage: true });
+          if (action === "read-observation") result = { version: 1, ok: true, reason: "OBSERVATION_RECORD", record: readInventory(args[1]) };
+          else if (action === "read-snapshot") {
+            const s = readInventorySnapshot(args[1]);
+            result = { version: 1, ok: true, reason: "OBSERVATION_SNAPSHOT", sha256: s.sha256, artifact: s.artifact, encoding: "base64", bytes: s.bytes.toString("base64"), observation: s.value };
+          } else {
+            const { value, bytes } = readJson(args[1]);
+            validateInventory(value);
+            if (action === "validate-observation") result = { version: 1, ok: true, reason: "OBSERVATION_VALID", schema: value.schema, sha256: (await import("../tick/delivery/schema.mjs")).hash(bytes) };
+            else {
+              const imported = ingestInventory(value, bytes);
+              result = { version: 1, ok: true, reason: imported.replay ? "OBSERVATION_REPLAY" : "OBSERVATION_INGESTED", ...imported };
+            }
+          }
+        }
+        process.stdout.write(JSON.stringify(result) + "\n");
+        return 0;
+      } catch (err) {
+        const badInput = err.usage || err instanceof SyntaxError;
+        process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: badInput ? "OBSERVATION_INVALID" : "OBSERVATION_UNAVAILABLE", detail: String(err.message).slice(0, 500) }) + "\n");
+        return badInput ? 2 : 3;
+      }
+    }
     if (!["admit", "verify"].includes(action) || args.length !== 3 || args[0] !== "--input" || !args[1]?.startsWith("/") || args[2] !== "--json") {
       process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "INVALID_REQUEST", detail: "usage: krebs delivery admit|verify --input ABSOLUTE_JSON_PATH --json" }) + "\n");
       return 2;

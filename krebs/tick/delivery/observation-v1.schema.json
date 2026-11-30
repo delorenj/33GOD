@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:33god:krebs:delivery:observation:1",
+  "title": "Krebs delivery observation v1 (not completion admission)",
+  "description": "One observational candidate-target per immutable document. Unknown/incomplete/error evidence is valid. No field grants delivery, completion, cleanup or dispatch authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "producer", "projectId", "scanId", "observedAt", "manifestLocator", "originalArtifactLocator", "coverage", "candidate", "tickets", "owner", "protections", "worktrunk", "remoteObservations"],
+  "properties": {
+    "schema": {"const": "krebs.delivery.observation.v1"},
+    "version": {"const": 1},
+    "producer": {"$ref": "#/$defs/text"},
+    "projectId": {"$ref": "#/$defs/text"},
+    "scanId": {"$ref": "#/$defs/text"},
+    "observedAt": {"$ref": "#/$defs/time"},
+    "manifestLocator": {"$ref": "#/$defs/text"},
+    "originalArtifactLocator": {"$ref": "#/$defs/text"},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["complete", "scope", "errors"],
+      "properties": {"complete": {"type": "boolean"}, "scope": {"$ref": "#/$defs/text"}, "errors": {"$ref": "#/$defs/errors"}}
+    },
+    "candidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "oid", "target"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/repository"},
+        "oid": {"$ref": "#/$defs/oid"},
+        "base": {"$ref": "#/$defs/oid"},
+        "target": {
+          "type": "object", "additionalProperties": false,
+          "required": ["repository", "ref"],
+          "properties": {"repository": {"anyOf": [{"$ref": "#/$defs/repository"}, {"type": "null"}]}, "ref": {"anyOf": [{"$ref": "#/$defs/ref"}, {"type": "null"}]}}
+        },
+        "locator": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"repositoryPath": {"type": "string", "pattern": "^/[^\\u0000\\r\\n]+$", "maxLength": 4096}, "worktree": {"$ref": "#/$defs/text"}, "branch": {"$ref": "#/$defs/text"}, "remoteName": {"$ref": "#/$defs/text"}}
+        },
+        "rewriteMapping": {
+          "type": "array", "maxItems": 128,
+          "items": {"type": "object", "additionalProperties": false, "required": ["original", "landed", "method", "evidence"], "properties": {"original": {"$ref": "#/$defs/oid"}, "landed": {"$ref": "#/$defs/oid"}, "method": {"enum": ["cherry-pick", "squash", "rebase", "other"]}, "evidence": {"$ref": "#/$defs/evidence"}}}
+        }
+      }
+    },
+    "tickets": {
+      "type": "array", "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["provider", "instance", "workspace", "board", "ticket", "ref", "lane"],
+        "properties": {"provider": {"$ref": "#/$defs/text"}, "instance": {"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 1024}, "workspace": {"$ref": "#/$defs/text"}, "board": {"$ref": "#/$defs/text"}, "ticket": {"$ref": "#/$defs/text"}, "ref": {"$ref": "#/$defs/text"}, "scope": {"$ref": "#/$defs/text"}, "lane": {"enum": ["Backlog", "Todo", "In Progress", "Done", "Cancelled", "unknown"]}}
+      }
+    },
+    "owner": {
+      "type": "object", "additionalProperties": false, "required": ["state", "agent", "evidence"],
+      "properties": {"state": {"enum": ["observed", "unresolved"]}, "agent": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "evidence": {"anyOf": [{"$ref": "#/$defs/evidence"}, {"type": "null"}]}}
+    },
+    "protections": {
+      "type": "object", "additionalProperties": false, "required": ["worker", "hold", "dispositions"],
+      "properties": {"worker": {"$ref": "#/$defs/protection"}, "hold": {"$ref": "#/$defs/protection"}, "dispositions": {"type": "array", "maxItems": 128, "items": {"type": "object", "additionalProperties": false, "required": ["kind", "evidence"], "properties": {"kind": {"enum": ["unknown", "dirty", "untracked", "unpublished", "local-only", "no-publication", "human-held", "rejected-retained", "superseded-retained", "conflict", "push-rejected", "other"]}, "evidence": {"anyOf": [{"$ref": "#/$defs/evidence"}, {"type": "null"}]}}}}}
+    },
+    "worktrunk": {
+      "type": "object", "additionalProperties": false, "required": ["state", "version", "config", "integrationReason", "evidence", "errors"],
+      "properties": {"state": {"enum": ["observed", "unknown", "error"]}, "version": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "config": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "integrationReason": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}, "evidence": {"anyOf": [{"$ref": "#/$defs/evidence"}, {"type": "null"}]}, "errors": {"$ref": "#/$defs/errors"}}
+    },
+    "remoteObservations": {
+      "type": "array", "maxItems": 128,
+      "items": {"type": "object", "additionalProperties": false, "required": ["state", "method", "source", "startedAt", "endedAt", "repository", "ref", "oid", "errors"], "properties": {"state": {"enum": ["observed", "unknown", "error"]}, "method": {"$ref": "#/$defs/text"}, "source": {"$ref": "#/$defs/text"}, "startedAt": {"$ref": "#/$defs/time"}, "endedAt": {"$ref": "#/$defs/time"}, "repository": {"anyOf": [{"$ref": "#/$defs/repository"}, {"type": "null"}]}, "ref": {"anyOf": [{"$ref": "#/$defs/ref"}, {"type": "null"}]}, "oid": {"anyOf": [{"$ref": "#/$defs/oid"}, {"type": "null"}]}, "errors": {"$ref": "#/$defs/errors"}}}
+    },
+    "lineage": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "previousRecord", "evidence"],
+      "properties": {"kind": {"enum": ["supersedes", "equivalent"]}, "previousRecord": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "evidence": {"$ref": "#/$defs/evidence"}}
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[^\\u0000\\r\\n]+$"},
+    "oid": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+    "ref": {"type": "string", "maxLength": 1024, "pattern": "^refs/heads/(?!.*(?:\\.\\.|//|@\\{|\\.lock(?:/|$)))(?!.*[./]$)[^\\s\\x00-\\x20\\x7f~^:?*\\[\\\\]+$"},
+    "repository": {"type": "string", "maxLength": 4096, "pattern": "^(?:https://[^\\s]+|ssh://[^\\s]+|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\\s]+|file:///[^\\s]+)$"},
+    "time": {"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(?:Z|[+-][0-9]{2}:[0-9]{2})$"},
+    "errors": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/text"}},
+    "evidence": {"type": "object", "additionalProperties": false, "required": ["source", "observedAt", "reference"], "properties": {"source": {"$ref": "#/$defs/text"}, "observedAt": {"$ref": "#/$defs/time"}, "reference": {"$ref": "#/$defs/text"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
+    "protection": {"type": "object", "additionalProperties": false, "required": ["state", "complete", "evidence"], "properties": {"state": {"enum": ["unknown", "observed-present", "observed-absent", "error"]}, "complete": {"type": "boolean"}, "evidence": {"anyOf": [{"$ref": "#/$defs/evidence"}, {"type": "null"}]}}}
+  }
+}

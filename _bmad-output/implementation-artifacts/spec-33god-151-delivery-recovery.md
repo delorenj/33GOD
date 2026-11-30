@@ -36,6 +36,18 @@ context: ['krebs/spec/lifecycle.v2.yaml', 'runtime/coordination/33god151-pjan242
 
 </frozen-after-approval>
 
+## Resumed first slice — observation ingestion, not completion admission
+
+Direct owner clarification resumes this same worker from `2a2bcb6cb6b11dbeae529798b0c1b5917de52e61`. Deliver the independently usable observation schema and intake/readback without waiting for accepted-handoff authority, fleet inventory or consumers. The blocked label is the parent's prior handback; parent owns its reconciliation. Frozen full-ticket intent and baseline remain unchanged.
+
+Implement `observation-v1.schema.json` (`krebs.delivery.observation.v1`) and native validation; CLI `delivery ingest|validate-observation --input ABSOLUTE_JSON --json`, `read-observation --id SHA256 --json`, `read-snapshot --sha256 SHA256 --json`, `observation-schema --json`. Keep prototype `admit|verify` separate, experimental/not ready and fail-closed. Ordinary tick/status/watch are unchanged.
+
+Candidate identity binds conservative canonical qualified source repository, immutable OID, proposed qualified target repository/full ref (or explicit null unknown). Tickets, project aliases, manifests, paths, scans and timestamps only associate observations. Preserve exact original bytes/digest/state-relative reference and incomplete/error coverage, registered project/manifest claims, terminal tickets, unresolved owner/protections, Worktrunk configuration/reason and source/time/OID-bound remote evidence. Local Git reads may verify repository identity/object existence; no target grant is inferred. Cross-ticket/project aliases add associations to the same verified identity; forks remain separate. Rewrite lineage explicitly references an existing different-OID record at the same canonical source+target, with retained evidence; never patch-dedupe.
+
+Use the existing delivery lock and atomic immutable snapshot convention. Validate before writes, scope corruption to the requested candidate/snapshot, publish snapshot before atomic record update, exact replay is idempotent, refreshed metadata preserves candidate/action identity. Import/readback must never invoke integration, push, removal, dispatch, native completion authority, network or LLM. Effective authorization/worker/hold/remote/integration/cleanup remain unknown regardless of observational claims.
+
+Acceptance for this slice: actual CLI/disposable Git+Worktrunk fixtures demonstrate schema invalid/no writes, exact bytes/digest readback, replay/relocation/project alias stability, multiple ticket associations including terminal, distinct evidence-linked rewritten OID retaining source, refused cross-repo/target lineage, preserved unknown/incomplete/error evidence and measured zero effect/turn/model calls on repeat. Run focused then native package suite with Node24 and canonical dependency overrides. Commit scoped source incrementally; no push/landing before independent review. Full ticket stays open; schema/intake readiness never means completion verifier or recovery readiness.
+
 ## Current checkpoint — prerequisite NOT READY
 
 Independent review rejected `fbf7a7023a7e673fac0c82a764eb2c6f40a07821` for four defects. The next candidate `6d94475d0d06bc93f4edd33005d2c83144978562` repaired current-effect proof, exact corruption scope and ordinary lifecycle, but independently failed again: remote symbolic HEAD was promoted to target authority and ticket branch/message scanning certified completeness while omitting unqualified/detached obligations. Its 219 passing tests did not establish sound authority.
