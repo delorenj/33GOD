@@ -404,7 +404,7 @@ export async function runTick({
       const [states, labels, issues] = await Promise.all([
         statesOf(ws, board),
         plane.collection("labels", ws, board),
-        plane.issues({ ws, board }),
+        plane.issues({ ws, board, summary: true }),
       ]);
       const lanes = laneModel(states);
       const labelNameOf = new Map();

@@ -64,7 +64,9 @@ async function fixture(t) {
   writeFileSync(registry, JSON.stringify({ schema_version: 1, agents: { "tst-pm": { repo: "tst", role: "pm", project_path: repo, profile_name: "tst-pm", bloodbank: { enabled: true, gateway_scope: "fleet", target_agent_id: "tst-pm" }, plane: { workspace: ticket.workspace, project_id: ticket.board, identifier: "TST" }, company_identity: { plane: { attribution_mode: "native", native_actor_id: "fixture-native-owner" } } } } }));
   writeFileSync(join(repo, ".project.json"), JSON.stringify({ project_id: "tst", ticket_provider: { type: "plane", state: "linked", workspace: ticket.workspace, board_id: ticket.board } }));
   writeFileSync(providerFile, JSON.stringify({ authority }));
-  const env = { ...process.env, KREBS_STATE_DIR: state, HERMES_AGENTS_REGISTRY: registry, PLANE_BASE: ticket.instance, PLANE_API_KEY: "fixture-read-only" };
+  const env = { ...process.env, KREBS_STATE_DIR: state, HERMES_AGENTS_REGISTRY: registry, PLANE_BASE: ticket.instance, PLANE_API_KEY: "fixture-read-only",
+    // The fixture rewrites the board out of band (providerFile), which no pilot write invalidates.
+    PLANE_META_CACHE_DIR: join(dir, "plane-cache"), PLANE_RECENT_CACHE_TTL_S: "0" };
   const input = join(dir, "observation.json"), request = join(dir, "request.json");
   writeFileSync(input, JSON.stringify(observation));
   writeFileSync(request, JSON.stringify({ version: 1, ticket, operation: "close", destinationGroup: "completed" }));
