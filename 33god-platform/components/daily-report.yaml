@@ -26,7 +26,7 @@ relations:
 - to: candystore
   kind: reads
   via: Candystore API :8683
-  evidence: ~/code/skillex/all-skills/delonet-daily-report/scripts/run.py:116
+  evidence: ~/code/skillex/all-skills/delonet-daily-report/scripts/run.py:117
   anchor: DEFAULT_CANDYSTORE_URL = "http://127.0.0.1:8683"
 - to: candybar
   kind: reads
@@ -41,7 +41,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: Dapr :3504 bloodbank-pubsub, bloodbank.evt.reporting.report.*
-  evidence: ~/code/skillex/all-skills/delonet-daily-report/scripts/run.py:879
+  evidence: ~/code/skillex/all-skills/delonet-daily-report/scripts/run.py:880
   anchor: url = f"http://127.0.0.1:{port}/v1.0/publish/{DAPR_PUBSUB}/{topic}"
 evidence:
 - /home/delorenj/code/skillex/all-skills/delonet-daily-report
