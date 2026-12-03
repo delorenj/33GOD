@@ -1108,3 +1108,19 @@ project_home: krebs
 integrations: [33GOD-151, PX-41, PJAN-242, FLUME-128, HOLOC-86]
 depends_on: []
 ```
+## I-15 Operator control over the bus; retire the DeLoNET Director service and portfolio domain
+
+Operator surfaces control agent work only through Bloodbank. Judgement goes to an agent as a plain `agent.invocation.start`. A state change goes to the component that owns the state as `<domain>.<entity>.<verb>`; the first is `agent.invocation.cancel`, consumed in code by hermes-gateway. Holocene stays a client and gets a Stop button on running invocations.
+
+The DeLoNET Director service (2 capacity allocations ever, both its own, on 2026-08-15; 0 portfolio events) and the Bloodbank portfolio domain are retired. Krebs is the only dispatcher. `delonet-director` remains a Flume director desk.
+
+`px attention` parks get a loud push. That is the one escalation gap the Director never filled.
+
+Spine: `architecture/architecture-33GOD-2026-12-03-operator-control/ARCHITECTURE-SPINE.md`. Tracker: 33GOD-154. The DNET board has no workflow states, so the Director service retirement is tracked on 33GOD-154.
+
+```yaml
+owner_project: 33god
+project_home: bloodbank
+integrations: [33GOD-154, BB-77, BB-78, BB-79, PX-43, HOLOC-21, HOLOC-88]
+depends_on: []
+```
