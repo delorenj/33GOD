@@ -122,7 +122,7 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
       }
       group "Orchestration and Apps" {
-        c_delonet_director = container "DeLoNET Director read model" "A read-only API over company capacity and contract data." "python" {
+        c_delonet_director = container "DeLoNET Director read model" "Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains." "python" {
         }
         c_flume = container "Flume" "Hires, onboards and reviews agents and keeps the roster." "typescript" {
           c_flume_access = component "Flume access facade" "The front door that lets Cloudflare Access-authenticated employees reach agent identity data." "node, typescript, cloudflare-access"
@@ -352,7 +352,6 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_holocene_api -> c_redis "reads" "asm:live zset and asm:a:<scope> hashes"
     c_holocene_api -> c_redis "reads" "key holocene:tooling:stat:* (hook health/tests/telemetry)"
     c_holocene_api -> c_redis "writes" "key holocene:tooling:stat:* with TTL"
-    c_holocene_api -> c_delonet_director "calls" "GET :8790 /v1/capacity,/v1/receipts,/v1/readiness,/v1/contracts/*"
     c_holocene_api -> c_pjangler "calls" "GET PJ_REGISTRY_URL :8764 /v1/registry"
     c_holocene_api -> c_agents_registry "reads" "HERMES_REGISTRY_PATH ~/.hermes/agents-registry.yaml"
     c_holocene_api -> c_wax "calls" "execFile wax --json catalog (WAX_EXECUTABLE)"
@@ -361,7 +360,6 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_holocene_api -> c_mon_core "calls" "Prometheus GET /api/v1/query_range (PROMETHEUS_URL :9472)"
     c_holocene_web -> c_holocene_api "calls" "HTTP :4000"
     c_holocene_web -> c_candybar "renders" "/api/modules/candybar/list and /schedule"
-    c_holocene_web -> c_delonet_director "renders" "/api/modules/director/snapshot"
     c_holocene_web -> c_hermes_fleet "renders" "/api/modules/hermes-fleet/snapshot and /stream (SSE)"
     c_hook_hub -> c_agent_hooks "calls" "handlers.toml publisher handler"
     c_hook_hub -> c_hindsight "calls" "~/.agents/hooks/hub/concerns.py handlers"

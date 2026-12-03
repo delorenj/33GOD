@@ -189,14 +189,12 @@ flowchart LR
   c_holocene -->|reads| c_candystore
   c_holocene -->|reads| c_redis
   c_holocene -->|writes| c_redis
-  c_holocene -->|calls| c_delonet_director
   c_holocene -->|calls| c_pjangler
   c_holocene -->|calls| c_heyma
   c_holocene -->|calls| c_n8n
   c_holocene -->|calls| c_onepassword
   c_holocene -->|calls| c_mon_core
   c_holocene -->|renders| c_candybar
-  c_holocene -->|renders| c_delonet_director
   c_holocene -->|renders| c_hermes_fleet
   c_hook_hub -->|calls| c_hindsight
   c_hook_hub -->|reads| c_candybar

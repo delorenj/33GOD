@@ -14,8 +14,8 @@ domain: G8
 c4:
   level: container
   parent: ''
-status: live
-summary: A read-only API over company capacity and contract data.
+status: retired
+summary: Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains.
 role_in_system: Read model for director/company views; loopback only.
 tech:
 - python
@@ -39,7 +39,7 @@ relations:
 evidence:
 - systemctl --user show delonet-director-api (sqlite capacity.sqlite3 + contracts.sqlite3)
 confidence: medium
-notes: Medium confidence it belongs inside the platform scope; confirm with owner.
+notes: Retired 2026-12-03 under I-15 (33GOD-154). Unit stopped and unlinked; source removed in delonet-company ae0b4ab.
 surfaces:
 - systemd:delonet-director-api.service
 factory:

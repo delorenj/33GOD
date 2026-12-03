@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "71f34495e51a8786051ea07a869bcf48224867a8ec44671ee008f9b440680d41",
+  "digest": "3b10df2d98756cd465abdf1f6e96587fa7234f3922335a075501c9c91a37ba5a",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -289,7 +289,7 @@
     },
     "delonet-director": {
       "name": "DeLoNET Director read model",
-      "summary": "A read-only API over company capacity and contract data.",
+      "summary": "Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains.",
       "domain": "G8",
       "first_party": true,
       "station": null,

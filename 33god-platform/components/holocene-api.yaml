@@ -50,11 +50,6 @@ relations:
   via: key holocene:tooling:stat:* with TTL
   evidence: holocene/apps/api/src/tooling.ts:392
   anchor: await client.set(definition.redisKey, JSON.stringify(payload), {
-- to: delonet-director
-  kind: calls
-  via: GET :8790 /v1/capacity,/v1/receipts,/v1/readiness,/v1/contracts/*
-  evidence: holocene/apps/api/src/director.ts:8
-  anchor: const DIRECTOR_API_URL = (process.env.DIRECTOR_API_URL ?? "http://127.0.0.1:8790").replace(/\/$/, "");
 - to: pjangler
   kind: calls
   via: GET PJ_REGISTRY_URL :8764 /v1/registry

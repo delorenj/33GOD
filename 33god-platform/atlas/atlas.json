@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "4680554cbf2418c40bf3a533236f124303edafc816160fe9b392edf2dd029bcc",
+  "registry_digest": "18383be4167f6efb2060127c6180229f3e044a3ea1269a630147af5d8ccc07a7",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -654,8 +654,8 @@
       "domain": "G8",
       "level": "container",
       "parent": "",
-      "status": "live",
-      "summary": "A read-only API over company capacity and contract data.",
+      "status": "retired",
+      "summary": "Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains.",
       "role_in_system": "Read model for director/company views; loopback only.",
       "tech": [
         "python"
@@ -2825,12 +2825,6 @@
     },
     {
       "from": "holocene-api",
-      "to": "delonet-director",
-      "kind": "calls",
-      "via": "GET :8790 /v1/capacity,/v1/receipts,/v1/readiness,/v1/contracts/*"
-    },
-    {
-      "from": "holocene-api",
       "to": "pjangler",
       "kind": "calls",
       "via": "GET PJ_REGISTRY_URL :8764 /v1/registry"
@@ -2876,12 +2870,6 @@
       "to": "candybar",
       "kind": "renders",
       "via": "/api/modules/candybar/list and /schedule"
-    },
-    {
-      "from": "holocene-web",
-      "to": "delonet-director",
-      "kind": "renders",
-      "via": "/api/modules/director/snapshot"
     },
     {
       "from": "holocene-web",
@@ -3746,7 +3734,7 @@
     "components": 101,
     "first_party": 81,
     "external": 20,
-    "live": 89,
-    "edges": 303
+    "live": 88,
+    "edges": 301
   }
 }

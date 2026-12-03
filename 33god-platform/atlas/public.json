@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "4680554cbf2418c40bf3a533236f124303edafc816160fe9b392edf2dd029bcc",
+  "registry_digest": "18383be4167f6efb2060127c6180229f3e044a3ea1269a630147af5d8ccc07a7",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -582,8 +582,8 @@
       "domain": "G8",
       "level": "container",
       "parent": "",
-      "status": "live",
-      "summary": "A read-only API over company capacity and contract data.",
+      "status": "retired",
+      "summary": "Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains.",
       "tech": [
         "python"
       ],
@@ -2461,11 +2461,6 @@
     },
     {
       "from": "holocene-api",
-      "to": "delonet-director",
-      "kind": "calls"
-    },
-    {
-      "from": "holocene-api",
       "to": "pjangler",
       "kind": "calls"
     },
@@ -2502,11 +2497,6 @@
     {
       "from": "holocene-web",
       "to": "candybar",
-      "kind": "renders"
-    },
-    {
-      "from": "holocene-web",
-      "to": "delonet-director",
       "kind": "renders"
     },
     {

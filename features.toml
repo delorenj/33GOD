@@ -43,6 +43,7 @@ schema = 1
 "project.identity" = { owner = "pjangler", state = "owned", interface = "registry :8764 (/v1/resolve planned)" }
 "agent.job"        = { owner = "hermes-agent", state = "owned" }
 "clock"            = { owner = "candybar", state = "owned", interface = ".candybars/*.candybar.toml" }
+"dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
 "crank.binding"    = { owner = "crank", state = "approved", provisional = "pjangler: src/crank/binding.ts (pj crank attach|detach|reap; Candybar rows tagged crank-session)", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
 
 # --- Features ------------------------------------------------------------------
