@@ -25,7 +25,7 @@ role_in_system: The only writer of artifact storage. Producers ask by command, i
 tech:
 - python
 runtime: systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed
-  and enabled with ConditionPathExists on the shared checkout, so it starts once epic 1 lands there. Consumes
+  and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes
   bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to
   MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published
   from a transactional outbox. Opt-in per producer (ARTIFACTS_VIA_SERVICE=1 publish.py); share, staging, video and the
