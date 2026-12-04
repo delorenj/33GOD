@@ -107,6 +107,17 @@ reviewer is never the implementer, so have an independent worker check code. End
 
 A review turn that ends with none of these is sent again after 3 hours, at most 3 times per handback; then Krebs parks the ticket with `agent:failed` and one comment (the count is per ticket since `lifecycle:review` was added, not per ticket version, because the pickup chip rewrites the version every turn). Remove `agent:failed` to start a fresh count.
 
+**Review turn false premise.** The dispatch prompt asserts the ticket "is In Progress with
+`lifecycle:review`: its implementation turn handed it back." That assertion is not evidence — the
+live ticket is. Krebs can dispatch a review turn for a ticket that never carried `lifecycle:review`
+(e.g. the implementation turn failed, was never run, or the handback label was never added). The
+gate check is the first and only thing that matters: re-read the ticket live. If it is not In
+Progress, does not carry `lifecycle:review`, or carries a hold label, **stop and change nothing** —
+do not judge, do not comment, do not add `lifecycle:review` yourself to make the turn "work", and
+do not attempt to fix the dispatch. Fabricating a handback label is worse than a missed turn: it
+puts a fake `lifecycle:review` on the board that a future verdict giver will treat as real. Report
+the false premise and end the turn.
+
 The PM ranks, flags and judges. It does not dispatch. In launch mode (`.launch.yaml`
 `mode: launch`; `live` and `steady` run no launch pass) the same PM gives the verdict through the launch pass's `--apply`: a reviewed ticket
 shipped in a published build is accepted and closed citing that build. There is no Launch Director

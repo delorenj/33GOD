@@ -294,6 +294,16 @@ a fulfilment `promise_hours` is an SLA, and work that serves it (the reminder, t
 never parked. A paying user's bug outranks backlog polish; an owner-filed High or Urgent bug is
 still first in Todo. Ship fixes only through the product's deploy procedure. Never edit `.launch.yaml`.
 
+### Showcase and demo video (Holocene Live hub)
+
+A product in real use but not promoted may carry a `showcase:` block in any mode
+but `live` (`name`, `tagline`, optional `platform`, `package`, `note`, `video`).
+It then appears on Holocene's `/live` "On deck" shelf; nothing on deck is probed.
+A live app's `live:` block takes the same optional `video:`. Videos are share URLs
+from the `artifacts` publisher (`https://v.delo.sh/...` or `https://s3.delo.sh/...`).
+Parser and rules: `holocene/apps/api/src/live-model.ts`. The owner-only rule above
+applies: propose the block, the owner commits it.
+
 ## Completion and deployment
 
 Close implementation work only against its acceptance evidence. A main-branch
