@@ -1188,7 +1188,7 @@ station.
 **Build docs.** Architecture spine:
 `bloodbank/_bmad-output/planning-artifacts/architecture-artifact-service/ARCHITECTURE-SPINE.md`.
 Epics and stories:
-`bloodbank/_bmad-output/planning-artifacts/architecture-artifact-service/epics-artifact-service.md`.
+`bloodbank/_bmad-output/planning-artifacts/epics-artifact-service.md`.
 Story 1.1 (command/reply contract and the `artifact_service` fact) is specified in
 `bloodbank/_bmad-output/implementation-artifacts/spec-1-1-contract.md`.
 
