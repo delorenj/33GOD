@@ -1,0 +1,29 @@
+# artifact-parity: the hourly reconciler that makes a missed artifact event detectable.
+# Script + tests + docs: bloodbank/ops/live/artifact-parity.py (READ-ONLY against every
+# source; writes only ~/.local/state/artifact-parity/ and the node-exporter textfile
+# ~/.local/state/node-exporter-textfile/artifact-parity.prom).
+#
+# Legs: published (MinIO projects/share + R2 video vs bloodbank.project.artifact.published),
+# sidecar (holds/outbox vs artifact.created), vault (artifact.created vs projections),
+# hook (write-family tool.requested with no tool.completed, 24h).
+# Metrics: artifact_parity_missing{leg}, artifact_parity_expected{leg},
+# artifact_hold_oldest_age_seconds{stage}.
+#
+# --soft-exit: a standing backlog must not turn every hourly run red (and fire the
+# on_failure ntfy hourly); the signal is the metric plus ONE deduped ntfy summary sent
+# by --alert only when NEW misses appear (state: ~/.local/state/artifact-parity/state.json).
+# A source that cannot be read exits 2 -> the run fails -> on_failure pages.
+[candybar]
+name = "artifact-parity"
+description = "Artifact parity reconciler: published/sidecar/vault/hook legs vs Candystore, Prometheus textfile metrics, one deduped ntfy on new misses"
+tags = ["bloodbank", "artifacts", "parity", "33god"]
+schedule = "7 * * * *"
+timezone = "America/New_York"
+enabled = false
+
+[candybar.runner]
+kind = "exec"
+argv = ["/usr/bin/python3", "-I", "bloodbank/ops/live/artifact-parity.py", "--alert", "--soft-exit"]
+timeout_s = 300
+env = { PATH = "/home/delorenj/.local/bin:/usr/local/bin:/usr/bin:/bin" }
+on_failure = ["/bin/sh", "-c", "\"$HOME/.local/bin/ntfy-alert\" --title \"[candybar] artifact-parity failed\" -- \"$CANDYBAR_FAILURE_MESSAGE\" || true"]
