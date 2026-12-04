@@ -1124,3 +1124,70 @@ project_home: bloodbank
 integrations: [33GOD-154, BB-77, BB-78, BB-79, PX-43, HOLOC-21, HOLOC-88]
 depends_on: []
 ```
+## I-16 Command-first artifacts — the event makes the artifact
+
+**Outcome.** An artifact exists because a command asked for it, never the other
+way around. There is one door, `bloodbank.cmd.project.artifact.create`: a
+payload (inline bytes, or content-addressed references to staged bytes) plus the
+project, name and kind. One service, the **artifact service** (Bloodbank,
+`services/artifact-service`), is the only writer of artifact storage. It stores
+the bytes, places them at the standard locations (MinIO `projects` / `share`,
+Cloudflare R2 for video), answers the command with the URL, and emits the fact
+`bloodbank.project.artifact.published`. Every other destination (the DeLoDocs
+Obsidian vault at `Projects/<Name>/<YYYY-MM-DD>/<name>`, and whatever is added
+later) is a consumer of that fact. Adding a destination never touches a
+producer. Parity between artifacts and events holds by construction: nothing
+reaches artifact storage except through a command, so the hourly
+`artifact-parity` reconciler should always read zero and becomes an audit, not
+a net.
+
+**Why now.** On 2026-12-04 an audit found the reverse design leaking at every
+seam: 454 MinIO/R2 publishes in 30 days with zero events, ~1.7% of agent tool
+events dropped by hook-hub, 1,434 sidecar holds, and 87% of "artifacts" being
+chat replies. Those were patched the same day (artifact.published event,
+publish.py emitter + backfill, hook-hub read-to-EOF, path-first attribution,
+Hermes delivered flag retired, `artifact-parity` Candybar), but patching an
+inferred design only moves the leak. The owner asked for the inversion.
+
+**Owner:** `33god`. Project home: `bloodbank` (contract, service, sinks,
+reconciler; its own BMAD epics and `bmad-loop`). Producers that migrate to the
+command: the `artifacts` skill (skillex all-skills), the artifact sidecar,
+atlas-drift and other scripted publishers. The rules live in the
+`artifact-service` skill, which is authoritative while the service is under
+construction; the `artifacts` skill points to it. The service is an Atlas
+component (`33god-platform/components/artifact-service.yaml`) with a Factory
+station.
+
+**Success criteria**
+
+- One command contract (`project.artifact.create` + reply), validated by
+  `bb emit --check`; idempotent on a deterministic key, so a replay never
+  creates a second artifact.
+- `publish.py` keeps its CLI and becomes a thin client: stage bytes, send the
+  command, return the deterministic URL at once, confirm from the reply. Bus or
+  service down never loses a publish (durable command + client spool).
+- Bytes larger than a bus message travel by claim check (content-addressed
+  staging), never inline.
+- Only the service's credential can write the `projects` / `share` buckets and
+  the R2 video bucket; a direct write is refused, not detected later.
+- The vault sink projects every published artifact to its standard location.
+- `artifact-parity` reports 0 on every leg for 7 consecutive days after the
+  last producer migrates.
+
+**Phases**
+
+1. Contract + service skeleton: command/reply schemas, the service consuming
+   the command, inline small artifacts to MinIO `projects`, reply + fact.
+2. Claim check + full `publish.py` migration (folders, share), default on.
+3. Video and galleries to R2 through the service (transcode under `heavy`).
+4. Vault sink: `Projects/<Name>/<YYYY-MM-DD>/<name>` from the fact.
+5. Every other producer sends the command (sidecar, atlas-drift, scripted
+   publishers); bucket write access locked to the service; reconciler legs
+   rebased on commands.
+
+```yaml
+owner_project: 33god
+project_home: bloodbank
+integrations: [bloodbank:artifact-service, skillex:artifacts, skillex:artifact-service, 33god-platform:atlas, 33god-platform:factory]
+depends_on: []
+```
