@@ -18,7 +18,7 @@ export type SetId =
   | 'bays' | 'courier' | 'dock' | 'labeldesk' | 'belt' | 'archive' | 'rules' | 'control' | 'cataloguer' | 'clock' | 'crew'
   | 'entrance' | 'voxxy' | 'library' | 'staffing' | 'soundwing'
 
-interface CastComponent { name: string; summary: string; domain: string; first_party: boolean; station: SetId | null; near: SetId | null; aliases: string[] }
+interface CastComponent { name: string; summary: string; domain: string; first_party: boolean; status: string; station: SetId | null; near: SetId | null; aliases: string[] }
 interface CastExtra { name: string; station: SetId | null; near: SetId | null }
 interface Cast {
   format: string; version: number; digest: string
@@ -30,6 +30,12 @@ const CAST = cast as unknown as Cast
 if (CAST.format !== '33god.factory-cast' || CAST.version !== 1) throw new Error(`cast.generated.json: unknown format ${CAST.format} v${CAST.version}; run: python3 33god-platform/scripts/atlas.py render`)
 
 export const CAST_DIGEST = CAST.digest
+
+/** A component the Atlas marks `planned` is under construction: it stands as a scaffold until its status moves on. */
+export function isUnderConstruction(id: string): boolean {
+  const s = standOf(id)
+  return !!s?.registry && CAST.components[s.id]?.status === 'planned'
+}
 
 /** Where a component stands: its station, or the station its kiosk stands beside. `id` is the canonical id (a registry id,
  *  an extra, or a desk family member); `key` is the desk profile or tenant slug of a family member. */

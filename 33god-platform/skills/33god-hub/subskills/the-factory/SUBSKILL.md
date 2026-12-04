@@ -66,6 +66,16 @@ component's **body** (its 3D asset) lives in `manual/sandbox/src/assets/<id>/`, 
 3. Commit the record and the cast together (the 33GOD pre-commit hook re-renders and stages the cast too).
 4. Open `https://manual.delo.sh/sandbox/?at=<id>` after the next build to see it.
 
+### Under construction
+
+A component whose record says `status: planned` stands on the floor as a **scaffold** (hazard-taped frame, work lamp,
+"under construction" tag) in its kiosk slot, from the day its record lands. The cast carries `status`; the scaffold
+is `src/assets/Construction.tsx`, drawn by `AssetLayer`. To put a new thing on the map before it exists: write its
+record with `status: planned`, a `factory:` block, relations cited to the plan lines (never fake code evidence), and
+re-render. When it ships, flip `status` (partial, then live) and the scaffold goes; the forge only builds a body for
+a component that is no longer `planned`, and `atlas.py audit --live` flags a `planned` status whose unit is running.
+First user: `artifact-service` (I-16), `?at=artifact-service`.
+
 ## Not here
 
 | Topic | Go to |

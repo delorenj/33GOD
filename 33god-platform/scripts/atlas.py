@@ -432,6 +432,7 @@ def cast_document(cfg: dict[str, Any], records: list[dict[str, Any]]) -> dict[st
         f = r["factory"]
         components[r["id"]] = {
             "name": r["name"], "summary": r["summary"], "domain": r["domain"], "first_party": r["first_party"],
+            "status": r["status"],  # the Factory stands a construction scaffold for every `planned` component
             "station": f.get("station") or None, "near": f.get("near") or None,
             "aliases": sorted(f.get("aliases") or []),
         }

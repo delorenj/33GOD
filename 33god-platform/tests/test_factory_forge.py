@@ -93,11 +93,13 @@ class Tree(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def comp(self, cid, first_party=True, relations=(), factory=None, summary="does a thing"):
+    def comp(self, cid, first_party=True, relations=(), factory=None, summary="does a thing", status=None):
         rec = {"id": cid, "name": cid.title(), "summary": summary, "first_party": first_party, "kind": "service", "domain": "G3",
                "relations": [{"to": t, "kind": "calls", "via": "x"} for t in relations]}
         if factory:
             rec["factory"] = factory
+        if status:
+            rec["status"] = status
         (self.p.registry / f"{cid}.yaml").write_text(yaml.safe_dump(rec))
 
     def night(self, name="2026-11-16", **events):
@@ -137,6 +139,12 @@ class PickTest(Tree):
         res = ff.pick(self.p)
         self.assertEqual([r["id"] for r in res["ranked"]], ["b"])
         self.assertEqual(res["assets"], 1)
+
+    def test_a_planned_component_is_under_construction_and_never_a_candidate(self):
+        self.comp("a", status="planned"); self.comp("b"); self.cast(a="dock", b="belt"); self.night(a=9999, b=1)
+        self.assertEqual([r["id"] for r in ff.pick(self.p)["ranked"]], ["b"])
+        with self.assertRaises(SystemExit):
+            ff.pick(self.p, "a")
 
     def test_a_station_with_a_body_hosts_no_second_one(self):
         self.comp("a"); self.comp("b"); self.comp("c"); self.cast(a="control", b="control", c="belt"); self.night(a=500, b=400, c=1); self.asset("a")

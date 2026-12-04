@@ -51,6 +51,8 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
       }
       group "Agent Fleet Runtime" {
+        c_artifact_service = container "artifact-service" "The one door for artifacts, a command in, the stored artifact and its published fact out." "python" {
+        }
         c_artifact_sidecar = container "artifact-sidecar" "Captures files agents produce and links them to the events that made them." "python" {
         }
         c_artifact_vault_projector = container "artifact-vault-projector" "Writes captured agent artifacts into the operator's notes vault, organized by project and date." "python" {
@@ -223,6 +225,10 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_agent_pad -> c_inbox_watcher "calls" "POST WATCHER_WAKE_URL :8697/wake"
     c_agent_pad -> c_agents_registry "reads" "pad_roster.py yaml.safe_load of agents-registry.yaml"
     c_agent_pad -> c_holocene_api "reads" "HOLOCENE_AVATAR_DIR ~/.local/share/holocene/avatars"
+    c_artifact_service -> c_bb_nats "consumes-from" "planned, command bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key)"
+    c_artifact_service -> c_bb_nats "publishes-to" "planned, reply on bloodbank.rpy.project.artifact.create and fact bloodbank.evt.project.artifact.published"
+    c_artifact_service -> c_minio "writes" "planned, the projects and share buckets at the standard locations"
+    c_artifact_service -> c_cloudflare "writes" "planned, R2 storage for video (phase 3)"
     c_artifact_sidecar -> c_bb_nats "consumes-from" "NATS subscription"
     c_artifact_sidecar -> c_bb_nats "publishes-to" "bloodbank.evt.project.artifact.created"
     c_artifact_sidecar -> c_pjangler "calls" "GET :8764/v1/registry (project slug lookup)"

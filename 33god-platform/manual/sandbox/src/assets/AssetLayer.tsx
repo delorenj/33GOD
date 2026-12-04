@@ -12,6 +12,7 @@ import { Tag } from '../world/Tag'
 import { STAGE_ID, markReady } from './forge'
 import { FLAGS } from './flags'
 import { ASSETS, assetFor, type AssetEntry } from './registry'
+import { ConstructionLayer } from './Construction'
 
 export const AssetBody = lazy(() => import('./AssetBody'))
 
@@ -33,9 +34,11 @@ export function AssetLayer() {
   const wbKiosks = useWb((s) => s.dir?.placement.kiosks)
   const wbMode = useWorld((s) => s.mode === 'waybill')
   const skip = useMemo(() => new Set(wbMode ? (wbKiosks ?? []).map((k) => assetFor(k.id)?.id).filter(Boolean) : []), [wbMode, wbKiosks])
-  if (!ASSETS.length) return null
+  const wbSet = useMemo(() => new Set(wbMode ? (wbKiosks ?? []).map((k) => k.id) : []), [wbMode, wbKiosks])
   return (
-    <Suspense fallback={null}>
+    <>
+    <ConstructionLayer skip={wbSet} />
+    {!!ASSETS.length && <Suspense fallback={null}>
       {ASSETS.map((a) => {
         if (a.station && a.anchor) return <AssetBody key={a.id} entry={a} at={a.anchor.at} rotY={a.anchor.rotY} ambient />
         if (skip.has(a.id)) return null
@@ -43,7 +46,8 @@ export function AssetLayer() {
         if (!at) return null
         return <AssetBody key={a.id} entry={a} at={at} rotY={a.anchor?.rotY ?? 0} ambient label={wbMode ? undefined : (h) => <KioskLabel a={a} h={h} />} />
       })}
-    </Suspense>
+    </Suspense>}
+    </>
   )
 }
 

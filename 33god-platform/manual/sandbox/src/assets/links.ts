@@ -1,7 +1,7 @@
 // ?at=<component id>: fly to any Atlas component (its station, or its kiosk), not only to the eleven stations.
 import { stationById, type StationId, type Vec3 } from '../content'
 import { ui } from '../sim/store'
-import { castPlacement, standOf, viewFor } from '../waybill/stations'
+import { castPlacement, isUnderConstruction, standOf, viewFor } from '../waybill/stations'
 import { assetFor } from './registry'
 
 /** A kiosk's camera, the same framing the waybill player uses for a kiosk stop. */
@@ -20,7 +20,7 @@ export function flyToComponent(id: string): boolean {
   }
   const k = castPlacement().kioskById[s.id]
   if (!k) return false
-  // a kiosk has no body on the ambient floor until its asset lands: show the station it stands beside, not an empty slot
-  ui.fly(asset ? kioskView(k.at) : viewFor(k.near, castPlacement()).view)
+  // a kiosk has no body on the ambient floor until its asset lands (a planned one stands as a scaffold, so it gets the close view): show the station it stands beside, not an empty slot
+  ui.fly(asset || isUnderConstruction(s.id) ? kioskView(k.at) : viewFor(k.near, castPlacement()).view)
   return true
 }

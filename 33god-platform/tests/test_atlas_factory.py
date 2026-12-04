@@ -74,7 +74,7 @@ class CastTest(unittest.TestCase):
         self.assertEqual((cast["format"], cast["version"]), ("33god.factory-cast", 1))
         self.assertEqual(list(cast["components"]), ["b", "a"])  # records arrive sorted from load_atlas; the cast keeps their order
         self.assertEqual(cast["components"]["a"], {"name": "A", "summary": "Does a thing.", "domain": "G1", "first_party": True,
-                                                   "station": "dock", "near": None, "aliases": []})
+                                                   "status": "live", "station": "dock", "near": None, "aliases": []})
         self.assertEqual(cast["aliases"], {"b-old": "b", "b-older": "b"})
         self.assertEqual(list(cast["extras"]), ["ext:a", "ext:z"])
         self.assertEqual(cast["extras"]["ext:z"], {"station": None, "near": "bays", "name": "Z"})

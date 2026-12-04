@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "badf75b08a45d1327f9d9e1714169dcf96222347292c49d492e386989ec2b1d8",
+  "registry_digest": "5f03ec1d54cf7b8ea62ac6805817b27b3af1683b60735bcf8a4930e0dfbb8773",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -197,6 +197,21 @@
       "summary": "A file listing every agent, its role and where it works.",
       "tech": [
         "yaml"
+      ],
+      "public_card": {}
+    },
+    {
+      "id": "artifact-service",
+      "name": "artifact-service",
+      "kind": "service",
+      "first_party": true,
+      "domain": "G3",
+      "level": "container",
+      "parent": "",
+      "status": "planned",
+      "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
+      "tech": [
+        "python"
       ],
       "public_card": {}
     },
@@ -1813,6 +1828,26 @@
       "from": "agent-pad",
       "to": "holocene-api",
       "kind": "reads"
+    },
+    {
+      "from": "artifact-service",
+      "to": "bb-nats",
+      "kind": "consumes-from"
+    },
+    {
+      "from": "artifact-service",
+      "to": "bb-nats",
+      "kind": "publishes-to"
+    },
+    {
+      "from": "artifact-service",
+      "to": "minio",
+      "kind": "writes"
+    },
+    {
+      "from": "artifact-service",
+      "to": "cloudflare",
+      "kind": "writes"
     },
     {
       "from": "artifact-sidecar",

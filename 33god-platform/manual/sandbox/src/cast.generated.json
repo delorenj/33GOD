@@ -1,13 +1,14 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "3b10df2d98756cd465abdf1f6e96587fa7234f3922335a075501c9c91a37ba5a",
+  "digest": "a000042708ee8686491c18ec4b1868fca0728d16bfb658d45bccfac71c610073",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
       "summary": "One front door that routes every model request to the right provider.",
       "domain": "G7",
       "first_party": true,
+      "status": "live",
       "station": "staffing",
       "near": null,
       "aliases": [
@@ -19,6 +20,7 @@
       "summary": "Collects and reshapes gateway usage logs into metrics.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": "staffing",
       "near": null,
       "aliases": []
@@ -28,6 +30,7 @@
       "summary": "Writes the periodic what-shipped update for each project and audience.",
       "domain": "G5",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -37,6 +40,7 @@
       "summary": "Turns raw agent hooks into contract-valid events and publishes them.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": "labeldesk",
       "near": null,
       "aliases": []
@@ -46,6 +50,7 @@
       "summary": "A Holocene screen for talking to and watching individual agents.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": "entrance",
       "near": null,
       "aliases": []
@@ -55,8 +60,19 @@
       "summary": "A file listing every agent, its role and where it works.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
+      "aliases": []
+    },
+    "artifact-service": {
+      "name": "artifact-service",
+      "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
+      "domain": "G3",
+      "first_party": true,
+      "status": "planned",
+      "station": null,
+      "near": "archive",
       "aliases": []
     },
     "artifact-sidecar": {
@@ -64,6 +80,7 @@
       "summary": "Captures files agents produce and links them to the events that made them.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -73,6 +90,7 @@
       "summary": "Writes captured agent artifacts into the operator's notes vault, organized by project and date.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": [
@@ -84,6 +102,7 @@
       "summary": "Keeps a live picture of what each agent process is doing right now.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "dock",
       "aliases": [
@@ -96,6 +115,7 @@
       "summary": "A schema registry meant for looking up event schemas at runtime.",
       "domain": "G1",
       "first_party": false,
+      "status": "built-not-running",
       "station": null,
       "near": "belt",
       "aliases": []
@@ -105,6 +125,7 @@
       "summary": "A browsable website listing every event type for humans.",
       "domain": "G1",
       "first_party": false,
+      "status": "built-not-running",
       "station": null,
       "near": "belt",
       "aliases": []
@@ -114,6 +135,7 @@
       "summary": "Command-line tool to check the contract, emit, trace and replay bus events.",
       "domain": "G1",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "belt",
       "aliases": []
@@ -123,6 +145,7 @@
       "summary": "Dapr sidecars that deliver bus events to Candystore and the enricher.",
       "domain": "G1",
       "first_party": false,
+      "status": "partial",
       "station": null,
       "near": "archive",
       "aliases": [
@@ -135,6 +158,7 @@
       "summary": "A tiny command each coding agent runs on every hook to hand the event to hook-hub.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": "courier",
       "near": null,
       "aliases": []
@@ -144,6 +168,7 @@
       "summary": "The NATS JetStream server that stores and delivers bus messages.",
       "domain": "G1",
       "first_party": false,
+      "status": "live",
       "station": "belt",
       "near": null,
       "aliases": [
@@ -155,6 +180,7 @@
       "summary": "The event backbone: every service publishes and listens for CloudEvents on it.",
       "domain": "G1",
       "first_party": true,
+      "status": "live",
       "station": "belt",
       "near": null,
       "aliases": []
@@ -164,6 +190,7 @@
       "summary": "The single clock that starts every recurring job on time.",
       "domain": "G9",
       "first_party": true,
+      "status": "live",
       "station": "clock",
       "near": null,
       "aliases": []
@@ -173,6 +200,7 @@
       "summary": "Runs scheduled commands on the host when the clock fires.",
       "domain": "G9",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "clock",
       "aliases": []
@@ -182,6 +210,7 @@
       "summary": "Host-side role that keeps Candybar's registrations and units in order.",
       "domain": "G9",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "clock",
       "aliases": []
@@ -191,6 +220,7 @@
       "summary": "A tiny timer that pages if Candybar itself stops.",
       "domain": "G9",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "clock",
       "aliases": []
@@ -200,6 +230,7 @@
       "summary": "Saves a permanent copy of every bus event so history can be searched later.",
       "domain": "G1",
       "first_party": true,
+      "status": "live",
       "station": "archive",
       "near": null,
       "aliases": []
@@ -209,6 +240,7 @@
       "summary": "The automaticai.io website and the internal operator portal for services, accounts, statements and invoices.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -218,6 +250,7 @@
       "summary": "Hosts tunnels, Workers and Workers AI models.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -227,6 +260,7 @@
       "summary": "Outbound tunnels that publish selected homelab services at public URLs.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -236,6 +270,7 @@
       "summary": "Shared scaffolding every project starts from.",
       "domain": "G5",
       "first_party": true,
+      "status": "partial",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -245,6 +280,7 @@
       "summary": "Takes in billing cost records over HTTPS, puts them on the bus and replays them into the AutomaticAI portal until each one is confirmed saved.",
       "domain": "G7",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "staffing",
       "aliases": []
@@ -254,6 +290,7 @@
       "summary": "Nudges idle agent panes to keep work moving when the operator is away.",
       "domain": "G10",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "dock",
       "aliases": [
@@ -265,6 +302,7 @@
       "summary": "Sorts and files incoming documents and folders automatically.",
       "domain": "G2",
       "first_party": true,
+      "status": "partial",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -274,6 +312,7 @@
       "summary": "A once-a-day summary of what happened across the platform.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -283,6 +322,7 @@
       "summary": "A Stream Deck control surface for the operator's terminal workspace.",
       "domain": "G10",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -292,6 +332,7 @@
       "summary": "Retired 2026-12-03 (I-15). Was a read-only API over company capacity and contract data; it made 2 allocations ever and never published. Krebs owns dispatch; the delonet-director agent desk remains.",
       "domain": "G8",
       "first_party": true,
+      "status": "retired",
       "station": null,
       "near": "control",
       "aliases": []
@@ -301,6 +342,7 @@
       "summary": "Makes the phone ring loudly for verified incoming calls.",
       "domain": "G2",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -310,6 +352,7 @@
       "summary": "Drop a sound file into a channel and the phone plays it.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -319,6 +362,7 @@
       "summary": "Adds search embeddings to stored events so they can be found by meaning.",
       "domain": "G7",
       "first_party": true,
+      "status": "live",
       "station": "cataloguer",
       "near": null,
       "aliases": []
@@ -328,6 +372,7 @@
       "summary": "The rulebook and 214 JSON schemas that say how every event is named and shaped.",
       "domain": "G1",
       "first_party": true,
+      "status": "live",
       "station": "labeldesk",
       "near": null,
       "aliases": [
@@ -340,6 +385,7 @@
       "summary": "A signed web entry point that turns invoice requests from the portal and bank webhooks into billing commands on the bus.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -349,6 +395,7 @@
       "summary": "Hires, onboards and reviews agents and keeps the roster.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -358,6 +405,7 @@
       "summary": "The front door that lets Cloudflare Access-authenticated employees reach agent identity data.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -367,6 +415,7 @@
       "summary": "The agent clients talk to about their projects.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -376,6 +425,7 @@
       "summary": "Public web desk on Cloudflare where clients reach Genesis.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -385,6 +435,7 @@
       "summary": "Machine-wide pre-commit, pre-push and post-commit guards that every repo on the host runs.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "dock",
       "aliases": []
@@ -394,6 +445,7 @@
       "summary": "A sample producer/consumer pair that emits and records system heartbeat events.",
       "domain": "G1",
       "first_party": true,
+      "status": "built-not-running",
       "station": null,
       "near": "belt",
       "aliases": []
@@ -403,6 +455,7 @@
       "summary": "Lets the gateway receive work orders from the bus and start agent turns.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": "crew",
       "near": null,
       "aliases": []
@@ -412,6 +465,7 @@
       "summary": "A web dashboard for the whole Hermes agent runtime.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -421,6 +475,7 @@
       "summary": "The set of AI agents (project managers, directors, specialists) that do the platform's work.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -430,6 +485,7 @@
       "summary": "Restarts the Hermes gateway if it is down or wedged and sends a phone alert.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -439,6 +495,7 @@
       "summary": "The one long-running process that hosts every agent profile and their chat bots.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": "crew",
       "near": null,
       "aliases": [
@@ -450,6 +507,7 @@
       "summary": "The voice system: dictate, transcribe and hear replies.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": "soundwing",
       "near": null,
       "aliases": []
@@ -459,6 +517,7 @@
       "summary": "Long-term memory where agents store and recall project facts.",
       "domain": "G7",
       "first_party": false,
+      "status": "live",
       "station": "library",
       "near": null,
       "aliases": []
@@ -468,6 +527,7 @@
       "summary": "The operator's web app showing agents, schedules and events in one place.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": "control",
       "near": null,
       "aliases": [
@@ -479,6 +539,7 @@
       "summary": "The backend that gathers fleet, schedule and event data for the web app.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": "control",
       "near": null,
       "aliases": []
@@ -488,6 +549,7 @@
       "summary": "The browser front end of Holocene.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -497,6 +559,7 @@
       "summary": "Receives every agent hook and fans it out to handlers that publish, remember and alert.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": "dock",
       "near": null,
       "aliases": [
@@ -508,6 +571,7 @@
       "summary": "Watches for new voice memos and sends them to transcription.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": "control",
       "near": null,
       "aliases": []
@@ -517,6 +581,7 @@
       "summary": "Runs synthetic probes against the homelab and platform and flags what is broken.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -526,6 +591,7 @@
       "summary": "Takes transcribed voice notes and files them as tasks or notes.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -535,6 +601,7 @@
       "summary": "Publishes Jev and Clairic usage as Prometheus metrics.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "staffing",
       "aliases": []
@@ -544,6 +611,7 @@
       "summary": "A typed-question model service used for yes/no style judgments.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "staffing",
       "aliases": [
@@ -556,6 +624,7 @@
       "summary": "Decides which ticket goes to which agent and sends the work order.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -565,6 +634,7 @@
       "summary": "The public front door: one night at the company, told by the clock.",
       "domain": "G13",
       "first_party": true,
+      "status": "partial",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -574,6 +644,7 @@
       "summary": "Reconciles ticket lifecycle state from sentinel observations and publishes the results.",
       "domain": "G8",
       "first_party": true,
+      "status": "built-not-running",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -583,6 +654,7 @@
       "summary": "Picture manuals that explain how the platform works, one page at a time.",
       "domain": "G13",
       "first_party": true,
+      "status": "partial",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -592,6 +664,7 @@
       "summary": "Turns usage and cost events into client billing.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "staffing",
       "aliases": []
@@ -601,6 +674,7 @@
       "summary": "Object storage for files.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -610,6 +684,7 @@
       "summary": "One deploy contract for every mobile app: build, publish, install, announce.",
       "domain": "G5",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -619,6 +694,7 @@
       "summary": "The old board-driving loop that moved tickets to agents.",
       "domain": "G8",
       "first_party": true,
+      "status": "retired",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -628,6 +704,7 @@
       "summary": "Rules that fire when something looks unhealthy.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -637,6 +714,7 @@
       "summary": "Dashboards and metric storage for the platform.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": [
@@ -648,6 +726,7 @@
       "summary": "Small collectors that expose host and service metrics.",
       "domain": "G4",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -657,6 +736,7 @@
       "summary": "Runs webhook workflows that convert ticket and journal events into bus events.",
       "domain": "G2",
       "first_party": false,
+      "status": "live",
       "station": "rules",
       "near": null,
       "aliases": []
@@ -666,6 +746,7 @@
       "summary": "An n8n workflow that writes development journal entries from events.",
       "domain": "G2",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "rules",
       "aliases": []
@@ -675,6 +756,7 @@
       "summary": "A custom n8n node that publishes contract-valid events onto Bloodbank.",
       "domain": "G2",
       "first_party": true,
+      "status": "live",
       "station": "rules",
       "near": null,
       "aliases": [
@@ -686,6 +768,7 @@
       "summary": "A push-notification server that delivers alerts to phones.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": [
@@ -697,6 +780,7 @@
       "summary": "Sends phone notifications for important bus events.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "control",
       "aliases": []
@@ -706,6 +790,7 @@
       "summary": "Vault holding every credential; services carry references to it, never plaintext.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -715,6 +800,7 @@
       "summary": "Self-heals drift in the DeLoSecrets service-account token that every service reads.",
       "domain": "G12",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -724,6 +810,7 @@
       "summary": "The notebook site where the owner wants generated docs placed.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "library",
       "aliases": []
@@ -733,6 +820,7 @@
       "summary": "Headless coding-agent server reachable from anywhere on the network.",
       "domain": "G3",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "bays",
       "aliases": []
@@ -742,6 +830,7 @@
       "summary": "A paid model marketplace used as a fallback provider.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "staffing",
       "aliases": []
@@ -751,6 +840,7 @@
       "summary": "Worktree IDE where each agent's branch is a card.",
       "domain": "G10",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "bays",
       "aliases": [
@@ -762,6 +852,7 @@
       "summary": "Converts PDFs to Markdown for n8n workflows.",
       "domain": "G2",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "rules",
       "aliases": []
@@ -771,6 +862,7 @@
       "summary": "The ticket command-line tool; the only thing allowed to change Plane.",
       "domain": "G8",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -780,6 +872,7 @@
       "summary": "One place that exposes platform tools to agents over MCP.",
       "domain": "G5",
       "first_party": true,
+      "status": "built-not-running",
       "station": null,
       "near": "dock",
       "aliases": []
@@ -789,6 +882,7 @@
       "summary": "Keeps the list of projects and their metadata consistent.",
       "domain": "G5",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -798,6 +892,7 @@
       "summary": "The ticket board where work is tracked in lanes.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -807,6 +902,7 @@
       "summary": "n8n workflows (Plane->Bloodbank, Pickup Chip, Lane Errors, Ingress Reconcile) that react to ticket changes. Ticket Triage was retired 2026-11-18 (krebs tick sends every ticket turn).",
       "domain": "G2",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "rules",
       "aliases": []
@@ -816,6 +912,7 @@
       "summary": "Database engine behind Candystore, Candybar, pjangler, n8n and Plane.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -825,6 +922,7 @@
       "summary": "Works through open pull requests automatically and reports progress.",
       "domain": "G5",
       "first_party": true,
+      "status": "partial",
       "station": null,
       "near": "crew",
       "aliases": []
@@ -834,6 +932,7 @@
       "summary": "In-memory store for live agent state and the DeLoSecrets read cache.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "dock",
       "aliases": []
@@ -843,6 +942,7 @@
       "summary": "Mirrors phone dictation into the focused terminal pane.",
       "domain": "G10",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -852,6 +952,7 @@
       "summary": "The shared catalog of agent skills and the tool that installs them on each agent's desk.",
       "domain": "G5",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "dock",
       "aliases": []
@@ -861,6 +962,7 @@
       "summary": "Static storefront for AutomaticAI apps sold outside the app stores.",
       "domain": "G11",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -870,6 +972,7 @@
       "summary": "Alerts the operator whenever a watched person messages on any channel and files a ticket for it.",
       "domain": "G3",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "archive",
       "aliases": []
@@ -879,6 +982,7 @@
       "summary": "Reverse proxy that routes each hostname on the home network to its service.",
       "domain": "G12",
       "first_party": false,
+      "status": "live",
       "station": null,
       "near": "entrance",
       "aliases": []
@@ -888,6 +992,7 @@
       "summary": "Turns recorded audio into text, using local Whisper models on a GPU.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -897,6 +1002,7 @@
       "summary": "Reads each finished agent turn and tags it with its main action, artifacts and blocker.",
       "domain": "G7",
       "first_party": true,
+      "status": "live",
       "station": "cataloguer",
       "near": null,
       "aliases": []
@@ -906,6 +1012,7 @@
       "summary": "Dictation server that turns speech into text in real time.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -915,6 +1022,7 @@
       "summary": "Text-to-speech that reads replies aloud in chosen voices.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": "voxxy",
       "near": null,
       "aliases": [
@@ -926,6 +1034,7 @@
       "summary": "Processes voice recordings through cleanup and titling passes.",
       "domain": "G6",
       "first_party": true,
+      "status": "live",
       "station": "soundwing",
       "near": null,
       "aliases": [
@@ -937,6 +1046,7 @@
       "summary": "Voice relay that types the operator's dictated words into agent sessions.",
       "domain": "G10",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "soundwing",
       "aliases": []
@@ -946,6 +1056,7 @@
       "summary": "Keeps the agent workspace alive and re-drives its agent panes after the terminal server crashes.",
       "domain": "G10",
       "first_party": true,
+      "status": "live",
       "station": null,
       "near": "bays",
       "aliases": []

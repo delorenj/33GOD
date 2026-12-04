@@ -11,6 +11,7 @@ flowchart LR
     c_n8n["n8n workflow engine"]
   end
   subgraph G3["Agent Fleet Runtime"]
+    c_artifact_service["artifact-service"]
     c_artifact_sidecar["artifact-sidecar"]
     c_artifact_vault_projector["artifact-vault-projector"]
     c_hermes_fleet["Hermes Fleet"]
@@ -105,6 +106,10 @@ flowchart LR
   c_holocene -->|writes| c_minio
   c_holocene -->|reads| c_minio
   c_holocene -->|reads| c_hermes_fleet
+  c_artifact_service -->|consumes-from| c_bloodbank
+  c_artifact_service -->|publishes-to| c_bloodbank
+  c_artifact_service -->|writes| c_minio
+  c_artifact_service -->|writes| c_cloudflare
   c_artifact_sidecar -->|consumes-from| c_bloodbank
   c_artifact_sidecar -->|publishes-to| c_bloodbank
   c_artifact_sidecar -->|calls| c_pjangler

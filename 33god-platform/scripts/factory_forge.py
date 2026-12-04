@@ -256,7 +256,9 @@ def pick(p: Paths, component: str | None = None) -> dict:
 
     # one body per station (the runtime ignores a second): a station's other registry components stay unbuilt
     held = {station_of(i): i for i in have if station_of(i)}
-    candidates = [c for c in reg if c not in have and not (station_of(c) and station_of(c) in held)]
+    # a planned component is under construction: the floor stands a scaffold, and an asset must be data-true (nothing runs yet)
+    candidates = [c for c in reg if c not in have and reg[c].get("status") != "planned"
+                  and not (station_of(c) and station_of(c) in held)]
     runs = ledger_read(p)["runs"]
 
     def cooling(cid):
@@ -270,6 +272,8 @@ def pick(p: Paths, component: str | None = None) -> dict:
         cid = component if component in reg else aliases.get(component)
         if cid is None:
             raise SystemExit(f"factory_forge: {component!r} is not an Atlas registry id")
+        if reg[cid].get("status") == "planned" and cid not in have:
+            raise SystemExit(f"factory_forge: {cid} is planned (under construction); the Factory stands a scaffold until its status moves on")
         mode = "polish" if cid in have else "build"
         if mode == "build" and station_of(cid) and station_of(cid) in held:
             raise SystemExit(f"factory_forge: {cid} stands at the {station_of(cid)} station, which already has a body ({held[station_of(cid)]}); the runtime shows one body per station")

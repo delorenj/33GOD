@@ -1,0 +1,56 @@
+# Atlas record (I-12) for I-16 "Command-first artifacts". UNDER CONSTRUCTION: status planned means the service is
+# being built and nothing runs yet. Relations below are the designed wires, cited to the initiative lines that fix
+# them; replace each with a path:line into services/artifact-service (then `atlas.py anchor`) as the code lands,
+# and flip status to partial, then live, in the commit that ships the first running unit.
+id: artifact-service
+name: artifact-service
+role: service
+repo: ../bloodbank
+description: The one door for artifacts, a command in, the stored artifact and its published fact out.
+changelog:
+  topics:
+  - g3
+  - service
+kind: service
+first_party: true
+domain: G3
+c4:
+  level: container
+  parent: ''
+status: planned
+summary: The one door for artifacts, a command in, the stored artifact and its published fact out.
+role_in_system: The only writer of artifact storage. Producers ask by command, it stores the bytes, answers with the
+  address and announces the artifact as a fact that the vault and every later destination consume.
+tech:
+- python
+runtime: Under construction (I-16), nothing runs yet. Planned as a systemd user unit, bloodbank-artifact-service.service,
+  consuming bloodbank.cmd.project.artifact.create, replying on bloodbank.rpy.project.artifact.create and publishing
+  bloodbank.evt.project.artifact.published
+relations:
+- to: bb-nats
+  kind: consumes-from
+  via: planned, command bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key)
+  evidence: _bmad-output/planning-artifacts/initiatives.md:1129-1133
+- to: bb-nats
+  kind: publishes-to
+  via: planned, reply on bloodbank.rpy.project.artifact.create and fact bloodbank.evt.project.artifact.published
+  evidence: _bmad-output/planning-artifacts/initiatives.md:1135-1136
+- to: minio
+  kind: writes
+  via: planned, the projects and share buckets at the standard locations
+  evidence: _bmad-output/planning-artifacts/initiatives.md:1133-1135
+- to: cloudflare
+  kind: writes
+  via: planned, R2 storage for video (phase 3)
+  evidence: _bmad-output/planning-artifacts/initiatives.md:1135
+evidence:
+- _bmad-output/planning-artifacts/initiatives.md:1127-1143
+confidence: low
+notes: I-16 phase 1 is the contract plus a skeleton. artifact-sidecar and artifact-vault-projector keep running
+  unchanged until phases 4 and 5 move them onto the command and the published fact. Rules live in the artifact-service
+  skill while this is under construction.
+surfaces:
+- repo:bloodbank/services/artifact-service
+- systemd:bloodbank-artifact-service.service
+factory:
+  near: archive

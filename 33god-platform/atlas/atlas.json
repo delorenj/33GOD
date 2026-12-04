@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "badf75b08a45d1327f9d9e1714169dcf96222347292c49d492e386989ec2b1d8",
+  "registry_digest": "5f03ec1d54cf7b8ea62ac6805817b27b3af1683b60735bcf8a4930e0dfbb8773",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -222,6 +222,23 @@
         "yaml"
       ],
       "runtime": "file ~/.hermes/agents-registry.yaml",
+      "public_card": {}
+    },
+    {
+      "id": "artifact-service",
+      "name": "artifact-service",
+      "kind": "service",
+      "first_party": true,
+      "domain": "G3",
+      "level": "container",
+      "parent": "",
+      "status": "planned",
+      "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
+      "role_in_system": "The only writer of artifact storage. Producers ask by command, it stores the bytes, answers with the address and announces the artifact as a fact that the vault and every later destination consume.",
+      "tech": [
+        "python"
+      ],
+      "runtime": "Under construction (I-16), nothing runs yet. Planned as a systemd user unit, bloodbank-artifact-service.service, consuming bloodbank.cmd.project.artifact.create, replying on bloodbank.rpy.project.artifact.create and publishing bloodbank.evt.project.artifact.published",
       "public_card": {}
     },
     {
@@ -2050,6 +2067,30 @@
       "via": "HOLOCENE_AVATAR_DIR ~/.local/share/holocene/avatars"
     },
     {
+      "from": "artifact-service",
+      "to": "bb-nats",
+      "kind": "consumes-from",
+      "via": "planned, command bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key)"
+    },
+    {
+      "from": "artifact-service",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "planned, reply on bloodbank.rpy.project.artifact.create and fact bloodbank.evt.project.artifact.published"
+    },
+    {
+      "from": "artifact-service",
+      "to": "minio",
+      "kind": "writes",
+      "via": "planned, the projects and share buckets at the standard locations"
+    },
+    {
+      "from": "artifact-service",
+      "to": "cloudflare",
+      "kind": "writes",
+      "via": "planned, R2 storage for video (phase 3)"
+    },
+    {
       "from": "artifact-sidecar",
       "to": "bb-nats",
       "kind": "consumes-from",
@@ -3731,10 +3772,10 @@
     }
   ],
   "counts": {
-    "components": 101,
-    "first_party": 81,
+    "components": 102,
+    "first_party": 82,
     "external": 20,
     "live": 88,
-    "edges": 301
+    "edges": 305
   }
 }
