@@ -138,6 +138,9 @@ export async function pickDispatches(candidates, free, blockerOf) {
  *
  *   "release"        In Progress, holds a slot (no review, no hold), not an epic:
  *                    if no turn is live it goes back to Todo.
+ *   "pooled"         In Progress, holds a slot (no review, no hold), not an epic:
+ *                    if the latest failed turn has error_code=cancelled_by_operator,
+ *                    the ticket is not released, but pooled with +lifecycle:needs-input
  *   "stale-working"  carries agent:working in Todo or Backlog, or in In Progress
  *                    without holding a slot (review or hold), or on an epic: if
  *                    no turn is live the label is removed.

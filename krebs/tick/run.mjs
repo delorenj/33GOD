@@ -628,6 +628,39 @@ export async function runTick({
           }
 
           // kind === "release"
+          // Check for cancelled_by_operator: park instead of release
+          const usePark = kind === "release" && v.cancelledBy;
+          if (usePark) {
+            // AC2: Park on cancelled_by_operator - add needs-input, remove working if present
+            entry.action = `+${LABEL.needsInput}${hasWorking ? ` -${LABEL.working}` : ""}`;
+            if (dryRun) {
+              entry.result = "planned";
+            } else {
+              try {
+                await plane.editIssue(t.id, { addLabels: [snaps.labelIdOf.get(LABEL.needsInput) ?? "needs-input"], removeLabels: hasWorking && workingId ? [workingId] : [] }, ws, board);
+                entry.result = "pooled";
+                // AC2: Post a comment with who stopped it, when, and how to resume
+                try {
+                  const when = new Date(v.cancelledBy.invocationId).toISOString();
+                  const operator = v.cancelledBy.cancelledBy || "an operator";
+                  const whoWhen = operator === "an operator" ? "" : `${operator} stopped it`;
+                  const parkCommentText = `<p><strong>Krebs</strong> ${whoWhen ? `- by ${operator}` : ""} stopped this turn at ${new Date(when).toISOString()}Z. The ticket is now in <code>Todo</code> with <code>lifecycle:needs-input</code> so this does not repeat. Remove <code>lifecycle:needs-input</code> to resume: that clears the park for a fresh turn.</p>`;
+                  await plane.comment(t.id, parkCommentText, ws, board);
+                } catch (commentErr) {
+                  out.warnings.push(`${t.key}: parked, but the park comment failed: ${message(commentErr)}`);
+                }
+                record2("orphan.park", true, { reason: "cancelled_by_operator", cancelledBy: v.cancelledBy.cancelledBy });
+              } catch (err) {
+                entry.result = "failed";
+                entry.error = message(err);
+                out.errors.push(`${t.key}: parking an operator-stopped orphan failed: ${entry.error}`);
+                record2("orphan.park", false, { error: entry.error });
+                continue;
+              }
+            }
+            replace(t, { labels: [...t.labels.filter((l) => l !== LABEL.working), LABEL.needsInput].sort() });
+            continue;
+          }
           const priorReleases = releasedBefore.get(t.id) ?? 0;
           if (priorReleases >= ORPHAN_RELEASE_LIMIT) {
             entry.action = `+${LABEL.failed}${hasWorking ? ` -${LABEL.working}` : ""}`;

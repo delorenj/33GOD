@@ -131,13 +131,14 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
   }
   const refusedEvent = (data) =>
     refused.size > 0 && [data.invocation_id, data.command_id, data.turn_id].some((id) => id && refused.has(id));
+  const cancelledOperatorEvent = (data) => String(data.error_code ?? "") === "cancelled_by_operator";
   for (const e of correlated) {
     const t = ms(e.time);
     if (t === null) continue;
     const data = asObject(e.data);
     const id = data.invocation_id || data.command_id || e.id;
     if (e.type === QUEUED || e.type === STARTED || ENDED.has(e.type) || e.type === DETACHED) {
-      const inv = invocations.get(id) ?? { queued: null, started: null, ended: null, detached: null, reason: null, sender: null };
+      const inv = invocations.get(id) ?? { queued: null, started: null, ended: null, detached: null, reason: null, sender: null, cancelledBy: null };
       inv.reason ??= asObject(data.context).reason ?? null;
       inv.sender ??= data.command_service ?? asObject(data.context).dispatcher ?? null;
       if (e.type === QUEUED) inv.queued = Math.max(inv.queued ?? 0, t);
@@ -146,6 +147,10 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
       else {
         inv.ended = Math.max(inv.ended ?? 0, t);
         if (!lastEnd || t > lastEnd.at) lastEnd = { type: e.type.split(".").pop(), at: t };
+      }
+      // Record the cancelled_by operator when we see a failed turn with error_code=cancelled_by_operator
+      if (e.type === "bloodbank.agent.invocation.failed" && cancelledOperatorEvent(data)) {
+        inv.cancelledBy = asObject(data.context).cancelled_by || null;
       }
       invocations.set(id, inv);
     }
@@ -200,7 +205,13 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     : invocations.size
       ? "its only turn on record never ended and is past the open-turn limit"
       : "no agent turn on it in the last 7 days";
-  return { live: false, why, lastEnd: end };
+  // For cancelled_by_operator, we want the fact itself to influence park decision, so return live=false (idle)
+  // but with additional context indicating it was cancelled (this is used by orphan sweep)
+  const cancelledBy = Array.from(invocations.values())
+    .filter((inv) => inv.cancelledBy)
+    .map((inv) => ({ invocationId: inv.started ?? inv.queued ?? inv.ended, cancelledBy: inv.cancelledBy }))
+    .sort((a, b) => (b.invocationId ?? 0) - (a.invocationId ?? 0))[0];
+  return { live: false, why, lastEnd: end, cancelledBy };
 }
 
 /** Candystore's read API (GET /events), with a per-request timeout. */
