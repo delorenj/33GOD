@@ -223,6 +223,20 @@ test("loop guard: a second cleared hold in the window does not reset again (boun
   assert.ok(labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")));
 });
 
+test("loop guard: re-holds on stale releases (the pre-fix bug) do not use up the reset (MOBI-54 journal)", async () => {
+  const journal = new MemoryJournal([
+    { ts: minsAgo(9000), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(8960), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(8920), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(7600), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(700), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+  ]);
+  const { plane, run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["lifecycle:triaged"], updated: OLD })] });
+  const report = await run();
+  assert.equal(report.scopes[0].orphans[0].result, "released");
+  assert.ok(!labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")));
+});
+
 test("loop guard: a failed orphan.fail write does not reset the count", async () => {
   const journal = new MemoryJournal([
     ...Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(900 - i * 60), action: "orphan.release", ok: true, ticket_id: "i-7" })),

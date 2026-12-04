@@ -175,28 +175,30 @@ export const ORPHAN_RESET_LIMIT = 1;
  * `orphan.fail` hold is cleared (by anyone: PMs and agents clear it as often as people do), the
  * releases before that hold stop counting, so the ticket gets a fresh episode instead of being
  * re-held on the next tick (MOBI-54, 2026-12-04: cleared at 18:29 after a diagnosis, re-held at
- * 19:00 on releases from days before). Only ORPHAN_RESET_LIMIT holds in the window reset the
- * count; a ticket held more often than that keeps every release, so a ticket whose hold is
- * cleared over and over without a fix is still bounded per window.
+ * 19:00 on releases from days before). Only ORPHAN_RESET_LIMIT holds per window reset the count;
+ * a ticket that loops again after that keeps every release, so a hold cleared over and over
+ * without a fix stays bounded. A hold with no release since the last reset (the old re-hold on
+ * stale releases) neither resets nor uses up a reset.
  */
 export function releaseCounts(entries, sinceMs) {
-  const fails = new Map(); // ticket -> ascending hold times inside the window
+  const events = new Map(); // ticket -> [{t, fail}] inside the window
   for (const e of entries) {
-    if (e?.action !== "orphan.fail" || e.ok !== true || !e.ticket_id) continue;
+    const fail = e?.action === "orphan.fail";
+    if ((!fail && e?.action !== "orphan.release") || e.ok !== true || !e.ticket_id) continue;
     const t = Date.parse(e.ts ?? "");
     if (!Number.isFinite(t) || t < sinceMs) continue;
-    fails.set(e.ticket_id, [...(fails.get(e.ticket_id) ?? []), t]);
-  }
-  const resetAt = new Map();
-  for (const [id, times] of fails) {
-    if (times.length <= ORPHAN_RESET_LIMIT) resetAt.set(id, Math.max(...times));
+    if (!events.has(e.ticket_id)) events.set(e.ticket_id, []);
+    events.get(e.ticket_id).push({ t, fail });
   }
   const counts = new Map();
-  for (const e of entries) {
-    if (e?.action !== "orphan.release" || e.ok !== true || !e.ticket_id) continue;
-    const t = Date.parse(e.ts ?? "");
-    if (!Number.isFinite(t) || t < sinceMs || t <= (resetAt.get(e.ticket_id) ?? -Infinity)) continue;
-    counts.set(e.ticket_id, (counts.get(e.ticket_id) ?? 0) + 1);
+  for (const [id, list] of events) {
+    list.sort((a, b) => a.t - b.t || Number(a.fail) - Number(b.fail)); // a release at the same ms as a hold came first
+    let released = 0, resets = 0;
+    for (const ev of list) {
+      if (!ev.fail) released++;
+      else if (released > 0 && resets < ORPHAN_RESET_LIMIT) { released = 0; resets++; }
+    }
+    if (released > 0) counts.set(id, released);
   }
   return counts;
 }
