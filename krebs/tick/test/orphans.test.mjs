@@ -181,6 +181,58 @@ test("loop guard: a ticket already released twice this week is held with agent:f
   assert.match(plane.calls.find((c) => c.method === "comment").html, /agent:failed/);
 });
 
+test("loop guard: a person clearing agent:failed starts a fresh episode, not an instant re-hold (MOBI-54)", async () => {
+  // Two releases, then Krebs held it; a person looked and cleared the label. Same releases, still in the week.
+  const journal = new MemoryJournal([
+    { ts: minsAgo(900), action: "orphan.release", ok: true, ticket_id: "i-7", key: "OTH-7" },
+    { ts: minsAgo(800), action: "orphan.release", ok: true, ticket_id: "i-7", key: "OTH-7" },
+    { ts: minsAgo(700), action: "orphan.fail", ok: true, ticket_id: "i-7", key: "OTH-7", releases: 2 },
+  ]);
+  const { plane, run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["lifecycle:triaged"], updated: OLD })] });
+  const report = await run();
+  assert.equal(report.scopes[0].orphans[0].result, "released", "released to Todo for a fresh turn");
+  assert.ok(!labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")), "not re-held");
+  assert.doesNotMatch(plane.calls.find((c) => c.method === "comment")?.html ?? "", /already moved this back/);
+});
+
+test("loop guard: releases after a cleared hold still count, so a second loop is held again", async () => {
+  const journal = new MemoryJournal([
+    { ts: minsAgo(2000), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(1900), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(1800), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+    ...Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(600 + i * 60), action: "orphan.release", ok: true, ticket_id: "i-7" })),
+  ]);
+  const { plane, run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["lifecycle:triaged"], updated: OLD })] });
+  const report = await run();
+  assert.equal(report.scopes[0].orphans[0].result, "held");
+  assert.ok(labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")));
+});
+
+test("loop guard: a second cleared hold in the window does not reset again (bounded even when agents keep clearing it)", async () => {
+  const journal = new MemoryJournal([
+    { ts: minsAgo(3000), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(2900), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(2800), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(2000), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(1900), action: "orphan.release", ok: true, ticket_id: "i-7" },
+    { ts: minsAgo(1800), action: "orphan.fail", ok: true, ticket_id: "i-7" },
+  ]);
+  const { plane, run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["lifecycle:triaged"], updated: OLD })] });
+  const report = await run();
+  assert.equal(report.scopes[0].orphans[0].result, "held");
+  assert.ok(labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")));
+});
+
+test("loop guard: a failed orphan.fail write does not reset the count", async () => {
+  const journal = new MemoryJournal([
+    ...Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(900 - i * 60), action: "orphan.release", ok: true, ticket_id: "i-7" })),
+    { ts: minsAgo(700), action: "orphan.fail", ok: false, ticket_id: "i-7", error: "HTTP 502" },
+  ]);
+  const { run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["lifecycle:triaged"], updated: OLD })] });
+  const report = await run();
+  assert.equal(report.scopes[0].orphans[0].result, "held");
+});
+
 test("releases older than the loop window do not count", async () => {
   const journal = new MemoryJournal([
     { ts: minsAgo(8 * 24 * 60), action: "orphan.release", ok: true, ticket_id: "i-7" },

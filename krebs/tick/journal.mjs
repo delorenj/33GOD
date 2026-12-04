@@ -167,13 +167,35 @@ export function lastWakes(entries, sinceMs) {
   return out;
 }
 
-/** Successful orphan releases per ticket id since `sinceMs` (the loop guard's count). */
+/** A cleared orphan hold restarts the loop count at most this many times per window; past it the old releases count again. */
+export const ORPHAN_RESET_LIMIT = 1;
+
+/**
+ * Successful orphan releases per ticket id since `sinceMs` (the loop guard's count). After an
+ * `orphan.fail` hold is cleared (by anyone: PMs and agents clear it as often as people do), the
+ * releases before that hold stop counting, so the ticket gets a fresh episode instead of being
+ * re-held on the next tick (MOBI-54, 2026-12-04: cleared at 18:29 after a diagnosis, re-held at
+ * 19:00 on releases from days before). Only ORPHAN_RESET_LIMIT holds in the window reset the
+ * count; a ticket held more often than that keeps every release, so a ticket whose hold is
+ * cleared over and over without a fix is still bounded per window.
+ */
 export function releaseCounts(entries, sinceMs) {
+  const fails = new Map(); // ticket -> ascending hold times inside the window
+  for (const e of entries) {
+    if (e?.action !== "orphan.fail" || e.ok !== true || !e.ticket_id) continue;
+    const t = Date.parse(e.ts ?? "");
+    if (!Number.isFinite(t) || t < sinceMs) continue;
+    fails.set(e.ticket_id, [...(fails.get(e.ticket_id) ?? []), t]);
+  }
+  const resetAt = new Map();
+  for (const [id, times] of fails) {
+    if (times.length <= ORPHAN_RESET_LIMIT) resetAt.set(id, Math.max(...times));
+  }
   const counts = new Map();
   for (const e of entries) {
     if (e?.action !== "orphan.release" || e.ok !== true || !e.ticket_id) continue;
     const t = Date.parse(e.ts ?? "");
-    if (!Number.isFinite(t) || t < sinceMs) continue;
+    if (!Number.isFinite(t) || t < sinceMs || t <= (resetAt.get(e.ticket_id) ?? -Infinity)) continue;
     counts.set(e.ticket_id, (counts.get(e.ticket_id) ?? 0) + 1);
   }
   return counts;
