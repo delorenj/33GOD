@@ -44,7 +44,7 @@ relations:
 - to: aai-gateway
   kind: routes-llm-via
   via: api.automaticai.io/v1 chat/completions (title, summarize, tickets)
-  evidence: ~/HeyMa/components/wax/bin/wax:144
+  evidence: ~/HeyMa/components/wax/bin/wax:145
   anchor: '# these mirror the bin defaults in config/passes.d/bin/{title-slug,ticketable}.'
 - to: pilot
   kind: calls

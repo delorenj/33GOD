@@ -29,12 +29,12 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.agent.invocation.* / conversation.turn.* lifecycle
-  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:2078
+  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:2194
   anchor: await self._js.publish(
 - to: agents-registry
   kind: reads
   via: extra.fleet_registry ~/.hermes/agents-registry.yaml
-  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:456
+  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:505
   anchor: str(extra.get("fleet_registry", "~/.hermes/agents-registry.yaml"))
 evidence:
 - /home/delorenj/.hermes/plugins

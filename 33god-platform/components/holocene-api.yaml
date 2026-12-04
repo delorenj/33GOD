@@ -38,7 +38,7 @@ relations:
 - to: redis
   kind: reads
   via: asm:live zset and asm:a:<scope> hashes
-  evidence: holocene/apps/api/src/hub.ts:217
+  evidence: holocene/apps/api/src/hub.ts:218
   anchor: const rows = new Map<string, AsmRow>();
 - to: redis
   kind: reads
@@ -53,7 +53,7 @@ relations:
 - to: pjangler
   kind: calls
   via: GET PJ_REGISTRY_URL :8764 /v1/registry
-  evidence: holocene/apps/api/src/hub.ts:127
+  evidence: holocene/apps/api/src/hub.ts:128
   anchor: const projects = new Map<string, ProjectRecord>();
 - to: agents-registry
   kind: reads
