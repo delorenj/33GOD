@@ -665,8 +665,12 @@ print(json.dumps(out))'
     STATES="$(api_all "projects/$PROJ/states/")"
     LABELS="$(api_all "projects/$PROJ/labels/")"
     ISSUE="$(api GET "projects/$PROJ/issues/$ID/")"
-    COMM="$(api_all "projects/$PROJ/issues/$ID/comments/" 2>/dev/null || echo '[]')"
-    ATTACH="$(api_all "projects/$PROJ/issues/$ID/issue-attachments/" 2>/dev/null || echo '[]')"
+    # A failed comments or attachments read is reported, never passed off as an empty
+    # list: "no comments" and "could not read the comments" lead a PM to opposite calls
+    # (TOLT-105, found when Plane's comments endpoint returned 500s on 2026-12-02).
+    COMM_ERR=""; ATTACH_ERR=""
+    COMM="$(api_all "projects/$PROJ/issues/$ID/comments/" 2>/dev/null)" || { COMM='[]'; COMM_ERR="comments endpoint could not be read"; }
+    ATTACH="$(api_all "projects/$PROJ/issues/$ID/issue-attachments/" 2>/dev/null)" || { ATTACH='[]'; ATTACH_ERR="attachments endpoint could not be read"; }
     # Relations (blocked_by, blocking, relates_to, duplicate, start_*/finish_*) live on
     # their own endpoint, never on the issue row. Plane answers from both ends of a
     # row, so one read sees every relation the item takes part in (px link list reads
@@ -689,8 +693,8 @@ for rows in (d.values() if isinstance(d,dict) else []):
       RELATED="$RELATED$(printf '%s' "$row" | tr -d '\n')
 "
     done
-    printf '%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s' "$STATES" "$LABELS" "$ISSUE" "$COMM" "$ATTACH" "$REL" "$RELATED" "$REL_ERR" | python3 -c 'import sys,json,re
-parts=sys.stdin.buffer.read().split(b"\0",7)
+    printf '%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s' "$STATES" "$LABELS" "$ISSUE" "$COMM" "$ATTACH" "$REL" "$RELATED" "$REL_ERR" "$COMM_ERR" "$ATTACH_ERR" | python3 -c 'import sys,json,re
+parts=sys.stdin.buffer.read().split(b"\0",9)
 srows=json.loads(parts[0] or "{}"); srows=srows if isinstance(srows,list) else srows.get("results", []) if isinstance(srows,dict) else []
 smap={s.get("id"):(s.get("name",""),s.get("group","")) for s in srows}
 label_rows=json.loads(parts[1] or "[]")
@@ -748,7 +752,9 @@ for x in arows:
 print(json.dumps({"id":i.get("id",""),"key":i.get("sequence_id",""),"title":i.get("name",""),
                   "description":desc,"acceptance":desc,
                   "state":name,"state_type":group,"labels":labels,**relations,
-                  "comments":cs,"attachments":ats}))'
+                  "comments":cs,"attachments":ats,
+                  **({"comments_error":parts[8].decode()} if parts[8] else {}),
+                  **({"attachments_error":parts[9].decode()} if parts[9] else {})}))'
     ;;
 
   comment)
