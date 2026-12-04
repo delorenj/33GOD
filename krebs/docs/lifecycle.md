@@ -118,6 +118,7 @@ When no turn is live:
 |---|---|
 | Holds a slot | Moves it to Todo, removes `agent:working`, keeps every other label, and comments why. A triaged ticket is not re-triaged, and the freed slot refills on the same tick in Todo order. That is how GRUV-182's work resumes after its question is answered. |
 | Carries `agent:working` but holds no slot (held, in review, an epic, in Todo or in Backlog) | Removes `agent:working`. Nothing else changes. When the hold clears later, the ticket no longer looks worked on. |
+| Last turn failed with `provider_unavailable` | The model provider could not serve the turn (an outage, not a failure of the ticket). It is released as usual, journaled with `cause: provider_unavailable`, and neither that release nor that turn counts toward the two-release limit, the triage or review attempt cap, or any other `agent:failed` strike. The comment says the model provider was unavailable. |
 | Released twice in the last 7 days | Adds `agent:failed` instead, so it stops looping. It stays In Progress, holds no slot, and a comment asks a person to look. Clearing that hold restarts the count once per 7 days (the releases before it stop counting); a second hold in the window keeps every release, so the next orphan is held again. |
 
 A tick releases at most 2 tickets per project and 12 overall, and removes at most 30 labels, so a backlog drains over a few ticks. The tick journal records `orphan.release`, `orphan.unstick` and `orphan.fail`.

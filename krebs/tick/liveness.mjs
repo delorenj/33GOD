@@ -66,6 +66,9 @@ const asObject = (v) => {
   return {};
 };
 
+/** The gateway's error_code for a turn the model provider could not serve (outage, not an agent failure). */
+export const PROVIDER_UNAVAILABLE = "provider_unavailable";
+
 const ms = (iso) => {
   const n = Date.parse(iso ?? "");
   return Number.isFinite(n) ? n : null;
@@ -111,13 +114,18 @@ function holderOf(event) {
 /**
  * The verdict for one ticket, from its correlation-id events and the recent
  * events that mention its key. Pure: no I/O.
- * Returns {live: boolean, why: string, lastEnd: {type, at} | null}; a verdict that is live only because of
+ * Returns {live: boolean, why: string, lastEnd: {type, at, code} | null, providerUnavailable: boolean,
+ * outageIds: [string]}; `code` is the error_code of the most recent ended invocation (failed turns only),
+ * `providerUnavailable` is true when that code is provider_unavailable (the model provider could not serve
+ * the turn: an outage, never an agent failure), and `outageIds` lists every invocation/command id on record
+ * that ended that way (the attempt caps do not count them). A verdict that is live only because of
  * recent activity (rules 3 and 4) also carries busyUntil (ms): when that quiet window ends (for `krebs status`).
  */
 export function turnState({ correlated = [], mentions = [], sent = [], key, nowMs }) {
   const invocations = new Map(); // invocation id -> {queued, started, ended, detached, reason, sender}
   let lastActivity = null;
   let lastEnd = null;
+  const outageIds = new Set();
   // A turn the gateway refused before handing it to an agent (error_code
   // *_before_dispatch) did no work: its started/failed/turn events are
   // bookkeeping, not activity, so they must not hold the ticket for the quiet
@@ -146,7 +154,12 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
       else if (e.type === DETACHED) inv.detached = Math.max(inv.detached ?? 0, t);
       else {
         inv.ended = Math.max(inv.ended ?? 0, t);
-        if (!lastEnd || t > lastEnd.at) lastEnd = { type: e.type.split(".").pop(), at: t };
+        if (!lastEnd || t > lastEnd.at) {
+          lastEnd = { type: e.type.split(".").pop(), at: t, code: e.type === "bloodbank.agent.invocation.failed" ? String(data.error_code ?? "") || null : null };
+        }
+        if (e.type === "bloodbank.agent.invocation.failed" && String(data.error_code ?? "") === PROVIDER_UNAVAILABLE) {
+          for (const x of [data.invocation_id, data.command_id, id]) if (x) outageIds.add(x);
+        }
       }
       // Record the cancelled_by operator when we see a failed turn with error_code=cancelled_by_operator
       if (e.type === "bloodbank.agent.invocation.failed" && cancelledOperatorEvent(data)) {
@@ -159,7 +172,9 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
       if (lastActivity === null || t > lastActivity) lastActivity = t;
     }
   }
-  const end = lastEnd ? { type: lastEnd.type, at: new Date(lastEnd.at).toISOString() } : null;
+  const end = lastEnd ? { type: lastEnd.type, at: new Date(lastEnd.at).toISOString(), code: lastEnd.code } : null;
+  const providerUnavailable = end?.code === PROVIDER_UNAVAILABLE;
+  const outage = { providerUnavailable, outageIds: [...outageIds] };
 
   for (const cmd of sent) {
     const at = ms(cmd.at);
@@ -169,27 +184,27 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     const inv = invocations.get(cmd.commandId);
     if (!inv || inv.ended === null) {
       const state = inv?.started != null ? "running" : inv?.queued != null ? "queued" : "queued or running";
-      return { live: true, why: `krebs sent its ${cmd.kind} command ${ago(nowMs, at)}, no end on record yet (${state})`, lastEnd: end };
+      return { live: true, why: `krebs sent its ${cmd.kind} command ${ago(nowMs, at)}, no end on record yet (${state})`, lastEnd: end, ...outage };
     }
   }
 
   for (const [id, inv] of invocations) {
     if (inv.started !== null && inv.ended === null && inv.detached === null && nowMs - inv.started < MAX_OPEN_TURN_MS) {
-      return { live: true, why: `turn ${id} started ${ago(nowMs, inv.started)} and has not ended`, lastEnd: end };
+      return { live: true, why: `turn ${id} started ${ago(nowMs, inv.started)} and has not ended`, lastEnd: end, ...outage };
     }
     if (inv.queued !== null && inv.started === null && inv.ended === null && inv.detached === null) {
       const cap = SHORT_REASONS.has(inv.reason) ? MAX_OPEN_TRIAGE_MS : MAX_OPEN_TURN_MS;
       if (nowMs - inv.queued < cap) {
         const who = inv.sender ? ` by ${inv.sender}` : "";
-        return { live: true, why: `turn ${id} queued${who} ${ago(nowMs, inv.queued)}, waiting for a gateway slot`, lastEnd: end };
+        return { live: true, why: `turn ${id} queued${who} ${ago(nowMs, inv.queued)}, waiting for a gateway slot`, lastEnd: end, ...outage };
       }
     }
     if (inv.detached !== null && inv.ended === null && nowMs - inv.detached < MAX_DETACHED_MS) {
-      return { live: true, why: `turn ${id} detached to a worker ${ago(nowMs, inv.detached)}`, lastEnd: end };
+      return { live: true, why: `turn ${id} detached to a worker ${ago(nowMs, inv.detached)}`, lastEnd: end, ...outage };
     }
   }
   if (lastActivity !== null && nowMs - lastActivity < QUIET_MS) {
-    return { live: true, why: `agent activity on the ticket ${ago(nowMs, lastActivity)}`, lastEnd: end, busyUntil: lastActivity + QUIET_MS };
+    return { live: true, why: `agent activity on the ticket ${ago(nowMs, lastActivity)}`, lastEnd: end, ...outage, busyUntil: lastActivity + QUIET_MS };
   }
   const pattern = keyPattern(key);
   for (const e of mentions) {
@@ -197,10 +212,12 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     if (t === null || nowMs - t >= QUIET_MS) continue;
     if (!cliOf(e)) continue;
     if (pattern.test(workdirOf(e))) {
-      return { live: true, why: `a ${cliOf(e)} worker${holderOf(e)} in ${workdirOf(e)} was active ${ago(nowMs, t)}`, lastEnd: end, busyUntil: t + QUIET_MS };
+      return { live: true, why: `a ${cliOf(e)} worker${holderOf(e)} in ${workdirOf(e)} was active ${ago(nowMs, t)}`, lastEnd: end, ...outage, busyUntil: t + QUIET_MS };
     }
   }
-  const why = end
+  const why = providerUnavailable
+    ? `the model provider was unavailable for the last turn (${ago(nowMs, Date.parse(end.at))}); nothing since`
+    : end
     ? `last turn ${end.type} ${ago(nowMs, Date.parse(end.at))}; nothing since`
     : invocations.size
       ? "its only turn on record never ended and is past the open-turn limit"
@@ -211,7 +228,7 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     .filter((inv) => inv.cancelledBy)
     .map((inv) => ({ invocationId: inv.started ?? inv.queued ?? inv.ended, cancelledBy: inv.cancelledBy }))
     .sort((a, b) => (b.invocationId ?? 0) - (a.invocationId ?? 0))[0];
-  return { live: false, why, lastEnd: end, cancelledBy };
+  return { live: false, why, lastEnd: end, ...outage, cancelledBy };
 }
 
 /** Candystore's read API (GET /events), with a per-request timeout. */

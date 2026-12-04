@@ -29,7 +29,7 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
+import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
 import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
@@ -81,6 +81,15 @@ function releaseComment(why) {
     `<p>Krebs moved this back to Todo. Nobody was working on it: ${why}, and the turn left no handback ` +
     `(no <code>lifecycle:review</code>, no hold label, not closed). It was holding one of the project's work ` +
     `slots. Its other labels stay as they were, and it gets the next free slot in Todo order.</p>`
+  );
+}
+
+function outageReleaseComment() {
+  return (
+    `<p>Krebs moved this back to Todo. The model provider was unavailable, so the agent turn on it could not run ` +
+    `and nobody could have finished it. That is an outage, not a failure of the ticket: this release does not count ` +
+    `toward the weekly limit and the ticket is not held. Its other labels stay as they were, and it is back in line ` +
+    `for the next free slot in Todo order.</p>`
   );
 }
 
@@ -661,7 +670,11 @@ export async function runTick({
             replace(t, { labels: [...t.labels.filter((l) => l !== LABEL.working), LABEL.needsInput].sort() });
             continue;
           }
-          const priorReleases = releasedBefore.get(t.id) ?? 0;
+          // The latest ended turn failed because the model provider could not serve it: an outage, not an
+          // agent failure. Release as usual (caps apply) but never count it, and never hold with agent:failed.
+          const outage = v.providerUnavailable === true;
+          entry.outage = outage || undefined;
+          const priorReleases = outage ? 0 : (releasedBefore.get(t.id) ?? 0);
           if (priorReleases >= ORPHAN_RELEASE_LIMIT) {
             entry.action = `+${LABEL.failed}${hasWorking ? ` -${LABEL.working}` : ""}`;
             if (!failedId) {
@@ -723,7 +736,7 @@ export async function runTick({
             try {
               await plane.editIssue(t.id, { removeLabels: hasWorking && workingId ? [workingId] : [], fields: { state: todoId } }, ws, board);
               entry.result = "released";
-              record2("orphan.release", true, { to: todoName });
+              record2("orphan.release", true, { to: todoName, ...(outage ? { cause: PROVIDER_UNAVAILABLE_CAUSE } : {}) });
             } catch (err) {
               entry.result = "failed";
               entry.error = message(err);
@@ -732,7 +745,7 @@ export async function runTick({
               continue;
             }
             try {
-              await plane.comment(t.id, releaseComment(v.why), ws, board);
+              await plane.comment(t.id, outage ? outageReleaseComment() : releaseComment(v.why), ws, board);
             } catch (err) {
               out.warnings.push(`${t.key}: released, but the comment failed: ${message(err)}`);
             }
@@ -848,7 +861,7 @@ export async function runTick({
           out.triageSeen.push(t.key);
           continue;
         }
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends: turnSends.triage.get(t.id) ?? [], nowMs });
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends: turnSends.triage.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, turnSends.triage) });
         if (v.action === "send") fresh.push({ t, ...ids });
         else if (v.action === "park") {
           toPark.push({ kind: "triage", t, attempts: v.attempts, lastAt: v.lastAt });
@@ -862,7 +875,7 @@ export async function runTick({
       }
       // Review turns: an episode (since the handback) gets REVIEW_MAX_ATTEMPTS sends, REVIEW_RETRY_MS apart, then it is parked.
       for (const t of reviewCandidatesOf(mine, nowMs, reviewMinAgeMs)) {
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends: turnSends.review.get(t.id) ?? [], nowMs });
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends: turnSends.review.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, turnSends.review) });
         if (v.action === "send") {
           fresh.push({ t, kind: "review", attempt: v.attempt, ...reviewIds({ fleet, nats }, { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId, attempt: v.attempt }) });
         } else if (v.action === "park") {
@@ -1047,6 +1060,17 @@ export async function runTick({
         record({ action: "dispatch.publish", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, key: ticket.key, ok: false, error: entry.error });
       }
     }
+  }
+
+  /**
+   * Command ids of this ticket's board turns that ended with error_code provider_unavailable (a model-provider
+   * outage): they are no attempt toward the cap. Read only for a ticket that has prior sends, through the same
+   * cached liveness probe; an unknown probe counts every send, as before.
+   */
+  async function outageIdsOf(t, board, sendsByTicket) {
+    if (!liveness || !(sendsByTicket.get(t.id) ?? []).length) return new Set();
+    const v = await liveness({ boardId: board, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
+    return new Set(v?.outageIds ?? []);
   }
 
   /**

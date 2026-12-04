@@ -167,11 +167,15 @@ export function lastWakes(entries, sinceMs) {
   return out;
 }
 
+/** The journal `cause` of an orphan release that followed a model-provider outage (never counted toward the loop guard). */
+export const PROVIDER_UNAVAILABLE_CAUSE = "provider_unavailable";
+
 /** A cleared orphan hold restarts the loop count at most this many times per window; past it the old releases count again. */
 export const ORPHAN_RESET_LIMIT = 1;
 
 /**
- * Successful orphan releases per ticket id since `sinceMs` (the loop guard's count). After an
+ * Successful orphan releases per ticket id since `sinceMs` (the loop guard's count). A release whose
+ * journal entry carries cause "provider_unavailable" is not counted. After an
  * `orphan.fail` hold is cleared (by anyone: PMs and agents clear it as often as people do), the
  * releases before that hold stop counting, so the ticket gets a fresh episode instead of being
  * re-held on the next tick (MOBI-54, 2026-12-04: cleared at 18:29 after a diagnosis, re-held at
@@ -185,6 +189,8 @@ export function releaseCounts(entries, sinceMs) {
   for (const e of entries) {
     const fail = e?.action === "orphan.fail";
     if ((!fail && e?.action !== "orphan.release") || e.ok !== true || !e.ticket_id) continue;
+    // A release caused by a model-provider outage is infrastructure, not an agent failure: never a strike.
+    if (!fail && e.cause === PROVIDER_UNAVAILABLE_CAUSE) continue;
     const t = Date.parse(e.ts ?? "");
     if (!Number.isFinite(t) || t < sinceMs) continue;
     if (!events.has(e.ticket_id)) events.set(e.ticket_id, []);

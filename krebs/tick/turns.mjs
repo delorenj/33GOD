@@ -27,13 +27,18 @@ export const STAGES = Object.freeze({
  * What to do with one board-turn candidate.
  *   sends   this ticket's published turns of the kind in the look-back window, oldest first ([{at}]).
  * Returns one of
- *   {action: "send", attempt}                  the next attempt number within the episode
+ *   {action: "send", attempt, outages?} the next command ordinal in the episode (outages: turns not counted)
  *   {action: "wait", why, sent}                inside the retry gap
  *   {action: "park", attempts, lastAt}         the episode has used every attempt
  *   {action: "unreadable", why}                the activity log could not be read: do nothing
  * A ticket with no prior send never reads the log (the first turn of a healthy ticket costs nothing extra).
+ *
+ * `outageIds` are command ids whose turn ended with error_code provider_unavailable (the model provider
+ * could not serve it: an infrastructure outage, 2026-12-03/04). Such a turn is no attempt: it never counts
+ * toward the cap, so an outage cannot park a ticket with agent:failed. It still spaces the retry (the
+ * gap runs from the latest send of any outcome), so a long outage is not hammered every tick.
  */
-export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, nowMs }) {
+export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, nowMs, outageIds = new Set() }) {
   const rule = STAGES[stage];
   let sent = sends;
   if (sends.length) {
@@ -41,13 +46,17 @@ export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, n
     if (!ep.ok) return { action: "unreadable", why: ep.why };
     sent = sends.filter((s) => Date.parse(s.at) >= ep.startMs);
   }
-  const last = sent[sent.length - 1];
-  const lastMs = last ? Date.parse(last.at ?? "") : NaN;
-  if (sent.length >= rule.max) return { action: "park", attempts: sent.length, lastAt: last?.at ?? null };
+  const counted = sent.filter((s) => !outageIds.has(s.commandId));
+  const outages = sent.length - counted.length;
+  const last = counted[counted.length - 1];
+  const lastAny = sent[sent.length - 1];
+  const lastMs = lastAny ? Date.parse(lastAny.at ?? "") : NaN;
+  if (counted.length >= rule.max) return { action: "park", attempts: counted.length, lastAt: last?.at ?? null };
   if (Number.isFinite(lastMs) && nowMs - lastMs < rule.retryMs) {
-    return { action: "wait", why: `${rule.noun} sent ${Math.round((nowMs - lastMs) / 60000)} min ago`, sent: sent.length };
+    return { action: "wait", why: `${rule.noun} sent ${Math.round((nowMs - lastMs) / 60000)} min ago${outages ? " (the model provider was unavailable)" : ""}`, sent: counted.length, ...(outages ? { outages } : {}) };
   }
-  return { action: "send", attempt: sent.length + 1 };
+  // `attempt` numbers the command (ids must stay unique, an outage turn included); the cap sees only the counted sends.
+  return { action: "send", attempt: sent.length + 1, ...(outages ? { outages } : {}) };
 }
 
 /** The one comment a parked ticket gets (plain words: the reader is Jarad, not the PM). */

@@ -200,6 +200,16 @@ orphans:
       this does not count toward the agent:failed loop guard. One park per cancelled
       invocation is effectively parked, journaled as orphan.park with the invocation
       id
+    provider_outage: when the latest ended turn on the correlation has error_code=provider_unavailable
+      (the gateway's code for a turn the model provider could not serve, after retries and fallbacks
+      exhausted on rate_limit, upstream_rate_limit, billing, billing_unverified, overloaded, server_error,
+      timeout or "no eligible route"/insufficient_quota; the classified reason rides in the failure
+      data as failure_reason), the orphan is released to Todo as usual (caps apply) but the
+      release is journaled with cause provider_unavailable and is NOT counted by the loop_guard,
+      so an outage never leads to +agent:failed; the comment says the model provider was
+      unavailable and the ticket is back in line. Auth failures, model_not_found, content
+      policy and context overflow are not provider_unavailable (2026-12-03/04, four tickets
+      were held for an outage nobody could fix by reading the turn)
   caps: 2 releases per scope and 12 per tick; 30 label removals per tick
   journal:
   - orphan.release
@@ -279,6 +289,14 @@ catch_up_attempts:
   triage:
     max_attempts: 3
     min_gap: 30 minutes
+  provider_outage: 'A board turn that ended with error_code=provider_unavailable (the
+    model provider could not serve it) is no attempt: the cap does not count it, so an
+    outage can never park a ticket with agent:failed. It still spaces the retry (the gap
+    runs from the latest send of any outcome), and each send gets a new command ordinal
+    so its id stays unique. Outcomes are read from Candystore (the same probe as
+    orphans.liveness); an unknown probe counts every send, as before.
+
+    '
   at_the_cap: 'The ticket is parked: +agent:failed (the same hold the orphan loop
     guard uses; nothing else changes) and one comment saying who was asked what, how
     many times, and how to resume. A ticket is parked only after a live re-read passes

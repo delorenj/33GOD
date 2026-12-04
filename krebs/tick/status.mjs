@@ -57,6 +57,16 @@ const REASON_NAME = {
   "ticket-grooming": "triage",
   "ticket-review": "review",
 };
+/** The gateway's error_code for a turn the model provider could not serve (liveness.PROVIDER_UNAVAILABLE). */
+const PROVIDER_UNAVAILABLE = "provider_unavailable";
+/** The one sentence status uses for a ticket whose latest ended turn died on a provider outage. */
+export const OUTAGE_WHY = "the model provider was unavailable for its last turn: an outage, not a failure of the ticket, so it counts toward no limit and krebs does not hold it with agent:failed";
+/** True when the latest ended turn in a ticket's history failed with provider_unavailable. */
+export function lastEndWasOutage(history) {
+  let last = null;
+  for (const inv of history ?? []) if (inv.endedAt !== null && (last === null || inv.endedAt >= last.endedAt)) last = inv;
+  return last?.errorCode === PROVIDER_UNAVAILABLE;
+}
 const reasonName = (reason) => REASON_NAME[reason] ?? (reason ? String(reason) : "turn");
 
 const HOLD_WHY = {
@@ -95,7 +105,7 @@ const asObject = (v) => {
 
 /**
  * Fold one ticket's invocation events into invocations:
- * [{id, reason, sender, queuedAt, startedAt, endedAt, endType, detachedAt}] (ms), oldest first.
+ * [{id, reason, sender, queuedAt, startedAt, endedAt, endType, errorCode, detachedAt}] (ms), oldest first.
  */
 export function invocationsOf(events) {
   const byId = new Map();
@@ -104,7 +114,7 @@ export function invocationsOf(events) {
     if (t === null) continue;
     const data = asObject(e.data);
     const id = data.invocation_id || data.command_id || e.id;
-    const inv = byId.get(id) ?? { id, reason: null, sender: null, queuedAt: null, startedAt: null, endedAt: null, endType: null, detachedAt: null };
+    const inv = byId.get(id) ?? { id, reason: null, sender: null, queuedAt: null, startedAt: null, endedAt: null, endType: null, errorCode: null, detachedAt: null };
     inv.reason ??= asObject(data.context).reason ?? null;
     inv.sender ??= data.command_service ?? asObject(data.context).dispatcher ?? null;
     const kind = String(e.type).split(".").pop();
@@ -115,6 +125,7 @@ export function invocationsOf(events) {
       if (inv.endedAt === null || t >= inv.endedAt) {
         inv.endedAt = t;
         inv.endType = kind;
+        inv.errorCode = kind === "failed" ? String(data.error_code ?? "") || null : null;
       }
     }
     byId.set(id, inv);
@@ -323,6 +334,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   const waiting = out.waiting;
   const orphanOf = new Map((out.orphans ?? []).map((o) => [o.key, o]));
   const liveTurns = (t) => turns?.get(t.id)?.turns ?? [];
+  const outageOf = (t) => !liveTurns(t).length && lastEndWasOutage(turns?.get(t.id)?.history);
   const turnOfKind = (t, kind) => liveTurns(t).find((x) => x.kind === kind) ?? null;
 
   // The projection pool: tickets the tick would take for a board turn, once their window passes.
@@ -492,11 +504,17 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
       } else if (turns) {
         const o = orphanOf.get(t.key);
         const releaseAt = updatedMs === null ? null : updatedMs + ORPHAN_QUIET_MS;
-        set("in-progress-idle", "in progress: no live turn", `holds a WIP slot but Candystore shows no live turn; if it stays quiet 30 min krebs releases it back to Todo${o?.result === "planned" ? " (the next tick will)" : ""}`);
+        if (outageOf(t)) set("in-progress-idle", "in progress: provider outage", `holds a WIP slot, but ${OUTAGE_WHY}; if it stays quiet 30 min krebs releases it back to Todo and it goes back in line${o?.result === "planned" ? " (the next tick will)" : ""}`, { providerOutage: true });
+        else set("in-progress-idle", "in progress: no live turn", `holds a WIP slot but Candystore shows no live turn; if it stays quiet 30 min krebs releases it back to Todo${o?.result === "planned" ? " (the next tick will)" : ""}`);
         if (releaseAt !== null) eta(nextTickAfterMs(releaseAt, nowMs), "orphan release if nothing changes");
       } else {
         set("in-progress", "in progress", "Candystore unreachable: cannot tell whether a turn is running");
       }
+    }
+    // A ticket whose latest ended turn died on a provider outage is explained as one, whatever stage it is in.
+    if (!row.providerOutage && t.lane !== "terminal" && t.lane !== "backlog" && outageOf(t)) {
+      row.providerOutage = true;
+      row.reason = `${row.reason}${row.reason ? "; " : ""}${OUTAGE_WHY}`;
     }
     rows.push(row);
   }
@@ -590,7 +608,9 @@ export function recentActivity(entries, { agentId, nowMs, limit = RECENT_LIMIT, 
         detail = `owed dispatch dropped: ${e.why}`;
         break;
       case "orphan.release":
-        detail = `orphan released back to ${e.to ?? "Todo"}: ${e.why}`;
+        detail = e.cause === "provider_unavailable"
+          ? `orphan released back to ${e.to ?? "Todo"}: the model provider was unavailable (an outage; not counted as a failure)`
+          : `orphan released back to ${e.to ?? "Todo"}: ${e.why}`;
         break;
       case "orphan.unstick":
         detail = `stale agent:working removed: ${e.why}`;
