@@ -1118,10 +1118,12 @@ The DeLoNET Director service (2 capacity allocations ever, both its own, on 2026
 
 Spine: `architecture/architecture-33GOD-2026-12-03-operator-control/ARCHITECTURE-SPINE.md`. Tracker: 33GOD-154. The DNET board has no workflow states, so the Director service retirement is tracked on 33GOD-154.
 
+Operator decisions (33GOD-155, decided 2026-12-04 by the BMAD architect on Jarad's delegation; spine final): Stop stays turn-scoped, and Krebs holds a stopped ticket instead of re-dispatching it (AD-7, 33GOD-157; chip 33GOD-159). No new concurrency cap: the gateway lane slots cap bus-dispatched turns (AD-8); the Hermes kanban dispatcher is switched off (33GOD-158). Operator identity is attribution, not verified (AD-9). The archived Director state was deleted.
+
 ```yaml
 owner_project: 33god
 project_home: bloodbank
-integrations: [33GOD-154, BB-77, BB-78, BB-79, PX-43, HOLOC-21, HOLOC-88]
+integrations: [33GOD-154, 33GOD-155, 33GOD-157, 33GOD-158, 33GOD-159, BB-77, BB-78, BB-79, PX-43, HOLOC-21, HOLOC-88]
 depends_on: []
 ```
 ## I-16 Command-first artifacts — the event makes the artifact
