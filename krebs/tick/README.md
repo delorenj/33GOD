@@ -119,7 +119,7 @@ With `krebs watch` alive, N untriaged tickets dropped into Todo at once on one s
   ticket?: { ...row, scope, journal: [...], turns: [ {invocationId, reason, queuedAt, startedAt, endedAt, outcome, detachedAt} ] } }   // --ticket only
 ```
 
-`stage` is one of: `ready`, `wait-slot`, `blocked-by`, `triage-next`, `triage-queued`, `quiet-window`, `triage-seen`, `triage-inflight`, `turn-inflight`, `working`, `in-progress`, `in-progress-idle`, `review-wait`, `review-inflight`, `review-sent`, `review-working`, `review-noverdict`, `held`, `epic`, `other-lane`, `backlog`, `done`, `cancelled`. Exit code 0; 2 for a usage error. Candystore unreachable is reported under `candystore` and in the text, never a crash; stages then say they cannot tell.
+`stage` is one of: `ready`, `wait-slot`, `blocked-by`, `triage-next`, `triage-queued`, `quiet-window`, `triage-seen`, `triage-inflight`, `turn-inflight`, `working`, `in-progress`, `in-progress-idle`, `review-wait`, `review-inflight`, `review-sent`, `review-working`, `held`, `epic`, `other-lane`, `backlog`, `done`, `cancelled`. Exit code 0; 2 for a usage error. Candystore unreachable is reported under `candystore` and in the text, never a crash; stages then say they cannot tell.
 
 ### How accurate are the ETAs?
 

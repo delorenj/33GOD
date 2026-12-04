@@ -478,7 +478,6 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
         const turn = turnOfKind(t, "review");
         const proj = projection.get(t.key);
         if (turn) set("review-inflight", "review in flight", `the PM's review turn is ${turn.state} (${fmtMin(nowMs - turn.since)})`);
-        else if (!scope.review) set("review-noverdict", "in review (no verdict giver)", "lifecycle:review on a scope with plane.review off: nobody is asked to review it; look at it by hand");
         else if (working) set("review-working", "in review: agent:working", "a turn holds it (agent:working); review turns wait until that clears");
         else if (reviewsSeen.has(t.key) && !proj) set("review-sent", "in review: turn already sent", `${reviewsSeen.get(t.key)}; it is asked again ${REVIEW_RETRY_MS / 3600000} h after the last turn, up to ${REVIEW_MAX_ATTEMPTS} times per handback, then krebs parks it with agent:failed`);
         else if (proj) {
@@ -529,7 +528,7 @@ function hhmm(msValue) {
 // Headline: why nothing moved
 // ---------------------------------------------------------------------------------------------
 
-const STAGE_ORDER = ["triage-inflight", "turn-inflight", "in-progress", "review-inflight", "in-progress-idle", "ready", "triage-next", "triage-queued", "quiet-window", "wait-slot", "blocked-by", "review-wait", "review-sent", "review-noverdict", "review-working", "triage-seen", "working", "held", "epic", "other-lane"];
+const STAGE_ORDER = ["triage-inflight", "turn-inflight", "in-progress", "review-inflight", "in-progress-idle", "ready", "triage-next", "triage-queued", "quiet-window", "wait-slot", "blocked-by", "review-wait", "review-sent", "review-working", "triage-seen", "working", "held", "epic", "other-lane"];
 const stageRank = (stage) => {
   const i = STAGE_ORDER.indexOf(stage);
   return i < 0 ? 99 : i;

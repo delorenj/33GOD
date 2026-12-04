@@ -242,6 +242,16 @@ test("review: handed back, waits for 30 quiet minutes then a board turn; a versi
   assert.equal(hhmm(rows["SOLO-1"].eta), "11:50", "quiet until 11:50:00; the tick starts just after the mark; and the 11:40 board turn is SOLO-2's");
 });
 
+test("review on a scope without plane.review: the tick still asks the PM, so status says when, not 'nobody is asked'", async () => {
+  // TOLT forge tickets on 2026-12-04 read "no verdict giver ... look at it by hand" while run.mjs sent their review
+  // turns (reviewGuard never reads scope.review); status follows what the tick does.
+  const issues = [issue({ seq: 2, state: "ip", labels: ["lifecycle:review"], updated: at("09:00:00") })];
+  const p = await plan({ issues, review: false });
+  const rows = byKey(classify(p));
+  assert.equal(rows["SOLO-2"].stage, "review-wait");
+  assert.equal(hhmm(rows["SOLO-2"].eta), "11:40");
+});
+
 test("review turn already sent for this ticket: cooling down, with its retry time", async () => {
   const issues = [issue({ seq: 2, state: "ip", labels: ["lifecycle:review"], updated: at("09:00:00") })];
   const journal = new MemoryJournal([
