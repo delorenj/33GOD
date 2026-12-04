@@ -41,9 +41,14 @@ sentences on what you improved, not an inventory of every field you left alone. 
 commit SHAs, session ids, test counts or pasted output; link the commit or PR instead. Close a
 ticket whose problem is gone rather than leaving it open as a blocker.
 Prefer `px` (see `pilot`): `px task create`, `px move <ref> <state>` on legacy
-boards (refs like `33GOD-68` work), `px claim` / `px close`. On legacy boards
-`px` has no label-add, label-remove, or description-edit verbs — those go
-through the local plane-mcp stdio route (see `references/plane-mcp-fallback.md`).
+boards (refs like `33GOD-68` work), `px claim` / `px close`, and
+`px label add <ref> <label>` / `px label remove <ref> <label>` for one label at a
+time (px 0.5.0+, a delta on a fresh read). On a shared board run `px` from the
+directory of the repo whose `repo:*` label the ticket carries: from anywhere else
+every write, labels included, is refused as another scope's ticket (on TOLT a
+`repo:game` ticket needs `cd tower-of-lost-things` first). That refusal is a wrong
+directory, not a board limitation. `px` still has no description-edit verb; that
+goes through the local plane-mcp stdio route (see `references/plane-mcp-fallback.md`).
 Pass multi-line messages to `px comment` via a file or heredoc, not inline
 quotes: shell metacharacters in backticks or `$()` break the command. A Plane `PATCH` with
 `labels` replaces the whole list and there is no per-label endpoint, so re-read
@@ -55,7 +60,7 @@ byte-for-byte formatting. If verification fails after a write, inspect the
 bound read and activity before retrying. A failed local assertion does not mean
 the provider rejected the mutation.
 
-For grooming, make `lifecycle:triaged` the final ticket mutation, then read back. On legacy boards (Plane), `px` has no label-add or description-edit verbs — use the local plane-mcp stdio route (see `references/plane-mcp-fallback.md`) for `lifecycle:triaged` and any label or description change. If that route fails, report the marker as incomplete and do not claim the pass finished.
+For grooming, make `lifecycle:triaged` the final ticket mutation, then read back: `px label add <ref> lifecycle:triaged`, run from the ticket's scope directory (above). Never ask a person to add the marker by hand; a finished triage stamps it itself. Description edits use the local plane-mcp stdio route (see `references/plane-mcp-fallback.md`). If a write still fails, report the marker as incomplete and do not claim the pass finished.
 
 ### MCP response signal details (from recent experience)
 
