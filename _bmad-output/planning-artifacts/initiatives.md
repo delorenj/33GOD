@@ -1185,6 +1185,13 @@ station.
    publishers); bucket write access locked to the service; reconciler legs
    rebased on commands.
 
+**Build docs.** Architecture spine:
+`bloodbank/_bmad-output/planning-artifacts/architecture-artifact-service/ARCHITECTURE-SPINE.md`.
+Epics and stories:
+`bloodbank/_bmad-output/planning-artifacts/architecture-artifact-service/epics-artifact-service.md`.
+Story 1.1 (command/reply contract and the `artifact_service` fact) is specified in
+`bloodbank/_bmad-output/implementation-artifacts/spec-1-1-contract.md`.
+
 ```yaml
 owner_project: 33god
 project_home: bloodbank
