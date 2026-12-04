@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "5f03ec1d54cf7b8ea62ac6805817b27b3af1683b60735bcf8a4930e0dfbb8773",
+  "registry_digest": "5b2c82d9981424637a62393b00d1fb1e39acd397aa703e1e5d1ac8d6043399da",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -208,7 +208,7 @@
       "domain": "G3",
       "level": "container",
       "parent": "",
-      "status": "planned",
+      "status": "partial",
       "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
       "tech": [
         "python"

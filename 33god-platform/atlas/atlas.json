@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "5f03ec1d54cf7b8ea62ac6805817b27b3af1683b60735bcf8a4930e0dfbb8773",
+  "registry_digest": "5b2c82d9981424637a62393b00d1fb1e39acd397aa703e1e5d1ac8d6043399da",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -232,13 +232,13 @@
       "domain": "G3",
       "level": "container",
       "parent": "",
-      "status": "planned",
+      "status": "partial",
       "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
       "role_in_system": "The only writer of artifact storage. Producers ask by command, it stores the bytes, answers with the address and announces the artifact as a fact that the vault and every later destination consume.",
       "tech": [
         "python"
       ],
-      "runtime": "Under construction (I-16), nothing runs yet. Planned as a systemd user unit, bloodbank-artifact-service.service, consuming bloodbank.cmd.project.artifact.create, replying on bloodbank.rpy.project.artifact.create and publishing bloodbank.evt.project.artifact.published",
+      "runtime": "systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed and enabled with ConditionPathExists on the shared checkout, so it starts once epic 1 lands there. Consumes bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published from a transactional outbox. Opt-in per producer (ARTIFACTS_VIA_SERVICE=1 publish.py); share, staging, video and the storage lock are later epics",
       "public_card": {}
     },
     {
@@ -2070,19 +2070,19 @@
       "from": "artifact-service",
       "to": "bb-nats",
       "kind": "consumes-from",
-      "via": "planned, command bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key)"
+      "via": "pull consumer, durable bloodbank-artifact-service on bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key, ledger)"
     },
     {
       "from": "artifact-service",
       "to": "bb-nats",
       "kind": "publishes-to",
-      "via": "planned, reply on bloodbank.rpy.project.artifact.create and fact bloodbank.evt.project.artifact.published"
+      "via": "reply on bloodbank.rpy.project.artifact.create and, from the outbox, fact bloodbank.evt.project.artifact.published (js.publish, Nats-Msg-Id)"
     },
     {
       "from": "artifact-service",
       "to": "minio",
       "kind": "writes",
-      "via": "planned, the projects and share buckets at the standard locations"
+      "via": "boto3 put_object to the projects bucket (page, file, folder), verified by an anonymous https GET; share is planned (story 2.3)"
     },
     {
       "from": "artifact-service",

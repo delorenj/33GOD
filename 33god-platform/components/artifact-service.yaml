@@ -1,7 +1,8 @@
-# Atlas record (I-12) for I-16 "Command-first artifacts". UNDER CONSTRUCTION: status planned means the service is
-# being built and nothing runs yet. Relations below are the designed wires, cited to the initiative lines that fix
-# them; replace each with a path:line into services/artifact-service (then `atlas.py anchor`) as the code lands,
-# and flip status to partial, then live, in the commit that ships the first running unit.
+# Atlas record (I-12) for I-16 "Command-first artifacts". status partial (story 1.7): the service is built and was
+# live-proved end to end as the installed, enabled systemd user unit (publish.py behind ARTIFACTS_VIA_SERVICE=1, MinIO,
+# Candystore), but it is opt-in, not yet the default path and not yet in the shared checkout, so it is not `live`.
+# Built wires cite services/artifact-service; the Cloudflare R2 wire is still planned (epic 3). Flip to live after the
+# soak gates and the default-on epic (see the artifact-service skill).
 id: artifact-service
 name: artifact-service
 role: service
@@ -17,38 +18,46 @@ domain: G3
 c4:
   level: container
   parent: ''
-status: planned
+status: partial
 summary: The one door for artifacts, a command in, the stored artifact and its published fact out.
 role_in_system: The only writer of artifact storage. Producers ask by command, it stores the bytes, answers with the
   address and announces the artifact as a fact that the vault and every later destination consume.
 tech:
 - python
-runtime: Under construction (I-16), nothing runs yet. Planned as a systemd user unit, bloodbank-artifact-service.service,
-  consuming bloodbank.cmd.project.artifact.create, replying on bloodbank.rpy.project.artifact.create and publishing
-  bloodbank.evt.project.artifact.published
+runtime: systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed
+  and enabled with ConditionPathExists on the shared checkout, so it starts once epic 1 lands there. Consumes
+  bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to
+  MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published
+  from a transactional outbox. Opt-in per producer (ARTIFACTS_VIA_SERVICE=1 publish.py); share, staging, video and the
+  storage lock are later epics
 relations:
 - to: bb-nats
   kind: consumes-from
-  via: planned, command bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key)
-  evidence: _bmad-output/planning-artifacts/initiatives.md:1129-1133
+  via: pull consumer, durable bloodbank-artifact-service on bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key, ledger)
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:194
+  anchor: sub = await js.pull_subscribe(FILTER_SUBJECT, durable=DURABLE, stream=STREAM)
 - to: bb-nats
   kind: publishes-to
-  via: planned, reply on bloodbank.rpy.project.artifact.create and fact bloodbank.evt.project.artifact.published
-  evidence: _bmad-output/planning-artifacts/initiatives.md:1135-1136
+  via: reply on bloodbank.rpy.project.artifact.create and, from the outbox, fact bloodbank.evt.project.artifact.published (js.publish, Nats-Msg-Id)
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:102
+  anchor: 'self._js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id}),'
 - to: minio
   kind: writes
-  via: planned, the projects and share buckets at the standard locations
-  evidence: _bmad-output/planning-artifacts/initiatives.md:1133-1135
+  via: boto3 put_object to the projects bucket (page, file, folder), verified by an anonymous https GET; share is planned (story 2.3)
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/s3_store.py:61
+  anchor: self._client.put_object(
 - to: cloudflare
   kind: writes
   via: planned, R2 storage for video (phase 3)
   evidence: _bmad-output/planning-artifacts/initiatives.md:1135
 evidence:
 - _bmad-output/planning-artifacts/initiatives.md:1127-1143
-confidence: low
-notes: I-16 phase 1 is the contract plus a skeleton. artifact-sidecar and artifact-vault-projector keep running
-  unchanged until phases 4 and 5 move them onto the command and the published fact. Rules live in the artifact-service
-  skill while this is under construction.
+confidence: medium
+notes: I-16 epic 1 built and live-proved 2026-12-04 (ops/live/artifact-service-e2e-proof.py, evidence in
+  bloodbank/ops/live/evidence/artifact-service-1-7) covers publish, duplicate, crash and replay with the client spool, and the
+  parity command leg reads 0. Partial because it is opt-in and the unit starts only after epic 1 is in the shared
+  checkout. artifact-sidecar and artifact-vault-projector keep running unchanged until phases 4 and 5 move them onto the
+  command and the published fact. Rules live in the artifact-service skill while this is under construction.
 surfaces:
 - repo:bloodbank/services/artifact-service
 - systemd:bloodbank-artifact-service.service

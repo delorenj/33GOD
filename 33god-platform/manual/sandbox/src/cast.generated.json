@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "a000042708ee8686491c18ec4b1868fca0728d16bfb658d45bccfac71c610073",
+  "digest": "53f827d2546a4e435cc9f23ee6a0d3932593499f18baf329f48f06cfc657941e",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -70,7 +70,7 @@
       "summary": "The one door for artifacts, a command in, the stored artifact and its published fact out.",
       "domain": "G3",
       "first_party": true,
-      "status": "planned",
+      "status": "partial",
       "station": null,
       "near": "archive",
       "aliases": []
