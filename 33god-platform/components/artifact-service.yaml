@@ -26,47 +26,51 @@ role_in_system: The only writer of artifact storage. Producers ask by command, i
 tech:
 - python
 runtime: systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed
-  and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes
-  bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to
-  MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published
-  from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back); video.py is default-on too since the epic 3 gate, so
-  video and galleries are encoded on the heavy lane and written to R2 (https://v.delo.sh) by the service; staging and share
-  landed in epic 2; the storage lock is a later epic
+  and enabled, running the shared checkout (ConditionPathExists on it). One durable, bloodbank-artifact-service, consumes
+  bloodbank.cmd.project.artifact.create and bloodbank.cmd.project.artifact.delete. It stores pages, files and folders
+  (inline or claim-checked from the private artifact-staging bucket) to MinIO projects, share or the private host
+  artifact-private (audience private, story 5.1), and videos and galleries to R2 (https://v.delo.sh) after an encode on
+  the heavy lane. It replies on bloodbank.rpy.project.artifact.create or .delete and publishes
+  bloodbank.evt.project.artifact.published or bloodbank.evt.project.artifact.deleted from a transactional outbox. A delete
+  removes the objects, purges the Cloudflare edge for R2 through a durable queue and tombstones the location. Since the
+  story 5.5 lock it is the only writer of artifact storage and holds its own MinIO user and its own R2 writer and Cache
+  Purge tokens (story 5.4), agent machines hold only a stage-and-read credential, and the client has no storage-write
+  path and no rollback flag (rollback is _bmad-output/implementation-artifacts/spec-5-5-before/ROLLBACK.md)
 relations:
 - to: bb-nats
   kind: consumes-from
-  via: pull consumer, durable bloodbank-artifact-service on bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key, ledger)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:207
-  anchor: sub = await js.pull_subscribe(FILTER_SUBJECT, durable=DURABLE, stream=STREAM)
+  via: pull consumer bound to the durable bloodbank-artifact-service (filter_subjects create and delete; replay-safe on a deterministic key, ledger)
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:209
+  anchor: sub = await js.pull_subscribe_bind(DURABLE, stream=STREAM)
 - to: bb-nats
   kind: publishes-to
-  via: reply on bloodbank.rpy.project.artifact.create and, from the outbox, fact bloodbank.evt.project.artifact.published (js.publish, Nats-Msg-Id)
+  via: reply on bloodbank.rpy.project.artifact.create or .delete and, from the outbox, fact bloodbank.evt.project.artifact.published or .deleted (js.publish, Nats-Msg-Id)
   evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:107
   anchor: 'self._js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id}),'
 - to: minio
   kind: writes
-  via: boto3 put_object to the projects bucket (page, file, folder), verified by an anonymous https GET; share is planned (story 2.3)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/s3_store.py:74
+  via: boto3 put_object and delete_object on projects, share and the private bucket artifact-private (own MinIO user, four scoped policies), verified by an anonymous https GET (an authenticated GET for artifact-private); reads claim-check blobs from artifact-staging
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/s3_store.py:91
   anchor: self._client.put_object(
 - to: cloudflare
   kind: writes
-  via: boto3 put_object to the R2 video bucket (player page, encoded media, poster), then a Cloudflare cache purge and an anonymous https check of v.delo.sh
+  via: boto3 put_object and delete to the R2 video bucket (player page, encoded media, poster) with the service's own writer token, then a Cloudflare cache purge with its own Cache Purge token and an anonymous https check of v.delo.sh
   evidence: bloodbank/services/artifact-service/artifact_service/adapters/r2_store.py:92
   anchor: self._client.put_object(Bucket=self.bucket, Key=key, Body=path.read_bytes(), **extra)
 evidence:
 - _bmad-output/planning-artifacts/initiatives.md:1127-1143
 confidence: medium
-notes: I-16 epic 1 built and live-proved 2026-12-04 (ops/live/artifact-service-e2e-proof.py, evidence in
-  bloodbank/ops/live/evidence/artifact-service-1-7) covers publish, duplicate, crash and replay with the client spool, and the
-  parity command leg reads 0. Story 2.5 (2026-12-04) flipped publish.py to default on and added ops/systemd/redeploy-landed.py so every bloodbank unit follows what lands. Partial until epic 2 lands in the shared checkout (the unit runs the clone through a bridge until then) and the 24 h soak passes. artifact-sidecar and artifact-vault-projector keep running unchanged until phases 4 and 5 move them onto the
-  command and the published fact. Rules live in the artifact-service skill while this is under construction.
-  Story 4.1 landed 2026-12-05, artifact-vault-projector consumes the published fact for host minio-projects (durable
-  bloodbank-artifact-vault-published; anonymous https fetch, sha256-checked, written under the mapped project dir; transient failures back off and end in a retryable retry-exhausted hold),
-  live-proved against DeLoDocs; the artifact.created input still runs beside it until story 5.2. Story 4.2 (2026-12-05)
-  adds a <name>.md pointer note for every published fact (video, gallery, share, over 64 MiB, null sha256 get the note only, pages
-  get files plus the note), allowlisted fields only, entry_url for public hosts only, share notes carry no link or token.
-  Story 4.3 (2026-12-05) adds the explicit history backfill (main.py --backfill, dry run unless --apply, newest published fact per
-  artifact_id from Candystore raw, capped per run and rate limited, idempotent) and rebases the parity vault leg onto published facts.
+notes: I-16 built end to end. Epic 1 (2026-12-04) live-proved publish, duplicate, crash and replay with the client spool;
+  epic 2 added the artifact-staging claim check and share; epic 3 video and galleries on the heavy lane with R2 and token
+  authority; epic 4 the DeLoDocs vault sink (artifact-vault-projector consumes the published fact, writes files plus a
+  <name>.md pointer note, explicit history backfill) and the parity vault leg; epic 5 (2026-12-05) the private host
+  artifact-private (5.1), the sidecar sending artifact.create commands and no longer emitting artifact.created (5.2),
+  delete through the service for all four hosts with a deleted fact (5.3), scoped credentials and the writer inventory
+  (5.4), the write lock and the retirement of the legacy client path (5.5), and the cutover parity audit with the scripted
+  live gate (5.6). Status stays partial until the 7 day soak, because artifact_parity_zero_streak_days must reach 7 on every leg, and
+  only the scripted gate (ops/live/live-gate.py) flips it to live. Known soak blockers at the epic 5 gate are that the hook leg
+  counts a few interrupted write tool calls per day that never complete (a rejected edit, a crashed agent), see
+  deferred-work.md. Rules live in the artifact-service skill while this is under construction.
 surfaces:
 - repo:bloodbank/services/artifact-service
 - systemd:bloodbank-artifact-service.service

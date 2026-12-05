@@ -754,9 +754,9 @@ def audit(cfg: dict[str, Any], records: list[dict[str, Any]], live: bool) -> dic
             add("stale-render", str(rel(path)), "rendered view is older than the registry")
 
     for r in records:
-        for i, rel in enumerate(r["relations"]):
-            state, detail, healed = check_relation_evidence(r, rel)
-            subject = f"{r['id']} --{rel.get('kind')}--> {rel.get('to')}"
+        for i, relation in enumerate(r["relations"]):
+            state, detail, healed = check_relation_evidence(r, relation)
+            subject = f"{r['id']} --{relation.get('kind')}--> {relation.get('to')}"
             if state == "moved":
                 heals.append((r, i, healed))
                 add("evidence-moved", subject, detail)
