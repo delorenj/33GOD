@@ -1,8 +1,9 @@
-# Atlas record (I-12) for I-16 "Command-first artifacts". status partial (story 1.7): the service is built and was
-# live-proved end to end as the installed, enabled systemd user unit (publish.py behind ARTIFACTS_VIA_SERVICE=1, MinIO,
-# Candystore), and since story 2.5 publish.py uses it by default (ARTIFACTS_VIA_SERVICE=0 is the rollback), but epic 2 is still bridged from the loop clone and the 24 h soak gate is open (a standing 2.1 ghost-ref command miss), so it is not `live`.
-# Built wires cite services/artifact-service, including the Cloudflare R2 wire (epic 3, live-proved 2026-12-05). Flip to live after the
-# soak gates (see the artifact-service skill).
+# live-gate:I-16 begin
+# Atlas record (I-12) for I-16 "Command-first artifacts". status partial: the service has been the only writer of
+# artifact storage since the story 5.5 lock (ops/live/artifact-lock-cutover.json), but the 7 day soak is open: it is not
+# `live` until artifact_parity_zero_streak_days reaches 7 on every parity leg. This record is flipped to `live` only by the
+# scripted live gate (bloodbank/ops/live/live-gate.py, candybar artifact-live-gate), never by hand.
+# live-gate:I-16 end
 id: artifact-service
 name: artifact-service
 role: service

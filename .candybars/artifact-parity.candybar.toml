@@ -3,13 +3,17 @@
 # source; writes only ~/.local/state/artifact-parity/ and the node-exporter textfile
 # ~/.local/state/node-exporter-textfile/artifact-parity.prom).
 #
-# Legs: published (MinIO projects/share + R2 video vs bloodbank.project.artifact.published),
-# sidecar (holds/outbox vs artifact.created), vault (artifact.published facts vs projections; the created input has its own vault_created leg until story 5.2),
+# Legs: published (cutover audit, story 5.6: every MinIO projects/share/artifact-private location and R2 video
+# newer than the 5.5 lock must be a location + ledger row in the service sqlite, else it is a direct write),
+# sidecar (captures vs the artifact.create commands it sent and the service ledger's answers),
+# vault (artifact.published facts vs projections; the created input has its own vault_created leg),
 # hook (write-family tool.requested with no tool.completed, 24h), command (artifact-service:
 # non-final ledger rows, published rows without their fact in Candystore, unpublished outbox
 # rows, client spool .rejected/ and stale pending entries; read-only on the service sqlite).
-# Metrics: artifact_parity_missing{leg}, artifact_parity_expected{leg},
-# artifact_hold_oldest_age_seconds{stage}.
+# Metrics: artifact_parity_missing{leg}, artifact_parity_expected{leg}, artifact_hold_oldest_age_seconds{stage},
+# and the zero streak: artifact_parity_zero_streak_days, artifact_parity_leg_zero_streak_days{leg},
+# artifact_parity_zero_streak_resets_total (state ~/.local/state/artifact-parity/streak.json; a reset sends ONE
+# ntfy; the daily artifact-live-gate candybar reads the streak and flips the Atlas record at 7 days).
 #
 # --soft-exit: a standing backlog must not turn every hourly run red (and fire the
 # on_failure ntfy hourly); the signal is the metric plus ONE deduped ntfy summary sent
@@ -17,7 +21,7 @@
 # A source that cannot be read exits 2 -> the run fails -> on_failure pages.
 [candybar]
 name = "artifact-parity"
-description = "Artifact parity reconciler: published/sidecar/vault/vault_created/hook/command legs vs Candystore, Prometheus textfile metrics, one deduped ntfy on new misses"
+description = "Artifact parity reconciler: published (cutover audit)/sidecar/vault/vault_created/hook/command legs, zero streak, Prometheus textfile metrics, one deduped ntfy on new misses and one on a streak reset"
 tags = ["bloodbank", "artifacts", "parity", "33god"]
 schedule = "7 * * * *"
 timezone = "America/New_York"

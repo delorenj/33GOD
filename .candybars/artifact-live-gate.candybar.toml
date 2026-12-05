@@ -1,0 +1,27 @@
+# artifact-live-gate: the scripted gate that flips the artifact-service Atlas record to `live` (I-16).
+# Script + tests: bloodbank/ops/live/live-gate.py, gate file bloodbank/ops/live/live-gates/artifact-service.json
+# (generic: the next component whose `live` status hangs on a measured streak adds a gate file, not code).
+#
+# It reads the zero streak that the hourly artifact-parity candybar writes (~/.local/state/artifact-parity/streak.json).
+# Below 7 days on every leg it changes nothing and exits 0 (a JSON summary of the streak and the blocking legs).
+# At 7 days it deletes every `live-gate:I-16` block from the artifact-service and artifacts skills and the Atlas
+# record, sets the record to `live`, marks I-16 complete in initiatives.md, then commits and pushes each repo (and
+# the skillex gitlink). A rerun after the flip is a no-op.
+# Exit 2 (a streak state missing, unreadable or older than 3 h: the gate is blind) fails the run and on_failure pages.
+#
+# The epic lands live-gate.py in the shared checkout (bloodbank/) only when the loop pushes it: until then the
+# shell guard exits 0 with a "not landed" line instead of failing every day.
+[candybar]
+name = "artifact-live-gate"
+description = "Scripted live gate for I-16: flips the artifact-service Atlas record to live after a 7 day zero parity streak, drops the under-construction notes, marks I-16 complete, pushes"
+tags = ["bloodbank", "artifacts", "parity", "live-gate", "33god"]
+schedule = "40 9 * * *"
+timezone = "America/New_York"
+enabled = true
+
+[candybar.runner]
+kind = "exec"
+argv = ["/bin/sh", "-c", "if [ ! -f bloodbank/ops/live/live-gate.py ]; then echo 'artifact-live-gate: bloodbank/ops/live/live-gate.py has not landed in the shared checkout yet; nothing to do'; exit 0; fi; exec /usr/bin/python3 -I bloodbank/ops/live/live-gate.py --gate bloodbank/ops/live/live-gates/artifact-service.json --apply"]
+timeout_s = 300
+env = { PATH = "/home/delorenj/.local/bin:/usr/local/bin:/usr/bin:/bin" }
+on_failure = ["/bin/sh", "-c", "\"$HOME/.local/bin/ntfy-alert\" --title \"[candybar] artifact-live-gate failed\" -- \"$CANDYBAR_FAILURE_MESSAGE\" || true"]
