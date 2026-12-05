@@ -35,17 +35,17 @@ relations:
 - to: bb-nats
   kind: consumes-from
   via: pull consumer, durable bloodbank-artifact-service on bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key, ledger)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:194
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:207
   anchor: sub = await js.pull_subscribe(FILTER_SUBJECT, durable=DURABLE, stream=STREAM)
 - to: bb-nats
   kind: publishes-to
   via: reply on bloodbank.rpy.project.artifact.create and, from the outbox, fact bloodbank.evt.project.artifact.published (js.publish, Nats-Msg-Id)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:102
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:107
   anchor: 'self._js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id}),'
 - to: minio
   kind: writes
   via: boto3 put_object to the projects bucket (page, file, folder), verified by an anonymous https GET; share is planned (story 2.3)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/s3_store.py:61
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/s3_store.py:74
   anchor: self._client.put_object(
 - to: cloudflare
   kind: writes
