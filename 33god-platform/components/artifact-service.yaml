@@ -61,8 +61,9 @@ notes: I-16 epic 1 built and live-proved 2026-12-04 (ops/live/artifact-service-e
   command and the published fact. Rules live in the artifact-service skill while this is under construction.
   Story 4.1 landed 2026-12-05, artifact-vault-projector consumes the published fact for host minio-projects (durable
   bloodbank-artifact-vault-published; anonymous https fetch, sha256-checked, written under the mapped project dir; transient failures back off and end in a retryable retry-exhausted hold),
-  live-proved against DeLoDocs; the artifact.created input still runs beside it until story 5.2, and pointer notes
-  (video, share, over 64 MiB) are story 4.2.
+  live-proved against DeLoDocs; the artifact.created input still runs beside it until story 5.2. Story 4.2 (2026-12-05)
+  adds a <name>.md pointer note for every published fact (video, gallery, share, over 64 MiB, null sha256 get the note only, pages
+  get files plus the note), allowlisted fields only, entry_url for public hosts only, share notes carry no link or token.
 surfaces:
 - repo:bloodbank/services/artifact-service
 - systemd:bloodbank-artifact-service.service
