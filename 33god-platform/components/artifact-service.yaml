@@ -64,6 +64,8 @@ notes: I-16 epic 1 built and live-proved 2026-12-04 (ops/live/artifact-service-e
   live-proved against DeLoDocs; the artifact.created input still runs beside it until story 5.2. Story 4.2 (2026-12-05)
   adds a <name>.md pointer note for every published fact (video, gallery, share, over 64 MiB, null sha256 get the note only, pages
   get files plus the note), allowlisted fields only, entry_url for public hosts only, share notes carry no link or token.
+  Story 4.3 (2026-12-05) adds the explicit history backfill (main.py --backfill, dry run unless --apply, newest published fact per
+  artifact_id from Candystore raw, capped per run and rate limited, idempotent) and rebases the parity vault leg onto published facts.
 surfaces:
 - repo:bloodbank/services/artifact-service
 - systemd:bloodbank-artifact-service.service
