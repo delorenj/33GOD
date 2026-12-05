@@ -228,7 +228,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_artifact_service -> c_bb_nats "consumes-from" "pull consumer, durable bloodbank-artifact-service on bloodbank.cmd.project.artifact.create (replay-safe on a deterministic key, ledger)"
     c_artifact_service -> c_bb_nats "publishes-to" "reply on bloodbank.rpy.project.artifact.create and, from the outbox, fact bloodbank.evt.project.artifact.published (js.publish, Nats-Msg-Id)"
     c_artifact_service -> c_minio "writes" "boto3 put_object to the projects bucket (page, file, folder), verified by an anonymous https GET; share is planned (story 2.3)"
-    c_artifact_service -> c_cloudflare "writes" "planned, R2 storage for video (phase 3)"
+    c_artifact_service -> c_cloudflare "writes" "boto3 put_object to the R2 video bucket (player page, encoded media, poster), then a Cloudflare cache purge and an anonymous https check of v.delo.sh"
     c_artifact_sidecar -> c_bb_nats "consumes-from" "NATS subscription"
     c_artifact_sidecar -> c_bb_nats "publishes-to" "bloodbank.evt.project.artifact.created"
     c_artifact_sidecar -> c_pjangler "calls" "GET :8764/v1/registry (project slug lookup)"

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "517e2a3d5a3dceec5801a31d702ed5762978e18aeb9accd65c9058727d69bb36",
+  "registry_digest": "de65e227d747607d6d9370358acbdb1240a88363fdf21643341cdb26e9d8149e",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -238,7 +238,7 @@
       "tech": [
         "python"
       ],
-      "runtime": "systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back; video.py flips in epic 3); staging and share landed in epic 2; the storage lock is a later epic",
+      "runtime": "systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back); video.py is default-on too since the epic 3 gate, so video and galleries are encoded on the heavy lane and written to R2 (https://v.delo.sh) by the service; staging and share landed in epic 2; the storage lock is a later epic",
       "public_card": {}
     },
     {
@@ -2088,7 +2088,7 @@
       "from": "artifact-service",
       "to": "cloudflare",
       "kind": "writes",
-      "via": "planned, R2 storage for video (phase 3)"
+      "via": "boto3 put_object to the R2 video bucket (player page, encoded media, poster), then a Cloudflare cache purge and an anonymous https check of v.delo.sh"
     },
     {
       "from": "artifact-sidecar",

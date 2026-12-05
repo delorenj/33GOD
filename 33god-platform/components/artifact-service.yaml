@@ -1,8 +1,8 @@
 # Atlas record (I-12) for I-16 "Command-first artifacts". status partial (story 1.7): the service is built and was
 # live-proved end to end as the installed, enabled systemd user unit (publish.py behind ARTIFACTS_VIA_SERVICE=1, MinIO,
 # Candystore), and since story 2.5 publish.py uses it by default (ARTIFACTS_VIA_SERVICE=0 is the rollback), but epic 2 is still bridged from the loop clone and the 24 h soak gate is open (a standing 2.1 ghost-ref command miss), so it is not `live`.
-# Built wires cite services/artifact-service; the Cloudflare R2 wire is still planned (epic 3). Flip to live after the
-# soak gates and the default-on epic (see the artifact-service skill).
+# Built wires cite services/artifact-service, including the Cloudflare R2 wire (epic 3, live-proved 2026-12-05). Flip to live after the
+# soak gates (see the artifact-service skill).
 id: artifact-service
 name: artifact-service
 role: service
@@ -28,7 +28,8 @@ runtime: systemd user unit bloodbank-artifact-service.service (python3.14 -m art
   and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes
   bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to
   MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published
-  from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back; video.py flips in epic 3); staging and share
+  from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back); video.py is default-on too since the epic 3 gate, so
+  video and galleries are encoded on the heavy lane and written to R2 (https://v.delo.sh) by the service; staging and share
   landed in epic 2; the storage lock is a later epic
 relations:
 - to: bb-nats
@@ -48,8 +49,9 @@ relations:
   anchor: self._client.put_object(
 - to: cloudflare
   kind: writes
-  via: planned, R2 storage for video (phase 3)
-  evidence: _bmad-output/planning-artifacts/initiatives.md:1135
+  via: boto3 put_object to the R2 video bucket (player page, encoded media, poster), then a Cloudflare cache purge and an anonymous https check of v.delo.sh
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/r2_store.py:92
+  anchor: self._client.put_object(Bucket=self.bucket, Key=key, Body=path.read_bytes(), **extra)
 evidence:
 - _bmad-output/planning-artifacts/initiatives.md:1127-1143
 confidence: medium
