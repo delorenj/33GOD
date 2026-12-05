@@ -52,7 +52,11 @@ git push -q origin HEAD || true
 # The html-artifact-delivery skill has no replace mode (append-only by
 # design), so updates go via mc overwrite with the SAME Cache-Control the
 # original publish set (stops Cloudflare beacon injection on the HTML).
-KEY="delo/projects/33god/a88a63b1-830a-5600-9475-23877bff0e0c/g33-ship-board"
+# The board lives in the legacy projects/<project>/<uuid>/ layout, which artifact-service cannot produce, so it
+# keeps a direct write with a scoped grant: mc alias `ship-board` is MinIO user ship-board, whose policy
+# (ship-board-rw, ~/docker/stacks/persistence/minio/policies/) allows s3:PutObject on this one prefix and
+# nothing else. Never the root `delo` alias (artifact-service story 5.4). Item "MinIO ship-board writer" in DeLoSecrets.
+KEY="${SHIP_BOARD_MC_ALIAS:-ship-board}/projects/33god/a88a63b1-830a-5600-9475-23877bff0e0c/g33-ship-board"
 mc cp "$SB/index.html" "$KEY/index.html" --attr Cache-Control=no-cache,no-transform
 mc cp "$SB/data.json"  "$KEY/data.json"  --attr Cache-Control=no-cache,no-transform
 curl -sf "https://s3.delo.sh/projects/33god/a88a63b1-830a-5600-9475-23877bff0e0c/g33-ship-board/data.json" \
