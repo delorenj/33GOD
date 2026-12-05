@@ -60,7 +60,7 @@ notes: I-16 epic 1 built and live-proved 2026-12-04 (ops/live/artifact-service-e
   parity command leg reads 0. Story 2.5 (2026-12-04) flipped publish.py to default on and added ops/systemd/redeploy-landed.py so every bloodbank unit follows what lands. Partial until epic 2 lands in the shared checkout (the unit runs the clone through a bridge until then) and the 24 h soak passes. artifact-sidecar and artifact-vault-projector keep running unchanged until phases 4 and 5 move them onto the
   command and the published fact. Rules live in the artifact-service skill while this is under construction.
   Story 4.1 landed 2026-12-05, artifact-vault-projector consumes the published fact for host minio-projects (durable
-  bloodbank-artifact-vault-published; anonymous https fetch, sha256-checked, written under the mapped project dir),
+  bloodbank-artifact-vault-published; anonymous https fetch, sha256-checked, written under the mapped project dir; transient failures back off and end in a retryable retry-exhausted hold),
   live-proved against DeLoDocs; the artifact.created input still runs beside it until story 5.2, and pointer notes
   (video, share, over 64 MiB) are story 4.2.
 surfaces:
