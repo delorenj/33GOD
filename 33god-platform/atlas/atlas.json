@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "a059c77a8654128b254078bf720b6f05f29324e5379c05a318af540b30839653",
+  "registry_digest": "517e2a3d5a3dceec5801a31d702ed5762978e18aeb9accd65c9058727d69bb36",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -238,7 +238,7 @@
       "tech": [
         "python"
       ],
-      "runtime": "systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published from a transactional outbox. Opt-in per producer (ARTIFACTS_VIA_SERVICE=1 publish.py); share, staging, video and the storage lock are later epics",
+      "runtime": "systemd user unit bloodbank-artifact-service.service (python3.14 -m artifact_service run under op run), installed and enabled with ConditionPathExists on the shared checkout, a clean skip until epic 1 lands there, then it starts at the next login or systemctl --user start. Consumes bloodbank.cmd.project.artifact.create (durable bloodbank-artifact-service), stores inline pages, files and folders to MinIO projects, replies on bloodbank.rpy.project.artifact.create and publishes bloodbank.evt.project.artifact.published from a transactional outbox. Default path for publish.py since story 2.5 (ARTIFACTS_VIA_SERVICE=0 rolls back; video.py flips in epic 3); staging and share landed in epic 2; the storage lock is a later epic",
       "public_card": {}
     },
     {
