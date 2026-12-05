@@ -39,6 +39,7 @@ changelog, skill routing, and backfill coordination.
 | The Factory: the 3D warehouse of 33GOD, where each Atlas component stands on the floor, its 3D asset and animation, the nightly forge | The Factory (`33god-platform/manual/sandbox`) via the [the-factory sub-skill](subskills/the-factory/SUBSKILL.md) |
 | Audio and document enrichment pipelines; voice/transcription interface | HeyMa / Wax (the `heyma` hub); TTS via Vox |
 | Selling anything: the AutomaticAI Store (`store.automaticai.io`), product catalog and prices, checkout gates, license keys, on-sale sign-ups, the Monetization Register | The store repo's `monetization` hub (`~/code/automaticai-store/skills/monetization/SKILL.md`; `skillex skill show monetization`) |
+| The AutomaticAI gateway at `api.automaticai.io` (routes, accounts, channels, consumer tokens, OAuth grants, tokies, the `automaticai/auto` router, deploys to the `aai-gateway` VM), moving any agent or service off a direct provider onto it, and the automaticai.io portal | The client-portal repo's `client-portal` hub (`~/code/client-portal/skills/client-portal/SKILL.md`; `skillex skill show client-portal`); consumer moves use its consumer-migration sub-skill |
 
 ## Platform skills
 
