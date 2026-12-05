@@ -4,7 +4,7 @@
 # ~/.local/state/node-exporter-textfile/artifact-parity.prom).
 #
 # Legs: published (MinIO projects/share + R2 video vs bloodbank.project.artifact.published),
-# sidecar (holds/outbox vs artifact.created), vault (artifact.created vs projections),
+# sidecar (holds/outbox vs artifact.created), vault (artifact.published facts vs projections; the created input has its own vault_created leg until story 5.2),
 # hook (write-family tool.requested with no tool.completed, 24h), command (artifact-service:
 # non-final ledger rows, published rows without their fact in Candystore, unpublished outbox
 # rows, client spool .rejected/ and stale pending entries; read-only on the service sqlite).
@@ -17,11 +17,11 @@
 # A source that cannot be read exits 2 -> the run fails -> on_failure pages.
 [candybar]
 name = "artifact-parity"
-description = "Artifact parity reconciler: published/sidecar/vault/hook/command legs vs Candystore, Prometheus textfile metrics, one deduped ntfy on new misses"
+description = "Artifact parity reconciler: published/sidecar/vault/vault_created/hook/command legs vs Candystore, Prometheus textfile metrics, one deduped ntfy on new misses"
 tags = ["bloodbank", "artifacts", "parity", "33god"]
 schedule = "7 * * * *"
 timezone = "America/New_York"
-enabled = false
+enabled = true
 
 [candybar.runner]
 kind = "exec"
