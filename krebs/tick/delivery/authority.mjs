@@ -13,12 +13,13 @@ export function loadAuthority(ticket, env = process.env) {
   if (native.ok !== true) throw new Error("native owner authority unavailable");
   const authority = native.authority;
   if (ticketKey(authority.ticket) !== ticketKey(ticket) || authority.ticket.ref !== ticket.ref || authority.ticket.scope !== ticket.scope || authority.version !== 1 || authority.complete !== true || !Number.isSafeInteger(authority.generation) || authority.generation < 1) throw new Error("native authority identity/generation disagrees");
+  if (authority.generation !== 1 || authority.targetPolicy !== "explicit-ref" || authority.exhaustive !== true || native.source?.kind !== "supervised-native-handoff") throw new Error("unsupported completion authority");
   validateObservation({ version: 1, producer: "native-owner", projectId: authority.projectId, scanId: "authority", observedAt: new Date().toISOString(), coverage: { complete: true }, ticket: authority.ticket, applicability: authority.applicability, obligations: authority.obligations.map(({ reviewedBy, reviewedEvidence, ...o }) => o) });
   if (authority.humanHold) throw new Error("native human hold prohibits completion");
   if (authority.applicability === "non-code" && authority.obligations.length) throw new Error("non-code must not conceal code obligations");
   if (authority.obligations.some((o) => o.mapping?.some((m) => m.provenance === "owner-reviewed") && (o.reviewedBy !== ticket.scope || !o.reviewedEvidence))) throw new Error("rewrite lacks native owner's reviewed evidence");
   if (authority.applicability !== "code" && (!authority.allowance || authority.allowance.issuer !== ticket.scope || authority.allowance.allowedOutcome !== "completed" || !authority.allowance.evidence)) throw new Error("missing authenticated terminal allowance");
-  if (authority.localOnly && authority.applicability !== "owner-exception") throw new Error("local-only is not integrated");
+  if (authority.localOnly) throw new Error("local-only is not an accepted completion handoff");
   const provenance = { issuer: native.issuer, comment: native.comment, source: native.source ?? { kind: "native-owner-declaration" }, manifest: native.manifest, registryDigest: native.registryDigest };
   const material = { ...authority, obligations: authority.obligations.map(({ repoPath, remoteName, ...o }) => o).sort((a, b) => keyFor(a).localeCompare(keyFor(b))) };
   // Relocation is a locator change, not a new candidate or a new review input.

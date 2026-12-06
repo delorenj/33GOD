@@ -1101,6 +1101,7 @@ The integration outcome spans Krebs delivery/recovery (33GOD-151), Pilot's compl
 - Krebs owns one durable qualified repo/candidate/remote-target record, immutable inventory admission, fresh remote-content/provenance verification, Worktrunk integration and safe cleanup in the existing event/Candybar lifecycle. It does not write Pilot completion or PJangler inventory.
 - Pilot refuses completed writes until the shared verifier establishes every native owned obligation; completed creation must refuse before preparatory writes until an authoritative pre-create binding exists. PJangler observes registered projects but cannot assert a lifecycle verdict.
 - A candidate contract slice is independently deliverable before the fleet scan: checked schema, ingestion and read-only verification commands, valid/invalid examples and real disposable Git receipt. Its publication is not full lifecycle activation or HOLOC release proof; each is checked separately after independent review.
+- 2026-12-06 continuation: the isolated Krebs candidate now has a native supervisor-accepted handoff and readback path, distinct from PJangler observation intake. It is not a released completion prerequisite: independent review, installed activation, bounded Worktrunk recovery, Pilot enforcement, and HOLOC-86 owner proof remain separate gates. Preserve the PX-41/PJAN-242 holds until their actual consumer acceptance.
 
 ```yaml
 owner_project: 33god

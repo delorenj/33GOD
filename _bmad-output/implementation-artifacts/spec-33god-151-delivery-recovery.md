@@ -36,6 +36,10 @@ context: ['krebs/spec/lifecycle.v2.yaml', 'runtime/coordination/33god151-pjan242
 
 </frozen-after-approval>
 
+## Fresh supervised continuation — 2026-12-06
+
+Start revision: `431797ffd0b8041960afa6a4c48c8b88d19f469e`, fresh `origin/main`; isolated Worktrunk branch `33GOD-151-native-recovery-20261206`. Preserve the historical baseline and frozen intent above. Build accepted handoff and recovery for every registered dispatched scope, not a ticket-name convention. The supervisor accepts explicit exhaustive immutable obligations and explicit target policy under its actual gateway dispatch/run; observations cannot make those grants. Independent exact-candidate review and parent landing remain required. Unknown worker/lease or protections preserve all work. No child edits or board writes in this implementation turn.
+
 ## Resumed first slice — observation ingestion, not completion admission
 
 Direct owner clarification resumes this same worker from `2a2bcb6cb6b11dbeae529798b0c1b5917de52e61`. Deliver the independently usable observation schema and intake/readback without waiting for accepted-handoff authority, fleet inventory or consumers. The blocked label is the parent's prior handback; parent owns its reconciliation. Frozen full-ticket intent and baseline remain unchanged.
