@@ -2,11 +2,11 @@
 title: '33GOD-151: reconcile candidate delivery through Worktrunk'
 type: 'feature'
 created: '2026-11-30'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: '7ac2ef81d0df11e5aa46ad7332aa2aa45ae0cc14'
 baseline_capture_note: 'Recorded late during continuation; earlier code preceded required frontmatter capture. baseline_commit identifies the original base, not the later checkpoint candidate.'
 route: 'dispatch'
-review_loop_iteration: 2
+review_loop_iteration: 3
 context: ['krebs/spec/lifecycle.v2.yaml', 'runtime/coordination/33god151-pjan242-interface-decisions.md']
 ---
 
@@ -127,3 +127,44 @@ Review iteration 2 accepts both new authority findings; the safe-removal alterna
 Three `authority-review:` tests ran first against rejected source: **0/3**, `2825.207693 ms`, test exit 1. After removal, `node --test krebs/tick/test/delivery.test.mjs` passed **20/20**, no failures/skips/cancellations, `95352.625119 ms`, exit 0, Node24 `v24.15.0`, actual Worktrunk `v0.76.0`. It exercises actual `runTick`-produced dispatch and CLI refusal for preview HEAD/main lacking the candidate, unqualified and detached obligations, substituted base, changed tip and both actor-mapping variants; retained remote-effect/store/lifecycle/declaration fixtures also pass. Full package and Node22 consumer were not repeated; previous 219-pass evidence remains historical only.
 
 [Authority-removal evidence](33god-151-authority-removal.md) identifies the exact prior out-of-scope skill write and its preserved hash; it grants no skill publication authority. No new skill edits, live provider writes, main/child edits, board mutations, pushes, merges, service restarts or schedulers. Exact candidate requires parent independent re-review; parent handles handback and branch preservation. Full recovery remains unfinished.
+
+## Review Triage Log — rejected 20327ad
+
+This continuation supersedes the first 2026-12-06 handoff claim, not the frozen intent or historical baseline. Independent report: canonical `runtime/coordination/33god151-execution-20261206/independent-review.md`, exact rejected source `20327adbc934dc968cb82232fc711bf1bb3568a7`. Same worker and isolated branch, no landing. All six blocking claims are verified, not dismissed because the first handback called itself a candidate. The permitted fail-closed incomplete checkpoint is used while the maintained native accepted-result interface is unresolved; it is not a fix delivering the full story.
+
+| Finding | Verdict / route | Actual evidence and disposition |
+|---|---|---|
+| 1. Caller target-policy label is not a target grant | high / bad_spec | `reproduction-red.log`: `ungranted-preview-alone` returned accepted/admitted/`INTEGRATED` with the candidate only on ungranted preview. New regression first failed before correction (`regressions-red.log`, exit 1). Public completion routes removed and direct native/handoff functions refuse before effects; exact same CLI probe now returns exit 2. An actual accepted explicit policy reference is still required; no remote HEAD or caller flag is promoted. |
+| 2. Caller exhaustive set/applicability and arbitrary non-code allowance | high / bad_spec | RED omitted finished second-product grandchild still returned `INTEGRATED`; caller exemption returned `ALLOWED_OUTCOME`. Current hostile scenarios cover omitted product and arbitrary allowance; public accept/admit/verify never succeed or write state. No replacement authoritative completeness/applicability producer is claimed. |
+| 3. Environment impersonates supervisor | high / bad_spec | RED same invocation changed only `HERMES_SESSION_ID`: ordinary caller refused, forged supervisor accepted. Current CLI refuses both; direct `supervisedEvidence(...,{accepting:true})` throws before journal reads. Installed Hermes has a real private process-bound claim; reading its rows or matching environment is not consuming that claim boundary. |
+| 4. Reviewer independence, descendants and unknown worker not authoritative | high / bad_spec | RED reviewer implementation history, live grandchild and unknown worker cases accepted. Current regression covers all plus omitted finished product; direct adapters refuse. Positive remote-effect tests use explicit synthetic trusted input only and do not certify independence or idle/cleanup. The affirmative native role/descendant/lease record is unresolved. |
+| 5. Generation 1/all-child/revision trap | high / bad_spec | RED generation 2 and changed candidate refused after initial acceptance; earlier rejected child poisoned a later attempt. Current source accepts no generation and retained rejected bytes cannot grant authority or be overwritten, including direct replay/changed-candidate calls. A valid superseding accepted-generation protocol and scoped review reuse are still absent, not papered over by lifting a numeric check. |
+| 6. No usable real producer/recovery/activation | high / bad_spec | Independent real child had ordinary prose rather than required attestations. Installed native interface audit shows the generic receipt dispatcher refuses delivery operations `invalid_params`; `execution.finish` accepts no acceptance payload, delegation completion is an arbitrary result. Root tick/status/watch are unchanged. Recovery, cleanup and native activation remain unimplemented; concrete owner/interface dependency below. |
+| Native-suite verification gap | high / patch (test boundary migration) | Historical independent full suite 230/248, 18 failures. Seventeen fixtures assumed retired comment authority: migrated mechanics to an explicit test-only already-trusted adapter, never restored public comment acceptance. Remaining loop test expected inline YAML; fixed format assertion for existing block YAML while retaining exact 3 attempts/3 hours, 3 attempts/30 minutes and 12-per-tick constants. Current focused 47/47 and full package 249/249, exit 0; this proves refusal plus retained mechanics, not missing native acceptance/recovery. |
+
+## Concrete interface dependency and executable next action
+
+Installed owner repo `/home/delorenj/.hermes/hermes-agent`, full revision `a4a21828208d87de2b63963c6a696504834882e6`, was read without modifying it. `gateway/session_worker.py:17-52` has the supported profile/principal/PID-birth/private-claim/execution-generation checks. `persistence/workers/executions.py:195-203` exposes generic persisted operations and empty `execution.finish`, not completion obligations. `persistence/sqlite/workers/_receipt.py:125-162` has a closed handler set; the executable audit calls its real dispatcher with a holder that rejects all store access and observes `invalid_params` for delivery acceptance/read/inventory requests. `persistence/workers/delegations.py:46-52,111-112` permits arbitrary result dictionaries; their persistence alone does not give accepted target/exhaustiveness/role semantics. This is a bounded audit of these maintained interfaces, not a claim that source search proves global absence.
+
+Unsatisfied interface: a process-bound native owner-accepted result/receipt and supported readback carrying qualified run/worker generation, exact candidate/base, registered explicit target-policy reference, accepted exhaustive obligations/applicability, independent reviewer role/scope, revision/supersession and complete affirmative descendant/lease protection. Ordinary source-delivery permission remains valid; it is not the missing fact. PJangler identity/observation is also not that fact. Root cannot fabricate the runtime owner claim/role record by writing a JSON file or SQLite table.
+
+Owners: `hermes-agent-pm` for the existing worker/result receipt boundary, `bloodbank-pm` for the actual gateway command/run join; parent `33god-pm` coordinates. No child ticket was created/changed and no owner request was sent by this worker. Prepared owner request, audit source and actual receipts are in canonical root `runtime/coordination/33god151-execution-20261206/`. Parent can execute the documented checked owner request through the existing invocation command; it asks the owner to identify an existing supported boundary first or implement the narrow extension in its own BMAD. No new operator ceremony, invented owner comment, scheduler, crypto platform or duplicate implementation dispatch.
+
+Reproduce the exact bounded installed-interface check (does not open a live store):
+
+```text
+/home/delorenj/.hermes/hermes-agent/.venv/bin/python /home/delorenj/code/33GOD/runtime/coordination/33god151-execution-20261206/interface-audit.py
+```
+
+After owner-provided native evidence is available, root's exact next implementation is to replace the dark adapter with that accepted boundary, model revisions/accepted attempts separately, then integrate fenced bounded Worktrunk phases and fresh remote/cleanup proof under existing tick/watch. Unknown owner/worker/hold remains preservation, never permission to remove. Do not absorb 33GOD-120/PX-30 provenance/fence or 33GOD-48; existing scope/holds are unchanged.
+
+## Revised checkpoint verification and remaining acceptance
+
+- Actual reviewer probe source is preserved in canonical evidence; RED and AFTER receipts are separate. Same actual candidate CLI/disposable Git/installed Worktrunk probe ran after shutdown: all 14 completion cases refuse, harness exit 0. No provider writes or native acceptance were performed.
+- New hostile regression captured RED exit 1 on its first scenario; only that scenario was individually proved RED by this added test. The independent probe covers the wider rejected behavior. Current tests additionally assert direct native/handoff refusal, retained rejected bytes on replay/revision, and public observation dependency closure/no effect calls.
+- `heavy mise exec node@24 -- node --test krebs/tick/test/handoff.test.mjs krebs/tick/test/observations.test.mjs krebs/tick/test/delivery.test.mjs krebs/tick/test/loops.test.mjs`: final executable tree 47/47, no fail/skip/cancel, exit 0, 73140.413471 ms (`focused-exact.{log,json}`, log SHA256 `ea27b8d2289a5e983f6814558ba78a3f70205a4faa589ef4194beb97340180ff`).
+- `heavy mise exec node@24 -- npm --prefix krebs test`: final executable tree 249/249, no fail/skip/cancel, exit 0, 73772.983593 ms (`full-native-exact.{log,json}`, log SHA256 `9b71c98dd4aff83be83f0da12426d4caf06766a980ee7b3d0a20b7450e29e060`). Only documentation/frontmatter/evidence changed afterward; canonical handback pins the committed source manifest. Intermediate migration failures remain visible, not relabelled passes.
+- Test positives preserve original useful current-effect, normal, complete cherry-pick and squash, revert/replacement, multi-obligation and integrity coverage. They run under `delivery-boundary-loader.mjs` / `delivery-trusted-boundary.mjs`, explicitly synthetic already-trusted inputs. Production has no fixture override. These passes cannot prove authority or a real owner.
+- Public CLI is observation-only and the retained direct completion adapter always refuses. All unique rejected modules remain. No implementation recovery/Worktrunk mutation runner, object retention, revision/review protocol, terminal takeover, installed activation or real HOLOC-86 acceptance exists.
+
+**Acceptance for independent review is bounded to safe incomplete source checkpointing. No AC1–5 is certified complete.** Parent still owns exact-candidate review, any landing/activation, board handback and owner coordination. No push, board write, child edit, profile/skill edit, service restart, scheduler change or unsafe cleanup occurred in this correction. The legacy worktree handback is marked superseded; real current evidence is in canonical root runtime coordination.

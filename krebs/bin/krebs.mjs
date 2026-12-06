@@ -46,8 +46,6 @@ Usage:
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-  krebs delivery accept|admit|verify --input ABSOLUTE_JSON_PATH --json
-  krebs delivery read-handoff|read-record --input ABSOLUTE_TICKET_JSON_PATH --json
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
@@ -440,8 +438,6 @@ async function main() {
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-  krebs delivery accept|admit|verify --input ABSOLUTE_JSON_PATH --json
-  krebs delivery read-handoff|read-record --input ABSOLUTE_TICKET_JSON_PATH --json
 Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/corrupt/runtime.\n`;
     if (action === "--help" || action === "help" || args.includes("--help")) { process.stdout.write(intakeUsage); return 0; }
     if (["ingest", "validate-observation", "read-observation", "read-snapshot", "observation-schema"].includes(action)) {
@@ -473,52 +469,6 @@ Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/cor
         const badInput = err.usage || err instanceof SyntaxError;
         process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: badInput ? "OBSERVATION_INVALID" : "OBSERVATION_UNAVAILABLE", detail: String(err.message).slice(0, 500) }) + "\n");
         return badInput ? 2 : 3;
-      }
-    }
-    if (["accept", "read-handoff", "read-record", "admit", "verify"].includes(action)) {
-      if (args.length !== 3 || args[0] !== "--input" || args[2] !== "--json") { process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "DELIVERY_INVALID" }) + "\n"); return 2; }
-      try {
-        const { readJson, validateObservation, validateRequest, identity } = await import("../tick/delivery/schema.mjs");
-        const { acceptHandoff, readHandoff } = await import("../tick/delivery/handoff.mjs");
-        const { admit, loadRecord, snapshotPath } = await import("../tick/delivery/store.mjs");
-        const { verify } = await import("../tick/delivery/verify.mjs");
-        const { value, bytes } = readJson(args[1]);
-        if (action === "accept") {
-          const result = acceptHandoff(value);
-          process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: result.replay ? "HANDOFF_REPLAY" : "HANDOFF_ACCEPTED", sha256: result.sha256, path: result.path, ticket: result.handoff.ticket }) + "\n");
-          return 0;
-        }
-        if (action === "read-handoff") {
-          identity(value);
-          const { handoff, run, evidence } = readHandoff(value);
-          process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: "HANDOFF_READBACK", handoff, run, evidence }) + "\n");
-          return 0;
-        }
-        if (action === "read-record") {
-          identity(value);
-          const record = loadRecord(value);
-          const { handoff } = readHandoff(value);
-          const { hash } = await import("../tick/delivery/schema.mjs");
-          if (record.generation !== handoff.generation || record.ticket.ref !== value.ref || record.ticket.scope !== value.scope || !record.authority?.source || record.authority.source.material !== handoff.material) throw new Error("record and supervised handoff disagree");
-          const snapshot = readFileSync(snapshotPath(record.snapshot));
-          if (hash(snapshot) !== record.snapshot) throw new Error("record snapshot corrupted");
-          process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: "DELIVERY_RECORD", record, snapshotSha256: record.snapshot }) + "\n");
-          return 0;
-        }
-        if (action === "admit") {
-          validateObservation(value);
-          const result = admit(value, bytes);
-          process.stdout.write(JSON.stringify({ version: 1, ok: true, reason: result.replay ? "REPLAY" : "ADMITTED", ...result }) + "\n");
-          return 0;
-        }
-        validateRequest(value);
-        const result = verify(value);
-        process.stdout.write(JSON.stringify(result) + "\n");
-        return result.ok ? 0 : 3;
-      } catch (err) {
-        const invalid = err.usage || err instanceof SyntaxError;
-        process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: invalid ? "DELIVERY_INVALID" : "DELIVERY_UNAVAILABLE", detail: String(err.message).slice(0, 250) }) + "\n");
-        return invalid ? 2 : 3;
       }
     }
     process.stdout.write(JSON.stringify({ version: 1, ok: false, reason: "OBSERVATION_INVALID", detail: "unknown delivery command; use krebs delivery --help" }) + "\n");

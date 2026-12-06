@@ -118,15 +118,17 @@ test("observation review: malformed UTF8 refuses before writes and stored corrup
   assert.equal(f.call("read-snapshot", "--sha256", shapeDigest).code, 3);
   receipt.push({ case: "fatal-utf8", ...noEffects(f) });
 });
-test("observation CLI: completion is a separate native-only route", () => {
+test("observation CLI: completion is dark and outside the public dependency closure", () => {
   const f = fixture();
   const help = run(process.execPath, [cli, "delivery", "--help"], f.dir);
-  assert.match(help, /accept\|admit\|verify/);
+  assert.doesNotMatch(help, /accept|admit|verify|read-handoff|read-record/);
   const usage = run(process.execPath, [cli, "--usage-spec"], f.dir);
   assert.ok(usage.includes("observation"));
+  assert.doesNotMatch(usage, /cmd "(?:accept|admit|verify|read-handoff|read-record)"/);
+  for (const action of ["accept", "admit", "verify", "read-handoff", "read-record"]) assert.equal(f.call(action).code, 2);
   assert.equal(existsSync(f.state), false);
   assert.equal(f.call("validate-observation").code, 0);
-  receipt.push({ case: "public-observation-separate-from-native-completion", ...noEffects(f) });
+  receipt.push({ case: "public-completion-dark", ...noEffects(f) });
 });
 function noEffects(f) {
   const entries = existsSync(f.log) ? readFileSync(f.log, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];

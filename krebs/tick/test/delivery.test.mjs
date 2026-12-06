@@ -1,3 +1,7 @@
+// Remote-effect/store mechanics under explicitly SYNTHETIC trusted input.
+// Positives use a test-only subprocess loader, never the production authority
+// adapter. authority-review negatives remove that loader and exercise refusal.
+// These tests do NOT establish native owner acceptance or completion readiness.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
@@ -64,7 +68,11 @@ async function fixture(t) {
   writeFileSync(registry, JSON.stringify({ schema_version: 1, agents: { "tst-pm": { repo: "tst", role: "pm", project_path: repo, profile_name: "tst-pm", bloodbank: { enabled: true, gateway_scope: "fleet", target_agent_id: "tst-pm" }, plane: { workspace: ticket.workspace, project_id: ticket.board, identifier: "TST" }, company_identity: { plane: { attribution_mode: "native", native_actor_id: "fixture-native-owner" } } } } }));
   writeFileSync(join(repo, ".project.json"), JSON.stringify({ project_id: "tst", ticket_provider: { type: "plane", state: "linked", workspace: ticket.workspace, board_id: ticket.board } }));
   writeFileSync(providerFile, JSON.stringify({ authority }));
+  writeFileSync(calls, "");
   const env = { ...process.env, KREBS_STATE_DIR: state, HERMES_AGENTS_REGISTRY: registry, PLANE_BASE: ticket.instance, PLANE_API_KEY: "fixture-read-only",
+    // Mechanics-only trusted boundary. Never a production authority interface.
+    NODE_OPTIONS: `--import=${fileURLToPath(new URL("./fixtures/delivery-boundary-loader.mjs", import.meta.url))}`,
+    KREBS_TEST_TRUSTED_BOUNDARY: providerFile,
     // The fixture rewrites the board out of band (providerFile), which no pilot write invalidates.
     PLANE_META_CACHE_DIR: join(dir, "plane-cache"), PLANE_RECENT_CACHE_TTL_S: "0" };
   const input = join(dir, "observation.json"), request = join(dir, "request.json");
@@ -104,6 +112,8 @@ async function dispatchedFixture(t, { nativeActor = true } = {}) {
   writeFileSync(f.registry, JSON.stringify(registry));
   writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, missing: true }));
   await acceptedDispatch(f);
+  delete f.env.NODE_OPTIONS;
+  delete f.env.KREBS_TEST_TRUSTED_BOUNDARY;
   return f;
 }
 
@@ -163,7 +173,7 @@ test("authority-review: dispatch alone refuses with or without native actor mapp
     run("git", ["push", "-q", "origin", "HEAD:main"], f.candidateRepo);
     assert.equal(f.call("admit").code, 3, "successful dispatch has no accepted candidate/target/handoff binding");
     assert.equal(f.call("verify").reason, "AUTHORITY_UNKNOWN");
-    assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").every((line) => line.startsWith("GET ")));
+    assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").filter(Boolean).every((line) => line.startsWith("GET ")));
   }
 });
 
@@ -412,7 +422,7 @@ test("native actor, missing declaration and fresh human holds refuse without pro
   assert.equal(f.call("verify").code, 0);
   writeFileSync(f.providerFile, JSON.stringify({ authority: f.authority, human: true }));
   assert.equal(f.call("verify").code, 3, "already Done still checks fresh holds");
-  assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").every((line) => line.startsWith("GET ")));
+  assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").filter(Boolean).every((line) => line.startsWith("GET ")));
 });
 
 test("native non-code, mixed and allowed local-only exception are distinct outcomes", async (t) => {
@@ -472,7 +482,7 @@ test("review: observation admission never takes over ordinary lifecycle", async 
   }
   const outcome = await childTickRunner({ script: cli, env })(f.ticket.board, { trigger: "turn-ended", detail: "fixture" });
   assert.equal(outcome.error, undefined);
-  assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").every((line) => line.startsWith("GET ")));
+  assert.ok(readFileSync(f.calls, "utf8").trim().split("\n").filter(Boolean).every((line) => line.startsWith("GET ")));
 });
 
 test("all registered repositories must pass and observation relocation cannot replace authority", async (t) => {

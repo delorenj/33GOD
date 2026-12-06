@@ -1,4 +1,6 @@
-// Native read-only provenance joins for a supervised accepted handoff.
+// EXPERIMENTAL / REJECTED: journal joins are diagnostics, NOT owner authority.
+// No public entry point loads this module. Runtime ownership and role/lease
+// acceptance must come from the maintained runtime interface, not process env.
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +33,7 @@ function generation(row, requested) {
   if (!row || row.runtime_generation !== requested) throw new Error("native session generation changed");
 }
 export function supervisedEvidence(profile, run, ticket, declaration, { accepting = false, env = process.env } = {}) {
+  if (accepting) throw new Error("native execution ownership is unavailable: environment is routing context only");
   return read(nativeStores(profile, env).sessions, (db) => {
     const supervisor = db.prepare("SELECT * FROM sessions WHERE id=?").get(declaration.supervisor.session);
     generation(supervisor, declaration.supervisor.generation);

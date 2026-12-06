@@ -227,7 +227,7 @@ test("parkComment says who asked what, how many times, and how to resume", () =>
 test("the spec's catch_up_attempts block says what the code does", async () => {
   const { readFileSync } = await import("node:fs");
   const spec = readFileSync(new URL("../../spec/lifecycle.v2.yaml", import.meta.url), "utf8");
-  assert.match(spec, new RegExp(`review: \\{max_attempts: ${REVIEW_MAX_ATTEMPTS}, min_gap: ${REVIEW_RETRY_MS / 3600000} hours\\}`));
-  assert.match(spec, new RegExp(`triage: \\{max_attempts: ${TRIAGE_MAX_ATTEMPTS}, min_gap: ${TRIAGE_RETRY_MS / 60000} minutes\\}`));
+  assert.match(spec, new RegExp(`review:\\s*\\n\\s+max_attempts: ${REVIEW_MAX_ATTEMPTS}\\s*\\n\\s+min_gap: ${REVIEW_RETRY_MS / 3600000} hours`));
+  assert.match(spec, new RegExp(`triage:\\s*\\n\\s+max_attempts: ${TRIAGE_MAX_ATTEMPTS}\\s*\\n\\s+min_gap: ${TRIAGE_RETRY_MS / 60000} minutes`));
   assert.match(spec, new RegExp(`At most ${LOOP_PARK_TICK_CAP} parks per tick`));
 });

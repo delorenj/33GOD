@@ -1,4 +1,4 @@
-// Installed CLI handoff gate against disposable native journal/session DBs.
+// Actual candidate CLI refusal against disposable native-shaped journals, NOT acceptance.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -45,21 +45,27 @@ export function fixture(instance = "https://plane.example.invalid", source = nul
   };
   return { dir, root, state, ticket, handoff, material, env, call, input, ticketInput, commandId, profile, obligation };
 }
-test("supervisor accepts exact dispatched handoff, replays, reads native joins, refuses tamper", () => {
+test("rejected v1 cannot accept, replay or read back even with matching native-shaped journals", async () => {
   const f = fixture();
-  assert.equal(f.call("read-handoff", f.ticket, f.ticketInput).exit, 3);
-  const accepted = f.call("accept"); assert.equal(accepted.reason, "HANDOFF_ACCEPTED", JSON.stringify(accepted));
-  assert.equal(f.call("accept").reason, "HANDOFF_REPLAY");
-  const readback = f.call("read-handoff", f.ticket, f.ticketInput);
-  assert.equal(readback.reason, "HANDOFF_READBACK"); assert.equal(readback.evidence.workers[0].session, "worker");
-  const wrong = structuredClone(f.handoff); wrong.run.commandId = "e".repeat(36);
-  assert.equal(f.call("accept", wrong).exit, 3);
-  const changed = structuredClone(f.handoff); changed.authority.obligations[0].targetRef = "refs/heads/preview";
-  assert.equal(f.call("accept", changed).exit, 3);
-  assert.equal(f.call("read-handoff", f.ticket, f.ticketInput).exit, 0);
-  f.env.HERMES_SESSION_ID = "worker";
-  assert.equal(f.call("accept").exit, 3);
-  assert.ok(existsSync(accepted.path)); assert.equal(hash(readFileSync(accepted.path)), accepted.sha256);
+  for (const action of ["accept", "read-handoff", "read-record"]) assert.equal(f.call(action).exit, 2);
+  const { acceptHandoff, readHandoff, handoffPath } = await import("../delivery/handoff.mjs");
+  assert.throws(() => acceptHandoff(f.handoff, f.env), /NOT READY/);
+  assert.equal(existsSync(f.state), false);
+  // Previously saved rejected material is retained, but cannot grant authority.
+  const path = handoffPath(f.ticket, f.env);
+  mkdirSync(dirname(path), {recursive: true});
+  const bytes = Buffer.from(JSON.stringify(f.handoff)); writeFileSync(path, bytes);
+  assert.throws(() => readHandoff(f.ticket, f.env), /NOT READY/);
+  const next = structuredClone(f.handoff); next.generation = next.authority.generation = 2;
+  assert.throws(() => acceptHandoff(next, f.env), /NOT READY/);
+  assert.deepEqual(readFileSync(path), bytes, "revision refusal never overwrites prior evidence");
+  const revised = structuredClone(f.handoff); revised.authority.obligations[0].candidate = "d".repeat(40);
+  assert.throws(() => acceptHandoff(revised, f.env), /NOT READY/);
+  assert.deepEqual(readFileSync(path), bytes, "changed candidate retains the rejected generation without promotion");
+  const { readNativeAuthority } = await import("../delivery/native.mjs");
+  await assert.rejects(readNativeAuthority(f.ticket), /NOT READY/);
+  const { supervisedEvidence } = await import("../delivery/supervision.mjs");
+  assert.throws(() => supervisedEvidence(f.profile, f.handoff.run, f.ticket, f.handoff, {accepting:true, env:f.env}), /environment is routing context only/);
 });
 test("missing native worker, reviewer or accepted target policy never produces a record", () => {
   for (const edit of [
@@ -70,8 +76,41 @@ test("missing native worker, reviewer or accepted target policy never produces a
     (h) => { h.authority.exhaustive = false; },
   ]) {
     const f = fixture(), altered = structuredClone(f.handoff); edit(altered);
-    assert.equal(f.call("accept", altered).exit, 3);
+    assert.equal(f.call("accept", altered).exit, 2);
     assert.equal(existsSync(join(f.state, "delivery", "handoffs")), false);
+  }
+});
+
+test("review regressions: submitted flags, spoofed env, unknown ownership and revision attempts never grant authority", () => {
+  const scenarios = [
+    ["ungranted-preview-alone", (f) => { f.handoff.authority.obligations[0].targetRef = "refs/heads/preview"; }],
+    ["non-code-caller-allowance", (f) => { Object.assign(f.handoff.authority, { applicability: "non-code", obligations: [], allowance: { issuer: f.profile, allowedOutcome: "completed", evidence: "arbitrary-caller-string" } }); }],
+    ["spoofed-supervisor-env", (f) => { f.env.HERMES_SESSION_ID = "supervisor"; }],
+    ["unknown-worker", (f, db) => { db.exec("CREATE TABLE worker_executions (execution_id TEXT, session_id TEXT, status TEXT)"); db.prepare("INSERT INTO worker_executions VALUES (?,?,?)").run("unknown", "worker", "unknown"); }],
+    ["reviewer-implemented", (f, db) => { db.prepare("INSERT INTO messages (id,session_id,role,active,content,tool_calls,finish_reason) VALUES (0,?,?,?,?,?,?)").run("reviewer", "assistant", 1, "", JSON.stringify([{function: {name: "terminal", arguments: JSON.stringify({command: "git commit -am implementation"})}}]), "tool_calls"); }],
+    ["live-grandchild", (f, db) => { db.prepare("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)").run("live-descendant", 0, "worker", "subagent", null, f.profile, Date.now()/1000, null); }],
+    ["finished-grandchild-omitted-product", (f, db) => { db.prepare("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)").run("omitted-product", 0, "worker", "subagent", null, f.profile, Date.now()/1000, 1); db.prepare("INSERT INTO messages (session_id,role,active,content,finish_reason) VALUES (?,?,?,?,?)").run("omitted-product", "assistant", 1, JSON.stringify({candidate: "d".repeat(40), status: "finished-code"}), "stop"); }],
+    ["ordinary-prose-results", (f, db) => { db.prepare("UPDATE messages SET content=? WHERE session_id=?").run("Implemented the requested candidate; independent review is still required.", "worker"); }],
+    ["prior-rejected-attempt", (f, db) => { db.prepare("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)").run("prior-rejected", 0, "supervisor", "subagent", null, f.profile, Date.now()/1000, 1); }],
+    ["generation-two", (f) => { f.handoff.generation = f.handoff.authority.generation = 2; }],
+  ];
+  for (const [name, edit] of scenarios) {
+    const f = fixture();
+    const db = new DatabaseSync(join(f.root, "profiles", f.profile, "state.db"));
+    edit(f, db);
+    f.handoff.material = hash(JSON.stringify({ticket: f.ticket, projectId: f.handoff.projectId, generation: f.handoff.generation, run: f.handoff.run, authority: f.handoff.authority}));
+    if (name !== "ordinary-prose-results") {
+      for (const [session, kind, extra] of [["worker", "worker-result", {}], ["reviewer", "review", {verdict: "accepted"}]]) {
+        const content = JSON.stringify({schema: `krebs.delivery.${kind}.v1`, complete: true, material: f.handoff.material, ...extra});
+        db.prepare("UPDATE messages SET content=? WHERE session_id=? AND finish_reason='stop'").run(content, session);
+        f.handoff[session === "worker" ? "workers" : "reviews"][0].sha256 = hash(content);
+      }
+    }
+    db.close();
+    const result = f.call("accept");
+    assert.notEqual(result.exit, 0, `${name}: caller-authored journals/material are not native acceptance`);
+    assert.equal(existsSync(f.state), false, `${name}: no completion state may be written`);
+    for (const action of ["read-handoff", "read-record", "admit", "verify"]) assert.notEqual(f.call(action, f.ticket).exit, 0, `${name}: ${action} stays unavailable`);
   }
 });
 
@@ -91,7 +130,7 @@ test("disposable real Git and installed Worktrunk prove target effect, not branc
   writeFileSync(join(worktree, "effect.txt"), "base\nchange\n"); git(worktree, "add", "effect.txt"); git(worktree, "commit", "-qm", "candidate");
   const candidate = git(worktree, "rev-parse", "HEAD");
   const f = fixture("https://plane.example.invalid", { repository: `file://${bare}`, worktree, candidate, base });
-  assert.equal(f.call("accept").exit, 0);
+  assert.equal(f.call("accept").exit, 2);
   const proof = () => { deadline(40000); return prove(f.obligation, f.obligation); };
   assert.throws(proof, /operation failed|rewrite|remote/i);
   git(worktree, "push", "-q", "origin", "feature"); assert.throws(proof, /operation failed|rewrite|remote/i);
@@ -99,5 +138,5 @@ test("disposable real Git and installed Worktrunk prove target effect, not branc
   assert.equal(proof().target, candidate);
   git(repo, "fetch", "-q", "origin", "main"); git(repo, "merge", "--ff-only", "origin/main"); git(repo, "revert", "--no-edit", candidate); git(repo, "push", "-q", "origin", "main");
   assert.throws(proof, /effect reverted|rewritten|candidate effect/i);
-  assert.equal(f.call("read-handoff", f.ticket, f.ticketInput).exit, 0, "remote drift does not corrupt immutable accepted handoff");
+  assert.equal(f.call("read-handoff", f.ticket, f.ticketInput).exit, 2, "remote proof never supplies accepted handoff authority");
 });

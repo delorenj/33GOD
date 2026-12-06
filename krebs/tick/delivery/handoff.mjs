@@ -1,4 +1,6 @@
-// Explicit supervised handoff; no Plane-comment declaration or producer scan grants completion.
+// EXPERIMENTAL / REJECTED: preserved for repair, never completion authority.
+// Native runtime owner acceptance, target policy and exhaustive obligations are
+// not provided by the maintained journal interfaces. Environment is not identity.
 import { mkdirSync, openSync, writeFileSync, readFileSync, closeSync, fsyncSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -23,6 +25,8 @@ function validate(v) {
   return v;
 }
 export function readHandoff(ticket, env = process.env, accepting = false) {
+  throw new Error("completion prerequisite NOT READY: accepted native owner interface unavailable");
+  // Preserve rejected readback mechanics; no stored v1 file can become authority.
   identity(ticket);
   const v = validate(JSON.parse(readFileSync(handoffPath(ticket, env), "utf8")));
   if (ticketKey(v.ticket) !== ticketKey(ticket) || v.ticket.ref !== ticket.ref || v.ticket.scope !== ticket.scope) throw new Error("handoff identity disagrees");
@@ -33,6 +37,8 @@ export function readHandoff(ticket, env = process.env, accepting = false) {
   return { handoff: v, run: stableRun, evidence };
 }
 export function acceptHandoff(value, env = process.env) {
+  throw new Error("completion prerequisite NOT READY: accepted native owner interface unavailable");
+  // Preserve rejected write mechanics, but never trust submitted flags or env.
   const v = validate(value);
   // Re-check the read-only native journals before *and* under the tick lock.
   const run = gatewayRun(v.ticket.scope, v.run.commandId, v.ticket, env);

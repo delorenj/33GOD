@@ -1,7 +1,6 @@
-// Native completion handoff v1 — candidate for independent review; not deployed.
-// Observation intake remains evidence only. Completion uses a dispatched supervisor's
-// accepted native handoff and refuses without one. Do not treat this branch as
-// the installed production CLI until reviewed landing/activation is verified.
+// EXPERIMENTAL / REJECTED completion adapter, always refuses.
+// Observation intake is the only shipped delivery entry point. Retain the
+// unique native checks below without treating journal joins as acceptance.
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -18,6 +17,8 @@ function commonDir(path) {
 }
 export async function readNativeAuthority(ticket) {
   identity(ticket);
+  throw new Error("completion prerequisite NOT READY: native accepted obligation/owner interface unavailable");
+  // Rejected implementation retained below for bounded repair, not activation.
   // No cache or write-capable provider path participates in this query.
   process.env.PILOT_READ_ONLY = "1";
   process.env.PLANE_META_CACHE_TTL_S = "0";
