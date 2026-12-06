@@ -34,12 +34,12 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.project.artifact.create command (JetStream, subject bloodbank.cmd.project.artifact.create), never the artifact.created fact since story 5.2
-  evidence: bloodbank/services/artifact-sidecar/main.py:415
+  evidence: bloodbank/services/artifact-sidecar/main.py:417
   anchor: ack = await self._js.publish(
 - to: pjangler
   kind: calls
   via: GET :8764/v1/registry (project slug lookup)
-  evidence: bloodbank/services/artifact-sidecar/main.py:240
+  evidence: bloodbank/services/artifact-sidecar/main.py:242
   anchor: url = _env("ARTIFACT_SIDECAR_REGISTRY_URL", "http://127.0.0.1:8764/v1/registry")
 evidence:
 - bloodbank/services/artifact-sidecar/main.py
