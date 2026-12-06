@@ -29,12 +29,12 @@ relations:
 - to: bb-nats
   kind: consumes-from
   via: two durables, one on bloodbank.evt.project.artifact.published (the live input since story 4.1) and one on bloodbank.evt.project.artifact.created (history only since story 5.2)
-  evidence: bloodbank/services/artifact-vault-projector/main.py:2376
+  evidence: bloodbank/services/artifact-vault-projector/main.py:2456
   anchor: return await self._js.pull_subscribe(subject, durable=durable, stream=EVENTS_STREAM, config=config)
 - to: artifact-sidecar
   kind: reads
   via: content store dir ARTIFACT_VAULT_STORE (read-only)
-  evidence: bloodbank/services/artifact-vault-projector/main.py:2541
+  evidence: bloodbank/services/artifact-vault-projector/main.py:2660
   anchor: store_root = Path(_env("ARTIFACT_VAULT_STORE", str(_default_state_dir() / "../artifact-sidecar/store")))
 evidence:
 - systemctl --user show bloodbank-artifact-vault-projector (active running)
