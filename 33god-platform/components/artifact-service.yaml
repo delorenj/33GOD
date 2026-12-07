@@ -40,12 +40,12 @@ relations:
 - to: bb-nats
   kind: consumes-from
   via: pull consumer bound to the durable bloodbank-artifact-service (filter_subjects create and delete; replay-safe on a deterministic key, ledger)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:209
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:210
   anchor: sub = await js.pull_subscribe_bind(DURABLE, stream=STREAM)
 - to: bb-nats
   kind: publishes-to
   via: reply on bloodbank.rpy.project.artifact.create or .delete and, from the outbox, fact bloodbank.evt.project.artifact.published or .deleted (js.publish, Nats-Msg-Id)
-  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:107
+  evidence: bloodbank/services/artifact-service/artifact_service/adapters/nats_bus.py:108
   anchor: 'self._js.publish(subject, payload, timeout=5, headers={"Nats-Msg-Id": msg_id}),'
 - to: minio
   kind: writes

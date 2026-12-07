@@ -30,7 +30,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.cron.steward_task.* facts
-  evidence: candybar/src/candybar/steward/worker.py:565
+  evidence: candybar/src/candybar/steward/worker.py:579
   anchor: await self._publish_fact(fact)
 - to: bb-nats
   kind: consumes-from
