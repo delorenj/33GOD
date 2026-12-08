@@ -62,7 +62,9 @@ Changes to these boundaries require an explicit product decision. Routine implem
 1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Coordinate before taking over another agent's live or abandoned work. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
 2. Define the smallest outcome and select the checks in [references/gates.md](references/gates.md).
 3. Implement only the owning component and its immediate interface changes.
-4. Run checks sufficient to prove the changed behavior. Fix reproduced failures.
+4. Run checks sufficient to prove the changed behavior; verify the selected
+   commands actually ran, not just that their runner exited zero. Fix reproduced
+   failures.
    Follow asynchronous work to its actual receipt: a successful n8n run may
    have skipped dispatch, and a PM handoff does not prove a worker claimed or
    executed the ticket. If a remote target becomes unreachable, bound the
@@ -88,9 +90,11 @@ Changes to these boundaries require an explicit product decision. Routine implem
    check provider merge state and unpushed content, because local ancestry may
    be absent even though the work landed.
 6. Report implementation, installation/runtime proof, and activation readiness
-   separately. A distributed skill, healthy service, or passing test does not
-   prove native actor enrollment or active-board cutover. Honor an explicit
-   owner waiver of an acceptance check without calling the unperformed check
+   separately, including the actual observation window for any soak. Landing
+   is not a completed soak; do not hold a verified main merge for that window
+   or mark its acceptance passed early. A distributed skill, healthy service,
+   or passing test does not prove native actor enrollment or active-board cutover.
+   Honor an explicit owner waiver of an acceptance check without calling the unperformed check
    a measured pass; it does not waive unrelated runtime or physical acceptance.
 
 ## Session tuning

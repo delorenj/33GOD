@@ -4,6 +4,11 @@ Select checks that demonstrate the slice's actual behavior:
 
 - Live routing failures: check the public response, backend, and affected data endpoint; an authentication redirect alone does not prove backend health. Correlate Traefik DNS/health errors with container recreation timestamps and the configured health-check interval. If service recovers without intervention, verify current route health and endpoint responses, then stop without a speculative restart or patch. Distinguish the observed failure and recovery from any unproven recreation trigger.
 - Hook changes: native loader registration, one event to one handler receipt, payload and context output, hub-down behavior, and concurrent session identity.
+  For journal-contention fixes, replay the reproduced concurrency
+  and prove selected work runs or receives an explicit failure even if journaling
+  fails; a short low-load window does not establish lossless burst handling.
+  For restart-loss fixes, exercise queued/in-flight publication across a restart,
+  not just an idle restart.
 - Event changes: validate the contract, broker delivery, and durable Candystore
   arrival. For ticket ingress or grooming, trace one ticket from Plane webhook
   through publication, trigger, eligibility, and invocation receipt; inspect
@@ -11,6 +16,13 @@ Select checks that demonstrate the slice's actual behavior:
   node in the running server and read back its durable receipt and downstream
   result. A separate `n8n execute` process or native Data Table node does not
   prove Code or custom node table access.
+- Parity/reconciliation changes: a failed source read must fail the check, not
+  become an empty clean source. For tool-call pairing, classify abandoned calls
+  from explicit failure/refusal receipts, not current file absence or mtime:
+  both misclassified landed writes. Test the changed classifier against known
+  landed and failed calls. If a tolerance budget changes, check it per producer
+  type and ensure a producer with no paired completions cannot hide behind
+  another's volume.
 - Dev Journal processing changes: verify the configured model route with one
   structured extraction before bulk processing. Check representative history
   for recurring faults described in different words, unrelated faults grouped
@@ -35,6 +47,13 @@ Select checks that demonstrate the slice's actual behavior:
   prove overlapping scheduled and event-triggered ticks both complete, and that
   a scope never holds two board turns at once; a removed fixed interval may
   have been the only thing spacing them.
+- Deferred-work integration: use Pilot's existing `px deferred sync`, not a
+  second Plane writer or manual duplicate tickets. New ledger entries sync on
+  the default branch through the post-commit hook and Candybar backstop; entries
+  predating the fixed cutoff are not backfilled. Resolve work by marking its
+  ledger entry `status: done <date>` in the fix commit. When changing this path,
+  prove one new entry creates a ticket on the bound board, marking it done
+  closes that same ticket, and a rerun is a no-op; verify old entries stay untouched.
 - Board consolidation: read archived status and tickets directly before moving
   or archiving a board; an archived board's empty list is not evidence that it
   has no open tickets. Read back the destination tickets before retiring a board.
@@ -129,6 +148,11 @@ Select checks that demonstrate the slice's actual behavior:
   server-local health. For changed readiness probes, prove an unreachable
   endpoint fails. For startup changes, distinguish service restart, GUI login,
   and boot recovery; claim only the path exercised.
+  For loop-clone landings, discover affected units by effective checkout/script
+  paths and imported code, not unit-name prefixes alone. Use the owning redeploy
+  path to remove temporary clone overrides, restart affected units on the landed
+  shared checkout, and reconcile stale clone-owned holds without clearing live
+  work. Read back the running source and exercise the changed route after landing.
 - Template or generator changes: render an affected existing role into an
   isolated directory and compare owned files, executable modes, and retained
   routing fields while preserving foreign settings. Include a role that omits
@@ -142,6 +166,10 @@ Select checks that demonstrate the slice's actual behavior:
   overlapping runs, not just a serial retry. When ownership guards reject test
   fixtures because TMPDIR is inside a checkout, use a non-repository temp root
   for those fixtures rather than weakening the guard.
+  For command-list runners, isolate each check's stdin from the list reader
+  (for example, `</dev/null`) and compare executed versus selected counts,
+  failing on a mismatch. Reproduce with a check that consumes stdin; a green
+  runner that silently skips the remaining commands is a partial gate.
 - Workflow changes: inspect `paths`/`paths-ignore`, required checks, and jobs
   with deployment or restart side effects before merge. If the change triggers
   one, verify its completion and the running commit separately from the merge.
