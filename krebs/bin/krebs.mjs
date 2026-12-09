@@ -15,6 +15,7 @@
 // No runtime dependencies: Pilot's Plane client and the bloodbank n8n
 // package's built dist are loaded from the sibling 33GOD checkouts.
 
+import { systemdLauncher, triageExecutor } from "../tick/triage-launch.mjs";
 import { parseArgs } from "node:util";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
@@ -182,6 +183,8 @@ async function tick(flags) {
       timeZone: process.env.KREBS_TZ || undefined,
       liveness: candystoreLiveness({ client, fleet: bb.fleet }),
       scopeBusy: candystoreScopeBusy({ client }),
+      // Catch-up triage runs sized and capped (the triage skill hub); KREBS_TRIAGE_EXECUTOR=bloodbank restores the gateway turn.
+      launchTriage: !dryRun && triageExecutor() === "sized-cli" ? systemdLauncher() : null,
       trigger,
       triggerDetail: flags["trigger-detail"] || null,
       boardFilter: flags.board || null,

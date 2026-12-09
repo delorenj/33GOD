@@ -29,7 +29,7 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triagedCommandIds } from "./journal.mjs";
+import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
 import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
@@ -361,6 +361,10 @@ export async function runTick({
   trigger = "schedule",
   triggerDetail = null,
   boardFilter = null,
+  // The sized triage launcher (triage-launch.mjs): launchTriage(spec) -> {unit}. When set, a catch-up
+  // triage runs as a capped, sized one-shot (triage-runner.mjs) instead of a gateway turn. Null = the
+  // Bloodbank publish, as before (tests, KREBS_TRIAGE_EXECUTOR=bloodbank).
+  launchTriage = null,
 }) {
   const started = now();
   const tickId = `tick:${started.toISOString()}`;
@@ -372,6 +376,7 @@ export async function runTick({
   const pending = pendingPublishes(journalEntries);
   const triaged = triagedCommandIds(journalEntries);
   const sentByTicket = sentCommands(journalEntries);
+  const sizedOutages = triageOutageIds(journalEntries);
   // One Candystore verdict per ticket per tick: the orphan sweep and the board-turn pick may
   // both ask about the same ticket (a ticket released this tick becomes a triage candidate).
   const livenessSeen = new Map();
@@ -1068,9 +1073,12 @@ export async function runTick({
    * cached liveness probe; an unknown probe counts every send, as before.
    */
   async function outageIdsOf(t, board, sendsByTicket) {
-    if (!liveness || !(sendsByTicket.get(t.id) ?? []).length) return new Set();
+    if (!(sendsByTicket.get(t.id) ?? []).length) return new Set();
+    // A sized triage that ended on a provider outage says so in the journal (it has no gateway end event).
+    const fromJournal = [...sizedOutages].filter((id) => (sendsByTicket.get(t.id) ?? []).some((s) => s.commandId === id));
+    if (!liveness) return new Set(fromJournal);
     const v = await liveness({ boardId: board, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
-    return new Set(v?.outageIds ?? []);
+    return new Set([...(v?.outageIds ?? []), ...fromJournal]);
   }
 
   /**
@@ -1257,6 +1265,24 @@ export async function runTick({
     }
     if (dryRun) {
       entry.result = "planned";
+      continue;
+    }
+    if (launchTriage && route.projectPath) {
+      // Sized triage (the triage skill hub): the runner sizes the ticket, runs its size's capped one-shot and
+      // applies the proposal; it journals triage.end with the same command id when it finishes.
+      try {
+        const res = await launchTriage({ commandId, triageId, agentId: route.agentId, profile: route.profileName || route.agentId, boardId: board, workspace: ws, ticketId: ticket.id, key: ticket.key, projectPath: route.projectPath });
+        entry.result = "published";
+        entry.executor = "sized-cli";
+        entry.unit = res?.unit ?? null;
+        triaged.add(commandId);
+        record({ action: "triage.publish", executor: "sized-cli", command_id: commandId, triage_id: triageId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, ticket_updated_at: ticket.updatedAt, ok: true, unit: res?.unit ?? null });
+      } catch (err) {
+        entry.result = "publish failed";
+        entry.error = message(err);
+        out.errors.push(`${ticket.key}: sized triage launch failed (retried next tick, same command id): ${entry.error}`);
+        record({ action: "triage.publish", executor: "sized-cli", command_id: commandId, triage_id: triageId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, ticket_updated_at: ticket.updatedAt, ok: false, error: entry.error });
+      }
       continue;
     }
     const command = triageCommand({ fleet }, { scope, ticket, route, todoName: ticket.stateName ?? "Todo", commandId, observedAt: new Date(ticket.updatedAt).toISOString() });

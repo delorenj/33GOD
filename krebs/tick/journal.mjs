@@ -130,6 +130,7 @@ export function pendingPublishes(entries) {
  * sent with no end on record yet is queued or running: liveness counts it.
  */
 export function sentCommands(entries) {
+  const ended = endedTriageIds(entries);
   const intents = new Map(); // dispatch_id -> intent
   const out = new Map();
   const add = (ticketId, cmd) => {
@@ -144,6 +145,7 @@ export function sentCommands(entries) {
       const intent = intents.get(e.dispatch_id);
       add(intent?.ticket_id, { commandId: e.command_id, at: e.ts, kind: "dispatch" });
     } else if (e?.action === "triage.publish" && e.ok === true) {
+      if (ended.has(e.command_id)) continue;
       add(e.ticket_id, { commandId: e.command_id, at: e.ts, kind: "triage" });
     } else if (e?.action === "review.publish" && e.ok === true) {
       add(e.ticket_id, { commandId: e.command_id, at: e.ts, kind: "review" });
@@ -289,12 +291,33 @@ export function lastBoardTurns(entries) {
  */
 export function sentBoardTurnsByAgent(entries) {
   const out = new Map();
+  const ended = endedTriageIds(entries);
   for (const e of entries) {
     if (e?.ok !== true || !e.agent_id || !e.command_id) continue;
+    if (ended.has(e.command_id)) continue;
     if (e.action !== "triage.publish" && e.action !== "review.publish") continue;
     const list = out.get(e.agent_id) ?? [];
     list.push({ commandId: e.command_id, at: e.ts, kind: e.action === "review.publish" ? "review" : "triage", key: e.key ?? null });
     out.set(e.agent_id, list);
   }
   return out;
+}
+
+/**
+ * Triage turns the sized runner (triage-runner.mjs) finished: the command ids of its
+ * `triage.end` lines. A sized triage runs outside the gateway, so Candystore has no
+ * invocation end for it; this is its end on record, and the scope-busy guard and the
+ * per-ticket liveness probe stop counting it as queued or running.
+ */
+export function endedTriageIds(entries) {
+  const ids = new Set();
+  for (const e of entries) if (e?.action === "triage.end" && e.command_id) ids.add(e.command_id);
+  return ids;
+}
+
+/** Sized triage runs that ended on a model-provider outage: no attempt toward the cap. */
+export function triageOutageIds(entries) {
+  const ids = new Set();
+  for (const e of entries) if (e?.action === "triage.end" && e.command_id && e.error_code === PROVIDER_UNAVAILABLE_CAUSE) ids.add(e.command_id);
+  return ids;
 }
