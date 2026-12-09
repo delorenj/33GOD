@@ -30,7 +30,7 @@
 // size, the argv and the pack it would use.
 
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -471,8 +471,46 @@ export function writeSize(ref, size, message, { projectPath, session, pxImpl = p
 
 // ---- the run ------------------------------------------------------------------------------
 
+/** A repo's ticket binding: {board, scope, isDefault} from its .project.json, or null. */
+function bindingOf(dir) {
+  try {
+    const tp = JSON.parse(readFileSync(join(dir, ".project.json"), "utf8")).ticket_provider ?? {};
+    const board = tp.board_id ?? tp.project_id ?? null;
+    return board ? { board, scope: tp.scope_label ? String(tp.scope_label).toLowerCase() : null, isDefault: tp.scope_default === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The checkout px must run from to write this ticket. A shared board (TOLT: root, game and forge
+ * bind one Plane board) gives each repo a scope_label, and px refuses a write from the wrong one
+ * (cross_scope_write); children created there would also be stamped with the wrong repo: label.
+ * The scope's own repo is used when it owns the ticket; else the binding of the same board in its
+ * neighbourhood (its subdirectories, then its siblings) whose scope_label is the ticket's repo:
+ * label, or the board's scope_default binding for a ticket with none. Falls back to `home`.
+ */
+export function scopeRepo(home, labels = []) {
+  const own = bindingOf(home);
+  if (!own?.scope) return home;
+  const wanted = [...new Set((labels ?? []).map((l) => String(l).toLowerCase()).filter((l) => l.startsWith("repo:")))];
+  if (wanted.length > 1) return home; // a scope conflict: px refuses it anywhere; leave the error to px
+  const fits = (b) => b && b.board === own.board && (wanted.length ? b.scope === wanted[0] : b.isDefault);
+  if (fits(own)) return home;
+  const dirsOf = (d) => {
+    try {
+      return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => join(d, e.name));
+    } catch {
+      return [];
+    }
+  };
+  for (const dir of [...dirsOf(home), ...dirsOf(dirname(home)).filter((d) => d !== home)]) if (fits(bindingOf(dir))) return dir;
+  return home;
+}
+
 export async function runTriage(opts) {
-  const { projectPath, ref, profile, dryRun = false, noJev = false } = opts;
+  const { projectPath: homePath, ref, profile, dryRun = false, noJev = false } = opts;
+  let projectPath = homePath;
   const session = (opts.triageId ?? opts.commandId ?? "manual").slice(0, 8);
   const receipt = {
     ts: new Date().toISOString(), runner: RUNNER_VERSION, key: ref, profile, project_path: projectPath,
@@ -491,6 +529,9 @@ export async function runTriage(opts) {
   if (!shown.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: shown.error };
   let ticket = shown.ticket;
   receipt.ticket_id ??= ticket.id;
+  // Every write goes through the checkout that owns the ticket's scope on a shared board.
+  projectPath = scopeRepo(homePath, ticket.label_names);
+  if (projectPath !== homePath) receipt.px_cwd = projectPath;
   const blocked = triageBlock(ticket);
   if (blocked) return { ...receipt, outcome: "skipped", why: blocked };
 

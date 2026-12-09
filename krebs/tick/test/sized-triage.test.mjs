@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import { runTick } from "../run.mjs";
 import { MemoryJournal, endedTriageIds, sentBoardTurnsByAgent, sentCommands, triageOutageIds } from "../journal.mjs";
 import { FakePlane, NOW, SOLO, fakePublisher, issue, registryFixture } from "./helpers.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp, validatePolicy } from "../triage-policy.mjs";
-import { OUTAGE, OUTAGE_GRACE, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
+import { OUTAGE, OUTAGE_GRACE, scopeRepo, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
 import { triageGuard } from "../select.mjs";
 import { launchArgv, unitName, triageExecutor } from "../triage-launch.mjs";
 import { acceptanceCount, briefFromTicket, jevClassify, sizeTicket } from "../triage-size.mjs";
@@ -446,4 +446,23 @@ test("runner e2e: an epic container gets the XL planning pass: a planning page, 
   assert.ok(state.calls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
   assert.equal(state.calls.at(-1), "label add T-1 lifecycle:triaged");
   assert.match(argv[0], /-m \S+/);
+});
+
+test("shared boards: the runner writes through the checkout whose scope_label owns the ticket (TOLT root/game/forge)", () => {
+  const root = mkdtempSync(join(tmpdir(), "triage-scope-"));
+  const bind = (dir, scope, extra = {}) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", board_id: "B", scope_label: scope, ...extra } }));
+  };
+  bind(root, "repo:tolt");
+  bind(join(root, "game"), "repo:game", { scope_default: true });
+  bind(join(root, "forge"), "repo:forge");
+  mkdirSync(join(root, "docs"));
+  assert.equal(scopeRepo(root, ["epic", "repo:game"]), join(root, "game"), "a repo:game epic on the root PM's board is written from the game checkout");
+  assert.equal(scopeRepo(root, ["repo:forge"]), join(root, "forge"));
+  assert.equal(scopeRepo(root, ["repo:tolt"]), root);
+  assert.equal(scopeRepo(root, []), join(root, "game"), "no repo: label: the board's scope_default binding");
+  assert.equal(scopeRepo(join(root, "forge"), ["repo:game"]), join(root, "game"), "a sibling binding");
+  assert.equal(scopeRepo(join(root, "docs"), ["repo:game"]), join(root, "docs"), "an unscoped binding is used as it is");
+  assert.equal(scopeRepo(root, ["repo:nowhere"]), root, "no binding found: px gives the refusal");
 });
