@@ -245,11 +245,25 @@ export function runHermes(argv, { wallSeconds, cwd, spawnImpl = spawn, profile =
         // already gone
       }
     };
+    let retry = null;
+    const tryInterrupt = () => {
+      session ??= findImpl(profile, nonce);
+      if (!session) return false;
+      const r = interruptImpl(profile, session);
+      interrupted = r;
+      return Boolean(r?.ok);
+    };
     const stop = (why) => {
       if (stopReason) return;
       stopReason = why;
-      session ??= findImpl(profile, nonce);
-      interrupted = interruptImpl(profile, session);
+      // A stop can come before the session is on disk (a short wall clock): keep trying until
+      // the gateway takes the interrupt or the client is gone, so the turn never runs on detached.
+      if (!tryInterrupt()) {
+        interrupted ??= { ok: false, error: "session not found yet" };
+        retry = setInterval(() => {
+          if (tryInterrupt()) clearInterval(retry);
+        }, Math.max(250, Math.min(pollMs, 1000)));
+      }
       // The interrupted client exits by itself; a client that hangs is killed (the turn is already stopped).
       setTimeout(() => signal("SIGTERM"), 15_000).unref();
       setTimeout(() => signal("SIGKILL"), 25_000).unref();
@@ -267,7 +281,11 @@ export function runHermes(argv, { wallSeconds, cwd, spawnImpl = spawn, profile =
     child.on("close", (code) => {
       clearTimeout(timer);
       if (gate) clearInterval(gate);
+      if (retry) clearInterval(retry);
       const named = stderr.match(/session_id:\s*(\S+)/)?.[1] ?? stdout.match(/session_id:\s*(\S+)/)?.[1] ?? null;
+      session ??= named;
+      // A stopped run whose interrupt never landed: one last try now that the client named its session.
+      if (stopReason && !interrupted?.ok) tryInterrupt();
       done({ code, killed: Boolean(stopReason), stop_reason: stopReason, interrupted, stdout, stderr, session: named ?? session ?? findImpl(profile, nonce), wall_ms: Date.now() - started, peak_tokens: peak });
     });
   });

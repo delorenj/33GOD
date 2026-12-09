@@ -540,3 +540,27 @@ test("routes: XL plans on auto/orchestrator; a route the profile cannot call is 
   assert.equal(t.fallback_active, true);
   assert.equal(routeHonoured("automaticai/auto/strong", t), false, "EARS-47's XL run, as recorded on 2026-12-09");
 });
+
+test("wall clock: a stop before the session is on disk keeps trying the gateway interrupt until it lands", async () => {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.pid = 999_999_998;
+  let finds = 0;
+  const interrupts = [];
+  const r = await runHermes(["x"], {
+    wallSeconds: 0.02, pollMs: 250, profile: "p", nonce: "n",
+    spawnImpl: () => child,
+    findImpl: () => (++finds >= 3 ? "sess-late" : null),
+    tokensImpl: () => null,
+    interruptImpl: (profile, session) => {
+      interrupts.push(session);
+      setImmediate(() => child.emit("close", 130));
+      return { ok: true };
+    },
+  });
+  assert.equal(r.stop_reason, "wall_clock");
+  assert.deepEqual(interrupts, ["sess-late"], "interrupted once, as soon as the session appeared");
+  assert.equal(r.interrupted.ok, true);
+  assert.equal(r.session, "sess-late");
+});
