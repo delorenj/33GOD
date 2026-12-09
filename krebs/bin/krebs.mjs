@@ -185,6 +185,7 @@ async function tick(flags) {
       scopeBusy: candystoreScopeBusy({ client }),
       // Catch-up triage runs sized and capped (the triage skill hub); KREBS_TRIAGE_EXECUTOR=bloodbank restores the gateway turn.
       launchTriage: !dryRun && triageExecutor() === "sized-cli" ? systemdLauncher() : null,
+      triageEpics: triageExecutor() === "sized-cli",
       trigger,
       triggerDetail: flags["trigger-detail"] || null,
       boardFilter: flags.board || null,

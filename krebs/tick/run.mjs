@@ -365,7 +365,11 @@ export async function runTick({
   // triage runs as a capped, sized one-shot (triage-runner.mjs) instead of a gateway turn. Null = the
   // Bloodbank publish, as before (tests, KREBS_TRIAGE_EXECUTOR=bloodbank).
   launchTriage = null,
+  // Epic containers are triage candidates (their planning pass) when the sized executor runs them.
+  // Defaults to "a launcher is set"; a dry run passes it explicitly so it shows what a real tick would take.
+  triageEpics = null,
 }) {
+  const epics = triageEpics ?? Boolean(launchTriage);
   const started = now();
   const tickId = `tick:${started.toISOString()}`;
   const ts = () => now().toISOString();
@@ -857,7 +861,7 @@ export async function runTick({
     // 3b. Catch-up triage candidates (published after every scope has ticked).
     {
       const nowMs = started.getTime();
-      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics: Boolean(launchTriage) });
+      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics });
       const fresh = [];
       const toPark = []; // {kind, t, attempts, lastAt}: the episode has used every attempt
       for (const t of candidates) {
@@ -1118,7 +1122,7 @@ export async function runTick({
       return;
     }
     const nowMs = started.getTime();
-    const why = (kind === "review" ? reviewGuard(live, nowMs, reviewMinAgeMs) : triageGuard(live, nowMs, triageMinAgeMs, { epics: Boolean(launchTriage) })) ?? (live.updatedAt !== t.updatedAt ? "changed since the listing (new version; next tick)" : null);
+    const why = (kind === "review" ? reviewGuard(live, nowMs, reviewMinAgeMs) : triageGuard(live, nowMs, triageMinAgeMs, { epics })) ?? (live.updatedAt !== t.updatedAt ? "changed since the listing (new version; next tick)" : null);
     if (why) {
       entry.result = "skipped";
       entry.why = `changed since the listing: ${why}`;
@@ -1242,7 +1246,7 @@ export async function runTick({
         continue;
       }
       const owner = fleet.resolveFleetAgentForBoard(registry, board, "", ticket.labels);
-      const why = triageGuard(ticket, started.getTime(), triageMinAgeMs, { epics: Boolean(launchTriage) }) ?? (owner.matchedBy === "board" && owner.agentId === scope.agentId ? null : "moved to another scope");
+      const why = triageGuard(ticket, started.getTime(), triageMinAgeMs, { epics }) ?? (owner.matchedBy === "board" && owner.agentId === scope.agentId ? null : "moved to another scope");
       if (why) {
         entry.result = "skipped";
         entry.why = `changed since the listing: ${why}`;
