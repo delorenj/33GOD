@@ -40,7 +40,8 @@ import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journ
 import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
-import { loadPlane } from "./deps.mjs";
+import { pilotDir } from "./deps.mjs";
+import { pathToFileURL } from "node:url";
 import { readEpisode } from "./episode.mjs";
 
 export const RUNNER_VERSION = "triage:v1";
@@ -618,7 +619,7 @@ function readIntent(path, ticket) {
   const p = envelope?.data;
   if (!p || envelope.digest !== intentDigest(p) || p.version !== 1 || p.ticket_id !== ticket.id || p.ref !== ticket.ref || p.board !== (ticket.project ?? null) ||
       typeof p.project_path !== "string" || !isAbsolute(p.project_path) || !["ticket", "epic"].includes(p.mode) || !SIZES.includes(p.size) || typeof p.intent_id !== "string" || !/^[0-9a-f-]{36}$/.test(p.intent_id) ||
-      !(p.episode === null || Number.isFinite(p.episode)) || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
+      !(p.workspace === null || (typeof p.workspace === "string" && p.workspace.length > 0)) || !(p.episode === null || Number.isFinite(p.episode)) || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
       !["todo", "backlog"].includes(p.rule?.state) || typeof p.rule.blocks_parent !== "boolean" || !(p.handle === null || typeof p.handle === "string") ||
       !["acceptance_criteria", "scope_in", "scope_out", "test_notes", "risks", "labels_add", "plan_outline"].every((k) => Array.isArray(p.proposal[k]) && p.proposal[k].every((v) => typeof v === "string")) ||
       !p.proposal.subtasks.every((t) => t && typeof t.title === "string" && t.title && typeof t.why === "string" && (t.size === null || typeof t.size === "string"))) {
@@ -651,12 +652,17 @@ function clearIntent(path) {
   syncDir(dirname(path));
 }
 
-async function currentTriageEpisode(ticket, opts) {
+async function currentTriageEpisode(ticket, opts, projectPath) {
   if (opts.readEpisodeImpl) return opts.readEpisodeImpl(ticket);
   if (!ticket.id || !ticket.project) return { ok: false, why: "ticket has no board or id" };
   try {
-    const { plane, defaultWorkspace } = await loadPlane();
-    return await readEpisode(plane, { ticket: { id: ticket.id, stateName: ticket.state_name }, stage: "triage", ws: defaultWorkspace, board: ticket.project });
+    const dir = pilotDir();
+    const { Plane } = await import(pathToFileURL(join(dir, "src", "plane.js")).href);
+    const { loadConfig } = await import(pathToFileURL(join(dir, "src", "config.js")).href);
+    const binding = loadConfig({}, { cwd: projectPath });
+    if (binding.provider !== "plane" || !binding.workspace || binding.board !== ticket.project) throw new Error("project provider or board binding does not match ticket");
+    const result = await readEpisode(new Plane(binding), { ticket: { id: ticket.id, stateName: ticket.state_name }, stage: "triage", ws: binding.workspace, board: binding.board });
+    return { ...result, workspace: binding.workspace };
   } catch (err) { return { ok: false, why: `activity log unreadable: ${err.message}` }; }
 }
 
@@ -700,8 +706,8 @@ export async function runTriage(opts) {
         const path = intentPath(ticket);
         const done = readIntent(path, ticket);
         if (done && (ticket.comments ?? []).some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} ${done.size} ${done.intent_id.slice(0, 8)}]`))) {
-          const episode = await currentTriageEpisode(ticket, opts);
-          if (episode.ok && episodeValue(episode.startMs) === done.episode) clearIntent(path);
+          const episode = await currentTriageEpisode(ticket, opts, projectPath);
+          if (episode.ok && (episode.workspace ?? null) === done.workspace && episodeValue(episode.startMs) === done.episode) clearIntent(path);
         }
       } catch { /* Leave uncertain state for inspection, never turn a skip into a write. */ }
     }
@@ -713,20 +719,20 @@ export async function runTriage(opts) {
   try { pending = readIntent(pendingPath, ticket); }
   catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_unreadable", error: err.message }; }
   if (pending && !dryRun) {
-    const episode = await currentTriageEpisode(ticket, opts);
+    const episode = await currentTriageEpisode(ticket, opts, projectPath);
     let current;
     try { if (!episode.ok) throw new Error(episode.why); current = episodeValue(episode.startMs); }
     catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
-    if (current !== pending.episode) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "pending child intent belongs to a different triage episode" };
+    if (current !== pending.episode || (episode.workspace ?? null) !== pending.workspace) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "pending child intent belongs to a different triage episode or workspace" };
     if (pending.project_path !== resolve(projectPath)) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "pending child intent belongs to a different project binding" };
     const again = px(["show", ref], { cwd: projectPath, session });
     if (!again.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: again.error };
     ticket = again.ticket;
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
-    const finalEpisode = await currentTriageEpisode(ticket, opts);
+    const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
     try {
-      if (!finalEpisode.ok || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode changed");
+      if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== pending.workspace || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode or workspace changed");
     } catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
     const replayMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
     if (ticket.id !== pending.ticket_id || ticket.project !== pending.board || ticket.ref !== pending.ref || replayMode !== pending.mode || (replayMode === "epic" && epicHandle(ticket.label_names) !== pending.handle) || resolve(scopeRepo(homePath, ticket.label_names)) !== pending.project_path) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket identity or project binding changed" };
@@ -797,9 +803,10 @@ export async function runTriage(opts) {
   if (escalations) receipt.escalations_before = escalations;
   for (;;) {
     let startingEpisode = null;
+    let startingWorkspace = null;
     if (!dryRun && childRule(policy, size, mode)) {
-      const episode = await currentTriageEpisode(ticket, opts);
-      try { if (!episode.ok) throw new Error(episode.why); startingEpisode = episodeValue(episode.startMs); }
+      const episode = await currentTriageEpisode(ticket, opts, projectPath);
+      try { if (!episode.ok) throw new Error(episode.why); startingEpisode = episodeValue(episode.startMs); startingWorkspace = episode.workspace ?? null; }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
     }
     const caps = policy.sizes[size];
@@ -891,23 +898,23 @@ export async function runTriage(opts) {
     }
     let intent = null;
     if (proposal.subtasks?.length && childRule(policy, size, mode)) {
-      const episode = await currentTriageEpisode(ticket, opts);
+      const episode = await currentTriageEpisode(ticket, opts, projectPath);
       let episodeStart;
       try { if (!episode.ok) throw new Error(episode.why); episodeStart = episodeValue(episode.startMs); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
-      if (episodeStart !== startingEpisode) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "triage episode changed while generating proposal" };
+      if (episodeStart !== startingEpisode || (episode.workspace ?? null) !== startingWorkspace) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "triage episode or workspace changed while generating proposal" };
       // Close the gap between the episode read and the first child mutation.
       const final = px(["show", ref], { cwd: projectPath, session });
       if (!final.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: final.error };
       ticket = final.ticket;
       const finalBlock = triageBlock(ticket);
       if (finalBlock) return { ...receipt, outcome: "skipped", why: `changed during triage: ${finalBlock}` };
-      const finalEpisode = await currentTriageEpisode(ticket, opts);
-      try { if (!finalEpisode.ok || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode changed"); }
+      const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
+      try { if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== startingWorkspace || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode or workspace changed"); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
       const actualMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
       if (ticket.id !== shownIdentity.id || ticket.project !== shownIdentity.project || ticket.ref !== shownIdentity.ref || actualMode !== mode || (mode === "epic" && epicHandle(ticket.label_names) !== epicHandle(again.ticket.label_names)) || scopeRepo(homePath, ticket.label_names) !== projectPath) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket scope or container identity changed during triage" };
-      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
+      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, workspace: startingWorkspace, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
       try { saveIntent(pendingPath, intent); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_write_failed", error: err.message }; }
     }
@@ -970,9 +977,16 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     if (mode !== "epic" || !handle) args.push("--parent", ticket.ref);
     if (t.size) args.push("--size", t.size);
     const made = pxImpl(args, { cwd: projectPath, session });
-    const childRef = made.ok ? made.ref ?? made.created?.ref ?? null : null;
+    const idem = made.idempotency;
+    const winner = idem?.reconcile?.winner;
+    const outcome = idem?.outcome;
+    const validOutcome = (outcome === "created" && made.created === true && made.adopted === false) ||
+      (["adopted", "recovered", "lost_race"].includes(outcome) && made.created === false && made.adopted === true);
+    const identityConfirmed = made.ok && made.idempotencyKey === key && idem?.fingerprint_verified === true && validOutcome &&
+      typeof made.id === "string" && made.id.length > 0 && typeof made.ref === "string" && made.ref.length > 0 && winner?.id === made.id && winner?.ref === made.ref;
+    const childRef = identityConfirmed ? made.ref : null;
     if (!childRef) {
-      errors.push(`child ${i + 1} ${t.title}: ${made.error ?? "no ref returned"}`);
+      errors.push(`child ${i + 1} ${t.title}: ${made.error ?? "keyed child identity not confirmed"}`);
       return;
     }
     if (proposedRefs.has(childRef)) {

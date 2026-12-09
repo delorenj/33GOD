@@ -22,7 +22,8 @@ function world() {
         byKey.set(key, child);
         parent.sub_issues.push(child);
       }
-      return { ok: true, ref: byKey.get(key).ref, adopted: true };
+      const ref = byKey.get(key).ref;
+      return { ok: true, id: ref, ref, created: false, adopted: true, idempotencyKey: key, idempotency: { fingerprint_verified: true, outcome: "adopted", reconcile: { confirmed: true, winner: { id: ref, ref } } } };
     }
     if (args[0] === "link") {
       const [from, to] = args.slice(2, 4);
@@ -84,6 +85,8 @@ test("unrelated existing children are not linked, including cross-child blockers
   assert.equal(w.byKey.size, 2);
 });
 
+const confirmedCreate = (a, ref) => ({ ok: true, id: ref, ref, created: true, adopted: false, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: "created", reconcile: { winner: { id: ref, ref } } } });
+
 test("wrong-direction, missing or cross-child confirmations cannot complete", () => {
   for (const link of [
     undefined,
@@ -95,7 +98,7 @@ test("wrong-direction, missing or cross-child confirmations cannot complete", ()
     const calls = [];
     const result = applyProposal(ticket(), p, "L", { policy, pxImpl: (args) => {
       calls.push(args);
-      if (args[1] === "create") return { ok: true, ref: args[2] === "API" ? "T-2" : "T-3" };
+      if (args[1] === "create") return confirmedCreate(args, args[2] === "API" ? "T-2" : "T-3");
       if (args[0] === "link") return { ok: true, link };
       return { ok: true };
     } });
@@ -104,10 +107,31 @@ test("wrong-direction, missing or cross-child confirmations cannot complete", ()
   }
 });
 
+test("keyed create rejects incomplete or inconsistent identity evidence", () => {
+  const variants = [
+    (r) => { delete r.idempotencyKey; },
+    (r) => { delete r.idempotency.fingerprint_verified; },
+    (r) => { r.idempotency.reconcile.winner.ref = "T-99"; },
+    (r) => { r.idempotency.reconcile.winner.id = "other"; },
+    (r) => { r.idempotency.outcome = "unknown"; },
+    (r) => { delete r.id; },
+  ];
+  for (const mutate of variants) {
+    const calls = [];
+    const result = applyProposal(ticket(), validateProposal(raw, "L", policy).proposal, "L", { policy, pxImpl: (a) => {
+      calls.push(a);
+      if (a[1] === "create") { const r = confirmedCreate(a, "T-2"); mutate(r); return r; }
+      return { ok: true };
+    } });
+    assert.equal(result.outcome, "failed");
+    assert.ok(!calls.some((a) => a[0] === "link" || a.includes("lifecycle:triaged")));
+  }
+});
+
 test("distinct proposed titles cannot share one child identity", () => {
   const p = validateProposal(raw, "L", policy).proposal;
   const result = applyProposal(ticket(), p, "L", { policy, pxImpl: (a) => {
-    if (a[1] === "create") return { ok: true, ref: "T-2" };
+    if (a[1] === "create") return confirmedCreate(a, "T-2");
     if (a[0] === "link") return { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } };
     return { ok: true };
   } });

@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, readdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, chmodSync, readdirSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { pilotDir } from "../deps.mjs";
+import { applyProposal, validateProposal } from "../triage-runner.mjs";
 
 const runner = fileURLToPath(new URL("../triage-runner.mjs", import.meta.url));
 const hub = process.env.TRIAGE_HUB_DIR || "/home/delorenj/code/skillex/all-skills/triage";
@@ -18,18 +20,18 @@ function world(extra = {}) {
   writeFileSync(px, `#!/usr/bin/env node
 const fs=require('fs'), p=${JSON.stringify(state)}, s=JSON.parse(fs.readFileSync(p)), a=process.argv.slice(2).filter(x=>x!=='--json'); s.calls.push(a); const t=s.ticket, flag=f=>a[a.indexOf(f)+1]; let out={ok:true};
 if(a[0]==='show')out={ok:true,ticket:t}; else if(a[0]==='schema')out={ok:true,labels:[]};else if(a[0]==='task'&&a[1]==='list')out={ok:true,issues:[]};
-else if(a[1]==='create'){const title=a[2],key=flag('--idempotency-key'),payload=JSON.stringify(a.filter((x,i)=>i!==a.indexOf('--idempotency-key')+1)); if(s.failCreate===title){s.failCreate=null;out={ok:false,error:'create failed'}}else{let c=s.byKey[key];if(c && c.payload!==payload)out={ok:false,error:'fingerprint conflict'};else{if(!c){c={ref:'T-'+s.next++,name:title,payload};s.byKey[key]=c;t.sub_issues.push(c)}if(s.loseCreate===title){s.loseCreate=null;out={ok:false,error:'response lost'}}else out={ok:true,ref:c.ref,adopted:true}}}}
+else if(a[1]==='create'){const title=a[2],key=flag('--idempotency-key'),payload=JSON.stringify(a.filter((x,i)=>i!==a.indexOf('--idempotency-key')+1)); if(s.unverifiedCreate===title){out={ok:true,ref:'T-50',id:'wrong',created:false,adopted:true,idempotencyKey:key,idempotency:{fingerprint_verified:false,outcome:'adopted',reconcile:{confirmed:true,winner:{id:'wrong',ref:'T-50'}}}}}else if(s.failCreate===title){s.failCreate=null;out={ok:false,error:'create failed'}}else{let c=s.byKey[key];const adopted=!!c;if(c && c.payload!==payload)out={ok:false,error:'fingerprint conflict'};else{if(!c){c={ref:'T-'+s.next++,name:title,payload};s.byKey[key]=c;t.sub_issues.push(c)}if(s.loseCreate===title){s.loseCreate=null;out={ok:false,error:'response lost'}}else out={ok:true,id:c.ref,ref:c.ref,created:!adopted,adopted,idempotencyKey:key,idempotency:{fingerprint_verified:true,outcome:adopted?'adopted':'created',reconcile:{confirmed:true,winner:{id:c.ref,ref:c.ref}}}}}}}
 else if(a[0]==='link'){const from=a[2],to=a[3],k=from+'>'+to;if(s.failLink===from){s.failLink=null;if(s.commitOnFail&&!s.relations.includes(k))s.relations.push(k);out={ok:false,error:'readback unavailable'}}else {if(!s.relations.includes(k))s.relations.push(k);out={ok:true,link:{from:{ref:from},to:{ref:to},type:'blocks',verified:!s.unconfirmed,dry_run:false}}}}
 else if(a[0]==='comment')t.comments.push({text:flag('-m')});else if(a[0]==='label')t.label_names.push(a[3]);fs.writeFileSync(p,JSON.stringify(s));console.log(JSON.stringify(out));`);
   const hermes = join(dir, "hermes");
   writeFileSync(hermes, `#!/usr/bin/env node
 const fs=require('fs'),p=${JSON.stringify(state)},s=JSON.parse(fs.readFileSync(p));s.modelCalls=(s.modelCalls||0)+1;const answer=s.answers.shift();fs.writeFileSync(p,JSON.stringify(s));console.log(JSON.stringify(answer));`);
   const harness = join(dir, "run.mjs");
-  writeFileSync(harness, `import {readFileSync} from 'node:fs';import {runTriage} from ${JSON.stringify(new URL(`file://${runner}`).href)};const r=await runTriage({projectPath:${JSON.stringify(dir)},ref:'T-1',profile:'fake-intent',noJev:true,readEpisodeImpl:async()=>{const s=JSON.parse(readFileSync(${JSON.stringify(state)}));return s.episodeError?{ok:false,why:'unreadable'}:{ok:true,startMs:s.episode}}});console.log(JSON.stringify(r));`);
+  writeFileSync(harness, `import {readFileSync} from 'node:fs';import {runTriage} from ${JSON.stringify(new URL(`file://${runner}`).href)};const opts={projectPath:${JSON.stringify(dir)},ref:'T-1',profile:'fake-intent',noJev:true};if(!process.env.REAL_EPISODE)opts.readEpisodeImpl=async()=>{const s=JSON.parse(readFileSync(${JSON.stringify(state)}));return s.episodeError?{ok:false,why:'unreadable'}:{ok:true,startMs:s.episode}};const r=await runTriage(opts);console.log(JSON.stringify(r));`);
   chmodSync(px, 0o755); chmodSync(hermes, 0o755);
   const read = () => JSON.parse(readFileSync(state));
   const update = (fn) => { const s = read(); fn(s); writeFileSync(state, JSON.stringify(s)); };
-  const run = () => { const p = spawnSync(process.execPath, ["--no-warnings", harness], { encoding: "utf8", env: { ...process.env, TRIAGE_PX_BIN: px, TRIAGE_HERMES_BIN: hermes, TRIAGE_STATE_DIR: join(dir, "runtime"), TRIAGE_HUB_DIR: hub } }); assert.equal(p.status, 0, p.stderr); return JSON.parse(p.stdout.trim()); };
+  const run = (over = {}) => { const p = spawnSync(process.execPath, ["--no-warnings", harness], { encoding: "utf8", env: { ...process.env, TRIAGE_PX_BIN: px, TRIAGE_HERMES_BIN: hermes, TRIAGE_STATE_DIR: join(dir, "runtime"), TRIAGE_HUB_DIR: hub, ...over } }); assert.equal(p.status, 0, p.stderr); return JSON.parse(p.stdout.trim()); };
   return { dir, read, update, run };
 }
 
@@ -74,6 +76,58 @@ test("holds prevent replay and completion cleanup retires a stamped same-episode
   w.update((s) => { s.ticket.label_names = []; }); assert.equal(w.run().outcome, "triaged");
   assert.deepEqual(readdirSync(folder), []);
   writeFileSync(file, saved); assert.equal(w.run().outcome, "skipped"); assert.deepEqual(readdirSync(folder), []);
+});
+
+test("unverified Pilot keyed adoption never links or completes", () => {
+  const w = world({ unverifiedCreate: "API" });
+  w.update((s) => s.ticket.sub_issues.push({ ref: "T-50", name: "different work" }));
+  const result = w.run(); const s = w.read();
+  assert.equal(result.outcome, "failed");
+  assert.ok(!s.relations.includes("T-50>T-1"));
+  assert.ok(!s.ticket.label_names.includes("lifecycle:triaged"));
+  assert.equal(readdirSync(join(w.dir, "runtime", "pending")).length, 1);
+});
+
+test("real Pilot keyed adoption without fingerprint is refused by applier", { skip: !existsSync(join(pilotDir(), "src", "commands", "keyed.js")) }, async () => {
+  const { createKeyed, describeOutcome } = await import(pathToFileURL(join(pilotDir(), "src", "commands", "keyed.js")));
+  const { externalPair, fingerprint } = await import(pathToFileURL(join(pilotDir(), "src", "idempotency.js")));
+  const idem = { ...externalPair("sample", "krebs-triage"), fingerprint: fingerprint({ title: "API" }) };
+  const board = { lookupKey: async () => ({ kind: "one", issue: { id: "wrong", sequence_id: 50, name: "Different child", description_html: "<p>token removed</p>" } }), ref: (i) => `T-${i.sequence_id}`, url: (i) => `fake:${i.id}` };
+  const found = await createKeyed({ board, idem, lanes: [], post: async () => { throw Error("unexpected create"); } });
+  const idempotency = describeOutcome(board, idem, found);
+  assert.equal(found.outcome, "adopted"); assert.equal(idempotency.fingerprint_verified, false);
+  const policy = { sizes: { L: { ac: [1, 10] } }, children: { L: { state: "todo", min: 2, max: 6, max_size: "M", blocks_parent: true } } };
+  const p = validateProposal(proposal("API", "UI"), "L", policy).proposal;
+  const calls = [];
+  const result = applyProposal({ id: "parent", ref: "T-1", description_text: "x".repeat(400), comments: [], label_names: [] }, p, "L", { policy, pxImpl: (a) => {
+    calls.push(a);
+    if (a[1] === "create") return { ok: true, ...found.ticket, created: false, adopted: true, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency };
+    return { ok: true };
+  } });
+  assert.equal(result.outcome, "failed");
+  assert.ok(!calls.some((a) => a[0] === "link" || a.includes("lifecycle:triaged")));
+});
+
+test("actual episode adapter uses project Pilot binding, not home workspace", { skip: !existsSync(join(pilotDir(), "src", "config.js")) }, () => {
+  const w = world(); const pilot = join(w.dir, "fake-pilot"); mkdirSync(join(pilot, "src"), { recursive: true });
+  writeFileSync(join(pilot, "package.json"), '{"type":"module"}');
+  writeFileSync(join(pilot, "src", "config.js"), `export {loadConfig} from ${JSON.stringify(pathToFileURL(join(pilotDir(), "src", "config.js")).href)};`);
+  writeFileSync(join(pilot, "src", "plane.js"), `export class Plane {constructor(cfg){this.cfg=cfg} boardUrl(ws,board){return 'http://fake/'+ws+'/'+board} async get(url){if(!url.includes('/target-workspace/board/')&&!url.includes('/other-workspace/board/'))throw new Error('wrong workspace '+url);return {results:[{verb:'created',field:null,created_at:'2026-01-01T00:00:00Z'}]}}}`);
+  writeFileSync(join(w.dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", workspace: "target-workspace", board_id: "board" } }));
+  const config = join(w.dir, "pilot-config"); mkdirSync(config);
+  writeFileSync(join(config, "config.json"), JSON.stringify({ defaultWorkspace: "home-workspace", defaultBoard: "home-board" }));
+  const env = { REAL_EPISODE: "1", KREBS_PILOT_DIR: pilot, PILOT_CONFIG_DIR: config, KREBS_MANIFESTS: "[]", PLANE_WORKSPACE: "", PLANE_BOARD: "" };
+  w.update((s) => { s.failCreate = "UI"; });
+  const first = w.run(env); assert.equal(first.error_code, "apply_failed", JSON.stringify(first));
+  const before = w.read().calls.filter((a) => a[1] === "create").length;
+  writeFileSync(join(w.dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", workspace: "target-workspace", board_id: "wrong-board" } }));
+  const wrongBoard = w.run(env); assert.equal(wrongBoard.error_code, "intent_episode_unreadable", JSON.stringify(wrongBoard));
+  assert.equal(w.read().calls.filter((a) => a[1] === "create").length, before);
+  writeFileSync(join(w.dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", workspace: "other-workspace", board_id: "board" } }));
+  const wrongWorkspace = w.run(env); assert.equal(wrongWorkspace.error_code, "intent_episode_changed", JSON.stringify(wrongWorkspace));
+  assert.equal(w.read().calls.filter((a) => a[1] === "create").length, before);
+  writeFileSync(join(w.dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", workspace: "target-workspace", board_id: "board" } }));
+  const retry = w.run(env); assert.equal(retry.outcome, "triaged", JSON.stringify(retry));
 });
 
 test("corrupt pending intent fails closed before model or child effects", () => {
