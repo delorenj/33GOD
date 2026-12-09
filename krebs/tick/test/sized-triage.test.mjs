@@ -294,9 +294,9 @@ test("applier: an L files its children before the write-up and the stamp; a fail
   assert.ok(xlCalls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
   // A retry after a partial apply (the triage comment landed, a label did not): no second set of children.
   const retry = [];
-  const r3 = applyProposal({ ...ticket, sub_issues: [{ ref: "T-2", name: "a" }, { ref: "T-3", name: "b" }], comments: [{ text: "[triage:v1 T-1 L abcd1234] earlier" }] }, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (retry.push(a.join(" ")), a[0] === "link" ? confirmedLink(a) : { ok: true }) });
+  const r3 = applyProposal({ ...ticket, sub_issues: [{ ref: "T-2", name: "a" }, { ref: "T-3", name: "b" }], comments: [{ text: "[triage:v1 T-1 L abcd1234] earlier" }] }, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (retry.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: a[2] === "a" ? "T-2" : "T-3", adopted: true } : a[0] === "link" ? confirmedLink(a) : { ok: true }) });
   assert.equal(r3.outcome, "triaged");
-  assert.ok(!retry.some((c) => c.includes(" create ")));
+  assert.equal(retry.filter((c) => c.includes(" create ")).length, 2, "keyed create revalidates ownership");
   assert.equal(retry.at(-1), "label add T-1 lifecycle:triaged");
 });
 
@@ -403,17 +403,22 @@ process.stderr.write("session_id: fake-" + q.length + "\\n");
 `);
   chmodSync(fakePx, 0o755);
   chmodSync(fakeHermes, 0o755);
+  const pilot = join(dir, "pilot", "src");
+  mkdirSync(pilot, { recursive: true });
+  writeFileSync(join(dir, "pilot", "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(join(pilot, "plane.js"), "export class Plane { async activities() { return [{verb:'created',created_at:'2020-01-01T00:00:00Z'}] } }\n");
+  writeFileSync(join(pilot, "config.js"), "export function homeBinding() { return {workspace:'fake'} }\n");
   const run = () => {
     const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL("../triage-runner.mjs", import.meta.url)), "--project-path", dir, "--ref", ticket.ref, "--profile", "fake-pm", "--no-jev"], {
       encoding: "utf8",
-      env: { ...process.env, TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
+      env: { ...process.env, KREBS_PILOT_DIR: join(dir, "pilot"), TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
     });
     return { result: JSON.parse(r.stdout.trim().split("\n").pop()), state: JSON.parse(readFileSync(state, "utf8")), argv: readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n"), prompts: readFileSync(join(dir, "prompts.log"), "utf8").split("\n<<<END>>>\n").filter(Boolean) };
   };
   return { run };
 }
 
-const fakeTicket = (over = {}) => ({ id: "11111111-2222-3333-4444-555555555555", ref: "T-1", name: "Rework the checkout flow", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "medium", ...over });
+const fakeTicket = (over = {}) => ({ id: "11111111-2222-3333-4444-555555555555", project: "fake-board", ref: "T-1", name: "Rework the checkout flow", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "medium", ...over });
 const AC = ["a", "b", "c", "d", "e"];
 
 test("runner e2e: an escalation goes one size up once; a second request parks with lifecycle:needs-input", { skip: HUB ? false : "triage hub not checked out" }, () => {

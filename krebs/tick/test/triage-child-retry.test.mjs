@@ -73,13 +73,13 @@ test("an ok but unverified relation cannot stamp even after an earlier comment",
   assert.deepEqual([...w.relations].sort(), ["T-2>T-1", "T-3>T-1", "T-90>T-91"]);
 });
 
-test("existing omitted children are reconciled without altering cross-child blockers", () => {
+test("unrelated existing children are not linked, including cross-child blockers", () => {
   const w = world();
   w.setFail(null);
   w.parent.sub_issues.push({ ref: "T-6", name: "Previously filed" });
   w.relations.add("T-6>T-2");
   assert.equal(w.run().outcome, "triaged");
-  assert.ok(w.relations.has("T-6>T-1"));
+  assert.ok(!w.relations.has("T-6>T-1"));
   assert.ok(w.relations.has("T-6>T-2"));
   assert.equal(w.byKey.size, 2);
 });

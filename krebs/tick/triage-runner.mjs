@@ -30,7 +30,7 @@
 // size, the argv and the pack it would use.
 
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +40,8 @@ import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journ
 import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
+import { loadPlane } from "./deps.mjs";
+import { readEpisode } from "./episode.mjs";
 
 export const RUNNER_VERSION = "triage:v1";
 export const HOLD_LABELS = ["lifecycle:needs-input", "lifecycle:blocked", "agent:failed", "lifecycle:human", "agent:working"];
@@ -368,7 +370,6 @@ export function validateProposal(raw, size, policy, boardLabels = [], { mode = "
     .map((l) => known.get(l));
   const big = size === "L" || size === "XL";
   const rule = big ? childRule(policy, size, mode) : null;
-  // Keep proposed children on retry: matching existing children must still have their blockers reconciled.
   const subtasks = subtasksOf(raw.subtasks, rule);
   const proposal = {
     verdict,
@@ -595,6 +596,76 @@ export function scopeRepo(home, labels = []) {
   return home;
 }
 
+// Pending intent is immutable until completion. Its identity does not depend on the changing dispatch id.
+function intentPath(ticket) {
+  const key = createHash("sha256").update(`${ticket.project ?? ""}\0${ticket.id}`).digest("hex");
+  return join(triageStateDir(), "pending", `${key}.json`);
+}
+
+function intentDigest(data) {
+  return createHash("sha256").update(JSON.stringify(data)).digest("hex");
+}
+
+function readIntent(path, ticket) {
+  let raw;
+  try {
+    let stat;
+    try { stat = lstatSync(path); } catch (err) { if (err.code === "ENOENT") return null; throw err; }
+    if (!stat.isFile()) throw new Error("pending triage intent is not a regular file");
+    raw = readFileSync(path, "utf8");
+  } catch (err) { throw new Error(`pending triage intent unreadable: ${err.message}`); }
+  const envelope = JSON.parse(raw);
+  const p = envelope?.data;
+  if (!p || envelope.digest !== intentDigest(p) || p.version !== 1 || p.ticket_id !== ticket.id || p.ref !== ticket.ref || p.board !== (ticket.project ?? null) ||
+      typeof p.project_path !== "string" || !isAbsolute(p.project_path) || !["ticket", "epic"].includes(p.mode) || !SIZES.includes(p.size) || typeof p.intent_id !== "string" || !/^[0-9a-f-]{36}$/.test(p.intent_id) ||
+      !(p.episode === null || Number.isFinite(p.episode)) || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
+      !["todo", "backlog"].includes(p.rule?.state) || typeof p.rule.blocks_parent !== "boolean" || !(p.handle === null || typeof p.handle === "string") ||
+      !["acceptance_criteria", "scope_in", "scope_out", "test_notes", "risks", "labels_add", "plan_outline"].every((k) => Array.isArray(p.proposal[k]) && p.proposal[k].every((v) => typeof v === "string")) ||
+      !p.proposal.subtasks.every((t) => t && typeof t.title === "string" && t.title && typeof t.why === "string" && (t.size === null || typeof t.size === "string"))) {
+    throw new Error("pending triage intent is corrupt or does not match the ticket");
+  }
+  return p;
+}
+
+function syncDir(dir) {
+  const fd = openSync(dir, "r");
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+function saveIntent(path, data) {
+  const dir = dirname(path);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  try {
+    const fd = openSync(tmp, "wx", 0o600);
+    try { writeFileSync(fd, JSON.stringify({ data, digest: intentDigest(data) })); fsyncSync(fd); }
+    finally { closeSync(fd); }
+    // Never overwrite a competing intent; only the winner may perform child effects.
+    linkSync(tmp, path);
+    syncDir(dir);
+  } finally { rmSync(tmp, { force: true }); }
+}
+
+function clearIntent(path) {
+  rmSync(path);
+  syncDir(dirname(path));
+}
+
+async function currentTriageEpisode(ticket, opts) {
+  if (opts.readEpisodeImpl) return opts.readEpisodeImpl(ticket);
+  if (!ticket.id || !ticket.project) return { ok: false, why: "ticket has no board or id" };
+  try {
+    const { plane, defaultWorkspace } = await loadPlane();
+    return await readEpisode(plane, { ticket: { id: ticket.id, stateName: ticket.state_name }, stage: "triage", ws: defaultWorkspace, board: ticket.project });
+  } catch (err) { return { ok: false, why: `activity log unreadable: ${err.message}` }; }
+}
+
+function episodeValue(value) {
+  if (value === Number.NEGATIVE_INFINITY) return null;
+  if (!Number.isFinite(value)) throw new Error("invalid triage episode");
+  return value;
+}
+
 export async function runTriage(opts) {
   const { projectPath: homePath, ref, profile, dryRun = false, noJev = false } = opts;
   let projectPath = homePath;
@@ -615,12 +686,56 @@ export async function runTriage(opts) {
   const shown = px(["show", ref], { cwd: projectPath, session });
   if (!shown.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: shown.error };
   let ticket = shown.ticket;
+  const shownIdentity = { id: ticket.id, project: ticket.project, ref: ticket.ref };
   receipt.ticket_id ??= ticket.id;
   // Every write goes through the checkout that owns the ticket's scope on a shared board.
   projectPath = scopeRepo(homePath, ticket.label_names);
   if (projectPath !== homePath) receipt.px_cwd = projectPath;
   const blocked = triageBlock(ticket);
-  if (blocked) return { ...receipt, outcome: "skipped", why: blocked };
+  if (blocked) {
+    // A crash after the final stamp may leave a stale file. Only our own completed
+    // write-up, in the same episode, proves this intent can be retired.
+    if (!dryRun && blocked === "already lifecycle:triaged") {
+      try {
+        const path = intentPath(ticket);
+        const done = readIntent(path, ticket);
+        if (done && (ticket.comments ?? []).some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} ${done.size} ${done.intent_id.slice(0, 8)}]`))) {
+          const episode = await currentTriageEpisode(ticket, opts);
+          if (episode.ok && episodeValue(episode.startMs) === done.episode) clearIntent(path);
+        }
+      } catch { /* Leave uncertain state for inspection, never turn a skip into a write. */ }
+    }
+    return { ...receipt, outcome: "skipped", why: blocked };
+  }
+
+  const pendingPath = intentPath(ticket);
+  let pending;
+  try { pending = readIntent(pendingPath, ticket); }
+  catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_unreadable", error: err.message }; }
+  if (pending && !dryRun) {
+    const episode = await currentTriageEpisode(ticket, opts);
+    let current;
+    try { if (!episode.ok) throw new Error(episode.why); current = episodeValue(episode.startMs); }
+    catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
+    if (current !== pending.episode) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "pending child intent belongs to a different triage episode" };
+    if (pending.project_path !== resolve(projectPath)) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "pending child intent belongs to a different project binding" };
+    const again = px(["show", ref], { cwd: projectPath, session });
+    if (!again.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: again.error };
+    ticket = again.ticket;
+    const late = triageBlock(ticket);
+    if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
+    const finalEpisode = await currentTriageEpisode(ticket, opts);
+    try {
+      if (!finalEpisode.ok || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode changed");
+    } catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
+    const replayMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
+    if (ticket.id !== pending.ticket_id || ticket.project !== pending.board || ticket.ref !== pending.ref || replayMode !== pending.mode || (replayMode === "epic" && epicHandle(ticket.label_names) !== pending.handle) || resolve(scopeRepo(homePath, ticket.label_names)) !== pending.project_path) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket identity or project binding changed" };
+    const applied = applyProposal(ticket, pending.proposal, pending.size, { projectPath, session, triageId: pending.intent_id, policy, mode: pending.mode, intent: pending });
+    if (applied.outcome === "triaged") {
+      try { clearIntent(pendingPath); } catch (err) { applied.warnings = [...(applied.warnings ?? []), `intent cleanup: ${err.message}`]; }
+    }
+    return { ...receipt, size: pending.size, mode: pending.mode, intent_replayed: true, ...applied };
+  }
 
   // ---- size -------------------------------------------------------------------------------
   // An epic container is never sized for dispatch: it gets the XL workflow's planning pass.
@@ -681,6 +796,12 @@ export async function runTriage(opts) {
   let escalations = escalationsUsed(ticket);
   if (escalations) receipt.escalations_before = escalations;
   for (;;) {
+    let startingEpisode = null;
+    if (!dryRun && childRule(policy, size, mode)) {
+      const episode = await currentTriageEpisode(ticket, opts);
+      try { if (!episode.ok) throw new Error(episode.why); startingEpisode = episodeValue(episode.startMs); }
+      catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
+    }
     const caps = policy.sizes[size];
     const nonce = randomUUID().replace(/-/g, "").slice(0, 12);
     // Admission: the pack shrinks until one call fits the budget; the turns are what the budget affords.
@@ -768,7 +889,33 @@ export async function runTriage(opts) {
       const asked = px(["attention", ref, "-m", proposal.question], { cwd: projectPath, session });
       return { ...receipt, outcome: asked.ok ? "needs_input" : "failed", ...(asked.ok ? {} : { error_code: "apply_failed", error: asked.error }) };
     }
-    return { ...receipt, ...applyProposal(ticket, proposal, size, { projectPath, session, triageId: opts.triageId, policy, mode }) };
+    let intent = null;
+    if (proposal.subtasks?.length && childRule(policy, size, mode)) {
+      const episode = await currentTriageEpisode(ticket, opts);
+      let episodeStart;
+      try { if (!episode.ok) throw new Error(episode.why); episodeStart = episodeValue(episode.startMs); }
+      catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_unreadable", error: err.message }; }
+      if (episodeStart !== startingEpisode) return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: "triage episode changed while generating proposal" };
+      // Close the gap between the episode read and the first child mutation.
+      const final = px(["show", ref], { cwd: projectPath, session });
+      if (!final.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: final.error };
+      ticket = final.ticket;
+      const finalBlock = triageBlock(ticket);
+      if (finalBlock) return { ...receipt, outcome: "skipped", why: `changed during triage: ${finalBlock}` };
+      const finalEpisode = await currentTriageEpisode(ticket, opts);
+      try { if (!finalEpisode.ok || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode changed"); }
+      catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
+      const actualMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
+      if (ticket.id !== shownIdentity.id || ticket.project !== shownIdentity.project || ticket.ref !== shownIdentity.ref || actualMode !== mode || (mode === "epic" && epicHandle(ticket.label_names) !== epicHandle(again.ticket.label_names)) || scopeRepo(homePath, ticket.label_names) !== projectPath) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket scope or container identity changed during triage" };
+      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
+      try { saveIntent(pendingPath, intent); }
+      catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_write_failed", error: err.message }; }
+    }
+    const applied = applyProposal(ticket, proposal, size, { projectPath, session, triageId: intent?.intent_id ?? opts.triageId, policy, mode, intent });
+    if (intent && applied.outcome === "triaged") {
+      try { clearIntent(pendingPath); } catch (err) { applied.warnings = [...(applied.warnings ?? []), `intent cleanup: ${err.message}`]; }
+    }
+    return { ...receipt, ...applied };
   }
 }
 
@@ -786,21 +933,20 @@ export function epicHandle(labels) {
 }
 
 /**
- * File the proposal's children through px. Each is idempotent on krebs-triage:<parent id>:<title
- * hash> (a re-run with the same child adopts rather than duplicates), filed in the rule's state with its size. A child of an
+ * File the proposal's children through px. A persisted intent uses its UUID and child index as the
+ * key; direct callers without an intent use the legacy parent/title key. Pilot verifies the payload
+ * on adoption. A child of an
  * L/XL ticket blocks the parent (so the dispatch guard's "no open blocking relation" holds the
  * parent until its children are done); an epic container's stories join the epic instead (the
  * epic is a container and is never dispatched). Returns {children, errors}.
  */
-export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", projectPath, session, pxImpl = px }) {
-  const rule = childRule(policy, size, mode);
+export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", projectPath, session, pxImpl = px, intent = null }) {
+  const rule = intent?.rule ?? childRule(policy, size, mode);
   const children = [];
   const errors = [];
   if (!rule) return { children, errors };
   const verb = rule.state === "todo" ? "todo" : "backlog";
-  const handle = mode === "epic" ? epicHandle(ticket.label_names) : null;
-  const existing = ticket.sub_issues ?? [];
-  const normalize = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const handle = mode === "epic" ? (intent ? intent.handle : epicHandle(ticket.label_names)) : null;
   const seenRefs = new Set();
   const proposedRefs = new Set();
   const linkChild = (child) => {
@@ -815,22 +961,10 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     children.push(child);
   };
   (proposal.subtasks ?? []).forEach((t, i) => {
-    const matches = existing.filter((c) => normalize(c.name) === normalize(t.title));
-    if (matches.length > 1 || (matches.length && !matches[0].ref)) {
-      errors.push(`child ${i + 1} ${t.title}: existing child identity ambiguous`);
-      return;
-    }
-    if (matches.length) {
-      if (proposedRefs.has(matches[0].ref)) errors.push(`child ${i + 1} ${t.title}: duplicate child ref ${matches[0].ref}`);
-      else {
-        proposedRefs.add(matches[0].ref);
-        linkChild({ ref: matches[0].ref, title: t.title, size: t.size, adopted: true });
-      }
-      return;
-    }
-    // Keyed on the title, not the position: px refuses a reused key with a different payload, and a
-    // retry's model answer may order or word its children differently.
-    const key = `krebs-triage:${ticket.id}:${createHash("sha1").update(t.title.toLowerCase()).digest("hex").slice(0, 12)}`;
+    // Only Pilot's keyed create establishes ownership; title equality is not provenance.
+    const key = intent
+      ? `krebs-triage:${ticket.id}:${intent.intent_id}:${i}`
+      : `krebs-triage:${ticket.id}:${createHash("sha1").update(t.title.toLowerCase()).digest("hex").slice(0, 12)}`;
     const args = [verb, "create", t.title, "--idempotency-key", key, "--idempotency-source", "krebs-triage",
       "-d", `${t.why || t.title}\n\nFiled by triage of ${ticket.ref} (${mode === "epic" ? "epic story" : `${size} subtask`}).`];
     if (mode !== "epic" || !handle) args.push("--parent", ticket.ref);
@@ -848,11 +982,6 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     proposedRefs.add(childRef);
     linkChild({ ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) });
   });
-  // A retry's model may omit children already visible in the pack. They still block the parent.
-  if (rule.blocks_parent) for (const c of existing) {
-    if (!c.ref) errors.push(`existing child ${c.name ?? "(unnamed)"}: no ref returned`);
-    else linkChild({ ref: c.ref, title: c.name, size: c.size, adopted: true });
-  }
   if (handle && children.length) {
     const joined = pxImpl(["epic", "add", ticket.ref, ...children.map((c) => c.ref)], { cwd: projectPath, session });
     if (!joined.ok) errors.push(`epic add: ${joined.error}`);
@@ -867,7 +996,7 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
  * the idempotency keys adopt what landed). An XL's planning page goes into a thin description,
  * else into its own marked comment.
  */
-export function applyProposal(ticket, proposal, size, { projectPath, session, triageId, pxImpl = px, policy = null, mode = "ticket" }) {
+export function applyProposal(ticket, proposal, size, { projectPath, session, triageId, pxImpl = px, policy = null, mode = "ticket", intent = null }) {
   const ref = ticket.ref;
   const writes = [];
   const errors = [];
@@ -880,10 +1009,12 @@ export function applyProposal(ticket, proposal, size, { projectPath, session, tr
   const marker = `[${RUNNER_VERSION} ${ref} ${size}${triageId ? ` ${triageId.slice(0, 8)}` : ""}]`;
   const comments = ticket.comments ?? [];
   // A prior write-up is not evidence that every dependency is present.
-  const already = comments.some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
+  const already = comments.some((c) => intent
+    ? String(c.text ?? "").includes(marker)
+    : String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
   let children = [];
-  if (policy && (proposal.subtasks?.length || (childRule(policy, size, mode)?.blocks_parent && ticket.sub_issues?.length))) {
-    const filed = fileChildren(ticket, proposal, size, { policy, mode, projectPath, session, pxImpl });
+  if (policy && proposal.subtasks?.length) {
+    const filed = fileChildren(ticket, proposal, size, { policy, mode, projectPath, session, pxImpl, intent });
     children = filed.children;
     writes.push({ what: "children", ok: !filed.errors.length, refs: children.map((c) => c.ref) });
     if (filed.errors.length) return { outcome: "failed", error_code: "apply_failed", error: filed.errors.join("; "), writes, children };
