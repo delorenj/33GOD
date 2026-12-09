@@ -415,9 +415,9 @@ export function writeUp(proposal, size, marker, { children = [] } = {}) {
 // ---- receipts -----------------------------------------------------------------------------
 
 /**
- * Root (and child) tokens of a session, from the profile's state.db: input + cache + output.
- * session_model_usage is preferred: it also carries the auxiliary calls (a title generation)
- * that the sessions row leaves out; the sessions row is the fallback.
+ * Read Hermes' normalized session and auxiliary counters. These are aggregates, not
+ * evidence that every provider attempt reported usage: the gateway can retry internally.
+ * Return null on an unavailable or inconsistent snapshot rather than guessing.
  */
 export function sessionTokens(profile, sessionId, home = homedir()) {
   if (!sessionId) return null;
@@ -426,22 +426,39 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
   let con;
   try {
     con = new DatabaseSync(db, { readOnly: true });
-    const q = `select id, coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
-                      coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, coalesce(tool_call_count,0) tools, model
-               from sessions where id = ? or parent_session_id = ?`;
-    const rows = con.prepare(q).all(sessionId, sessionId);
+    const q = `with recursive descendants(id) as (
+                 select id from sessions where id = ?
+                 union select s.id from sessions s join descendants d on s.parent_session_id = d.id
+               )
+               select id, input_tokens i, cache_read_tokens cr, cache_write_tokens cw,
+                      output_tokens o, api_call_count calls, tool_call_count tools, model
+               from sessions where id in (select id from descendants)`;
+    const rows = con.prepare(q).all(sessionId);
     if (!rows.length) return null;
-    const sum = (xs, k) => xs.reduce((n, r) => n + Number(r[k] ?? 0), 0);
+    const sum = (xs, k) => xs.reduce((n, r) => n + Number(r[k]), 0);
+    const valid = (r) => ["i", "cr", "cw", "o", "calls"].every((k) => Number.isSafeInteger(r[k]) && r[k] >= 0);
     let usage = [];
     try {
       const ids = rows.map((r) => r.id);
-      usage = con.prepare(`select coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
-                                  coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, task, model
+      usage = con.prepare(`select session_id, input_tokens i, cache_read_tokens cr, cache_write_tokens cw,
+                                  output_tokens o, api_call_count calls, task, model
                            from session_model_usage where session_id in (${ids.map(() => "?").join(",")})`).all(...ids);
     } catch {
-      usage = [];
+      return null;
     }
-    const src = usage.length ? usage : rows;
+    if (!rows.every(valid) || !usage.every(valid)) return null;
+    // The per-model table contains main and auxiliary deltas. Gateway absolute session
+    // counters may contain main calls absent from that table: reconcile per session,
+    // never pick one source for the entire tree or add both copies of main usage.
+    const main = usage.filter((u) => !u.task);
+    const aux = usage.filter((u) => u.task);
+    const src = [];
+    for (const row of rows) {
+      const modelRows = main.filter((u) => u.session_id === row.id);
+      if (modelRows.length && ["i", "cr", "cw", "o", "calls"].some((k) => sum(modelRows, k) > row[k])) return null;
+      src.push(row);
+    }
+    src.push(...aux);
     let runtime = null;
     try {
       const head = con.prepare("select model_config from sessions where id = ?").get(sessionId);
@@ -451,6 +468,9 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
     }
     const served = [...new Set((usage.length ? usage.filter((u) => !u.task) : rows).map((r) => r.model).filter(Boolean))];
     return {
+      input: sum(src, "i"),
+      cache_read: sum(src, "cr"),
+      cache_write: sum(src, "cw"),
       input_side: sum(src, "i") + sum(src, "cr") + sum(src, "cw"),
       output: sum(src, "o"),
       total: sum(src, "i") + sum(src, "cr") + sum(src, "cw") + sum(src, "o"),
@@ -598,6 +618,7 @@ export function scopeRepo(home, labels = []) {
 
 export async function runTriage(opts) {
   const { projectPath: homePath, ref, profile, dryRun = false, noJev = false } = opts;
+  const { pxImpl = px, runHermesImpl = runHermes, tokensImpl = sessionTokens, loadPolicyImpl = loadPolicy } = opts.dependencies ?? {};
   let projectPath = homePath;
   const session = (opts.triageId ?? opts.commandId ?? "manual").slice(0, 8);
   const receipt = {
@@ -607,13 +628,13 @@ export async function runTriage(opts) {
   };
   let policy;
   try {
-    policy = loadPolicy();
+    policy = loadPolicyImpl();
   } catch (err) {
     return { ...receipt, outcome: "failed", error_code: "policy_unavailable", error: err.message };
   }
   receipt.policy = { version: policy.version, digest: policy.digest };
 
-  const shown = px(["show", ref], { cwd: projectPath, session });
+  const shown = pxImpl(["show", ref], { cwd: projectPath, session });
   if (!shown.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: shown.error };
   let ticket = shown.ticket;
   receipt.ticket_id ??= ticket.id;
@@ -662,9 +683,9 @@ export async function runTriage(opts) {
   receipt.size_source = sizeSource;
 
   // ---- context the packs share --------------------------------------------------------------
-  const schema = px(["schema", "export"], { cwd: projectPath, session });
+  const schema = pxImpl(["schema", "export"], { cwd: projectPath, session });
   const boardLabels = (schema.labels ?? []).map((l) => l.name).filter((n) => n && !/^(?:lifecycle:|agent:|repo:)/i.test(n));
-  const listed = px(["task", "list"], { cwd: projectPath, session });
+  const listed = pxImpl(["task", "list"], { cwd: projectPath, session });
   const neighbours = (listed.issues ?? [])
     .filter((i) => i.id !== ticket.id && (i.state_group === "unstarted" || i.state_group === "started"))
     .sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")))
@@ -678,11 +699,16 @@ export async function runTriage(opts) {
 
   // ---- run, escalating at most once per episode ---------------------------------------------
   let escalatedFrom = null;
+  const runBudget = policy.sizes[size].token_budget;
+  let spent = 0;
+  receipt.budget = { limit: runBudget, spent: 0, remaining: runBudget, complete: true };
   // Escalations already spent on this ticket survive a retry: they are its own escalate comments.
   let escalations = escalationsUsed(ticket);
   if (escalations) receipt.escalations_before = escalations;
   for (;;) {
     const caps = policy.sizes[size];
+    const remaining = runBudget - spent;
+    if (remaining <= 0) return { ...receipt, outcome: "failed", error_code: "token_budget", error: `run budget exhausted: ${spent}/${runBudget} tokens` };
     const nonce = randomUUID().replace(/-/g, "").slice(0, 12);
     // Admission: the pack shrinks until one call fits the budget; the turns are what the budget affords.
     let trim = 0;
@@ -692,37 +718,45 @@ export async function runTriage(opts) {
     for (;;) {
       pack = buildPack(ticket, size, policy, { projectPath, boardLabels, neighbours, projectJson, trim });
       prompt = buildPrompt(policy, size, { key: ticket.ref, pack, escalatedFrom, nonce, mode });
-      adm = admission(policy, size, prompt.length);
+      adm = admission(policy, size, prompt.length, Math.min(caps.token_budget, remaining));
       if (adm.ok || trim >= 3) break;
       trim++;
     }
     const queryFile = join(tmpdir(), `krebs-triage-${ticket.id}-${size}-${nonce}.txt`);
     const argv = hermesArgv(policy, size, { profile, queryFile, maxTurns: adm.turns });
-    const planned = { route: caps.route, max_turns: adm.turns, policy_max_turns: caps.max_turns, token_budget: caps.token_budget, per_call_estimate: adm.per_call, pack_trim: trim, wall_seconds: caps.wall_seconds };
+    const planned = { route: caps.route, max_turns: adm.turns, policy_max_turns: caps.max_turns, token_budget: runBudget, budget_before: remaining, per_call_estimate: adm.per_call, pack_trim: trim, wall_seconds: caps.wall_seconds };
     if (dryRun) {
       const servable = routeServable(profile, caps.route);
       return { ...receipt, outcome: adm.ok && servable.ok ? "planned" : "failed", ...(adm.ok ? (servable.ok ? {} : { error_code: "route_unavailable", error: servable.why }) : { error_code: "budget_admission" }), ...planned, argv: [HERMES, ...argv], prompt_chars: prompt.length, pack_keys: Object.keys(pack), comments_in_pack: pack.ticket.comments?.length ?? 0, prompt: opts.showPrompt ? prompt : undefined };
     }
-    if (!adm.ok) return { ...receipt, outcome: "failed", error_code: "budget_admission", error: `one ${size} call (~${adm.per_call} tokens) does not fit the ${caps.token_budget} budget even with the pack trimmed` };
+    if (!adm.ok) return { ...receipt, outcome: "failed", error_code: spent ? "token_budget" : "budget_admission", error: `one ${size} call (~${adm.per_call} tokens) does not fit the remaining ${remaining} tokens even with the pack trimmed` };
     // The size's model role is a cap like the others: a route the profile's key cannot call would be
     // served silently by the fallback chain, so it is refused before any spend.
     const servable = routeServable(profile, caps.route);
     if (!servable.ok) return { ...receipt, outcome: "failed", error_code: "route_unavailable", error: servable.why, runs: [...receipt.runs, { size, mode, ...planned }] };
     writeFileSync(queryFile, prompt, "utf8");
-    const res = await runHermes(argv, { wallSeconds: caps.wall_seconds, cwd: projectPath, profile, nonce, budget: caps.token_budget, pollMs: (policy.budget?.poll_seconds ?? 2) * 1000 });
-    rmSync(queryFile, { force: true });
-    const tokens = sessionTokens(profile, res.session);
+    let res;
+    try {
+      res = await runHermesImpl(argv, { wallSeconds: caps.wall_seconds, cwd: projectPath, profile, nonce, budget: remaining, pollMs: (policy.budget?.poll_seconds ?? 2) * 1000 });
+    } finally {
+      rmSync(queryFile, { force: true });
+    }
+    const tokens = tokensImpl(profile, res.session);
+    const usable = tokens && Number.isSafeInteger(tokens.total) && tokens.total > 0 && Number.isSafeInteger(tokens.calls) && tokens.calls > 0;
+    if (usable) spent += tokens.total;
+    receipt.budget = { limit: runBudget, spent: usable ? spent : null, known_spent: spent, remaining: usable ? Math.max(0, runBudget - spent) : null, complete: Boolean(usable) };
     const honoured = routeHonoured(caps.route, tokens);
     const run = {
       size, mode, ...planned, nonce,
       session_id: res.session, exit: res.code, killed: res.killed, stop_reason: res.stop_reason, interrupted: res.interrupted?.ok ?? null,
-      wall_ms: res.wall_ms, tokens, over_budget: tokens ? tokens.total > caps.token_budget : null, prompt_chars: prompt.length,
+      wall_ms: res.wall_ms, tokens, accounting: usable ? "reported" : "unavailable", spent_after: usable ? spent : null, over_budget: usable ? spent > runBudget : null, prompt_chars: prompt.length,
       comments_in_pack: pack.ticket.comments?.length ?? 0,
       served_model: tokens?.served_models?.join(",") || tokens?.model || null, route_honoured: honoured,
     };
     receipt.runs.push(run);
     if (honoured === false) receipt.route_fallback = { planned: caps.route, served: run.served_model };
-    if (res.stop_reason === "token_budget") return { ...receipt, outcome: "failed", error_code: "token_budget", error: `stopped at ${tokens?.total ?? res.peak_tokens} tokens (budget ${caps.token_budget})` };
+    if (!usable) return { ...receipt, outcome: "failed", error_code: "accounting_failure", error: "model attempt ended without interpretable usage; no further model work permitted" };
+    if (res.stop_reason === "token_budget" || spent >= runBudget) return { ...receipt, outcome: "failed", error_code: "token_budget", error: `run budget exhausted: ${spent}/${runBudget} tokens` };
     if (res.stop_reason) return { ...receipt, outcome: "failed", error_code: "wall_clock", error: `stopped at ${caps.wall_seconds}s` };
     if (res.code !== 0 || !res.stdout.trim()) {
       const tail = res.stderr.trim().split("\n").slice(-3).join(" ");
@@ -737,7 +771,7 @@ export async function runTriage(opts) {
     const proposal = checked.proposal;
 
     // Re-read before any write: a person may have moved, held or triaged it meanwhile.
-    const again = px(["show", ref], { cwd: projectPath, session });
+    const again = pxImpl(["show", ref], { cwd: projectPath, session });
     if (!again.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: again.error };
     ticket = again.ticket;
     const late = triageBlock(ticket);
@@ -752,9 +786,9 @@ export async function runTriage(opts) {
         escalations++;
         const note = `[${RUNNER_VERSION} ${ticket.ref} escalate] ${size} -> ${next}: ${proposal.escalate_reason || "the triage found more scope than its size"}`;
         // The marker comment is what counts the escalation across retries, so it is always posted.
-        px(["comment", ref, "-m", note], { cwd: projectPath, session });
+        pxImpl(["comment", ref, "-m", note], { cwd: projectPath, session });
         // A size the sizer wrote is ours to raise; a person's or agent's size is left as it is.
-        if (sizeSource !== "existing" && sizeSource !== "forced") px(["estimate", ref, next], { cwd: projectPath, session });
+        if (sizeSource !== "existing" && sizeSource !== "forced") pxImpl(["estimate", ref, next], { cwd: projectPath, session });
         escalatedFrom = size;
         size = next;
         receipt.escalated_from = escalatedFrom;
@@ -762,14 +796,14 @@ export async function runTriage(opts) {
         continue;
       }
       const why = `[${RUNNER_VERSION} ${ticket.ref}] triage at ${size} asked to escalate again (${proposal.escalate_reason || "no reason given"}); parked instead of looping. Re-size it (px estimate ${ticket.ref} <SIZE>) and remove lifecycle:needs-input.`;
-      const parked = px(["attention", ref, "-m", why], { cwd: projectPath, session });
+      const parked = pxImpl(["attention", ref, "-m", why], { cwd: projectPath, session });
       return { ...receipt, outcome: "parked", why, ok_write: parked.ok };
     }
     if (proposal.verdict === "needs_input") {
-      const asked = px(["attention", ref, "-m", proposal.question], { cwd: projectPath, session });
+      const asked = pxImpl(["attention", ref, "-m", proposal.question], { cwd: projectPath, session });
       return { ...receipt, outcome: asked.ok ? "needs_input" : "failed", ...(asked.ok ? {} : { error_code: "apply_failed", error: asked.error }) };
     }
-    return { ...receipt, ...applyProposal(ticket, proposal, size, { projectPath, session, triageId: opts.triageId, policy, mode }) };
+    return { ...receipt, ...applyProposal(ticket, proposal, size, { projectPath, session, triageId: opts.triageId, policy, mode, pxImpl }) };
   }
 }
 
@@ -900,9 +934,12 @@ function parseArgs(argv) {
 
 /** Journal triage.end (only for a krebs-launched run) and append the receipt. */
 export function recordEnd(result, { journalPath = defaultJournalPath(), agentId } = {}) {
-  const total = result.runs?.reduce((n, r) => n + (r.tokens?.total ?? 0), 0) ?? 0;
-  const calls = result.runs?.reduce((n, r) => n + (r.tokens?.calls ?? 0), 0) ?? 0;
-  const final = { ...result, tokens_total: total, calls_total: calls };
+  const complete = (result.runs ?? []).every((r) => r.accounting !== "unavailable" && r.tokens && Number.isSafeInteger(r.tokens.total) && Number.isSafeInteger(r.tokens.calls));
+  const knownTotal = (result.runs ?? []).reduce((n, r) => n + (Number.isSafeInteger(r.tokens?.total) ? r.tokens.total : 0), 0);
+  const knownCalls = (result.runs ?? []).reduce((n, r) => n + (Number.isSafeInteger(r.tokens?.calls) ? r.tokens.calls : 0), 0);
+  const total = complete ? knownTotal : null;
+  const calls = complete ? knownCalls : null;
+  const final = { ...result, tokens_total: total, calls_total: calls, known_tokens_total: knownTotal, known_calls_total: knownCalls, accounting_complete: complete };
   if (!result.dry_run) {
     try {
       const dir = triageStateDir();

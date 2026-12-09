@@ -394,16 +394,27 @@ const next = q.shift();
 fs.writeFileSync(F, JSON.stringify(q));
 fs.appendFileSync(${JSON.stringify(join(dir, "argv.log"))}, process.argv.slice(2).join(" ") + "\\n");
 const qf = process.argv[process.argv.indexOf("--query-file") + 1];
+const { DatabaseSync } = require("node:sqlite");
+const dbPath = ${JSON.stringify(join(dir, ".hermes/profiles/fake-pm/state.db"))};
+const db = new DatabaseSync(dbPath);
+db.prepare("insert into sessions values (?,?,?,?,?,?,?,?,?,?)").run("fake-" + q.length, null, "fake", null, 100, 0, 0, 10, 1, 0);
+db.close();
 fs.appendFileSync(${JSON.stringify(join(dir, "prompts.log"))}, fs.readFileSync(qf, "utf8") + "\\n<<<END>>>\\n");
 process.stdout.write(JSON.stringify(next) + "\\n");
 process.stderr.write("session_id: fake-" + q.length + "\\n");
 `);
   chmodSync(fakePx, 0o755);
   chmodSync(fakeHermes, 0o755);
+  const profileDir = join(dir, ".hermes/profiles/fake-pm");
+  mkdirSync(profileDir, { recursive: true });
+  const db = new DatabaseSync(join(profileDir, "state.db"));
+  db.exec(`create table sessions (id text, parent_session_id text, model text, model_config text, input_tokens int, cache_read_tokens int, cache_write_tokens int, output_tokens int, api_call_count int, tool_call_count int);
+           create table session_model_usage (session_id text, model text, task text, input_tokens int, cache_read_tokens int, cache_write_tokens int, output_tokens int, api_call_count int);`);
+  db.close();
   const run = () => {
     const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL("../triage-runner.mjs", import.meta.url)), "--project-path", dir, "--ref", ticket.ref, "--profile", "fake-pm", "--no-jev"], {
       encoding: "utf8",
-      env: { ...process.env, TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
+      env: { ...process.env, HOME: dir, TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
     });
     return { result: JSON.parse(r.stdout.trim().split("\n").pop()), state: JSON.parse(readFileSync(state, "utf8")), argv: readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n"), prompts: readFileSync(join(dir, "prompts.log"), "utf8").split("\n<<<END>>>\n").filter(Boolean) };
   };

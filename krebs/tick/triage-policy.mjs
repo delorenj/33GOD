@@ -101,13 +101,13 @@ export function sizeUp(size) {
  * run gets min(max_turns, budget / per_call) turns, so the budget, not a hopeful max_turns, bounds
  * it; turns < 1 means the prompt alone would not fit and the caller must shrink the pack or refuse.
  */
-export function admission(policy, size, promptChars) {
+export function admission(policy, size, promptChars, budget = policy.sizes[size].token_budget) {
   const p = policy.sizes[size];
   const b = { ...BUDGET_DEFAULTS, ...(policy.budget ?? {}) };
   const reserve = p.output_reserve ?? Math.round(p.token_budget / 20);
   const perCall = b.preamble_tokens + Math.ceil(promptChars / b.chars_per_token) + reserve;
-  const turns = Math.min(p.max_turns, Math.floor(p.token_budget / perCall));
-  return { per_call: perCall, turns, budget: p.token_budget, ok: turns >= 1 };
+  const turns = Math.min(p.max_turns, Math.floor(Math.max(0, budget) / perCall));
+  return { per_call: perCall, turns, budget, ok: turns >= 1 };
 }
 
 /**
