@@ -368,9 +368,8 @@ export function validateProposal(raw, size, policy, boardLabels = [], { mode = "
     .map((l) => known.get(l));
   const big = size === "L" || size === "XL";
   const rule = big ? childRule(policy, size, mode) : null;
-  // A subtask an existing sub-issue already covers is not filed twice.
-  const have = new Set(existingChildren.map((c) => String(c).replace(/\s+/g, " ").trim().toLowerCase()));
-  const subtasks = subtasksOf(raw.subtasks, rule).filter((t) => !have.has(t.title.toLowerCase()));
+  // Keep proposed children on retry: matching existing children must still have their blockers reconciled.
+  const subtasks = subtasksOf(raw.subtasks, rule);
   const proposal = {
     verdict,
     summary: String(raw.summary ?? "").trim().slice(0, 1500),
@@ -797,10 +796,38 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
   const rule = childRule(policy, size, mode);
   const children = [];
   const errors = [];
-  if (!rule || !proposal.subtasks?.length) return { children, errors };
+  if (!rule) return { children, errors };
   const verb = rule.state === "todo" ? "todo" : "backlog";
   const handle = mode === "epic" ? epicHandle(ticket.label_names) : null;
-  proposal.subtasks.forEach((t, i) => {
+  const existing = ticket.sub_issues ?? [];
+  const normalize = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const seenRefs = new Set();
+  const proposedRefs = new Set();
+  const linkChild = (child) => {
+    if (seenRefs.has(child.ref)) return;
+    seenRefs.add(child.ref);
+    if (rule.blocks_parent) {
+      const linked = pxImpl(["link", "add", child.ref, ticket.ref, "--blocks"], { cwd: projectPath, session });
+      const l = linked.link;
+      child.blocks_parent = Boolean(linked.ok && l?.verified === true && l.dry_run === false && l.type === "blocks" && l.from?.ref === child.ref && l.to?.ref === ticket.ref);
+      if (!child.blocks_parent) errors.push(`${child.ref} blocks ${ticket.ref}: ${linked.error ?? "relation not confirmed"}`);
+    }
+    children.push(child);
+  };
+  (proposal.subtasks ?? []).forEach((t, i) => {
+    const matches = existing.filter((c) => normalize(c.name) === normalize(t.title));
+    if (matches.length > 1 || (matches.length && !matches[0].ref)) {
+      errors.push(`child ${i + 1} ${t.title}: existing child identity ambiguous`);
+      return;
+    }
+    if (matches.length) {
+      if (proposedRefs.has(matches[0].ref)) errors.push(`child ${i + 1} ${t.title}: duplicate child ref ${matches[0].ref}`);
+      else {
+        proposedRefs.add(matches[0].ref);
+        linkChild({ ref: matches[0].ref, title: t.title, size: t.size, adopted: true });
+      }
+      return;
+    }
     // Keyed on the title, not the position: px refuses a reused key with a different payload, and a
     // retry's model answer may order or word its children differently.
     const key = `krebs-triage:${ticket.id}:${createHash("sha1").update(t.title.toLowerCase()).digest("hex").slice(0, 12)}`;
@@ -814,14 +841,18 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
       errors.push(`child ${i + 1} ${t.title}: ${made.error ?? "no ref returned"}`);
       return;
     }
-    const child = { ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) };
-    if (rule.blocks_parent) {
-      const linked = pxImpl(["link", "add", childRef, ticket.ref, "--blocks"], { cwd: projectPath, session });
-      child.blocks_parent = Boolean(linked.ok);
-      if (!linked.ok) errors.push(`${childRef} blocks ${ticket.ref}: ${linked.error}`);
+    if (proposedRefs.has(childRef)) {
+      errors.push(`child ${i + 1} ${t.title}: duplicate child ref ${childRef}`);
+      return;
     }
-    children.push(child);
+    proposedRefs.add(childRef);
+    linkChild({ ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) });
   });
+  // A retry's model may omit children already visible in the pack. They still block the parent.
+  if (rule.blocks_parent) for (const c of existing) {
+    if (!c.ref) errors.push(`existing child ${c.name ?? "(unnamed)"}: no ref returned`);
+    else linkChild({ ref: c.ref, title: c.name, size: c.size, adopted: true });
+  }
   if (handle && children.length) {
     const joined = pxImpl(["epic", "add", ticket.ref, ...children.map((c) => c.ref)], { cwd: projectPath, session });
     if (!joined.ok) errors.push(`epic add: ${joined.error}`);
@@ -848,12 +879,10 @@ export function applyProposal(ticket, proposal, size, { projectPath, session, tr
   };
   const marker = `[${RUNNER_VERSION} ${ref} ${size}${triageId ? ` ${triageId.slice(0, 8)}` : ""}]`;
   const comments = ticket.comments ?? [];
-  // An earlier run of this triage got past its children (they are filed before the comment): a retry
-  // after a partial apply finishes the rest and never files a second set.
+  // A prior write-up is not evidence that every dependency is present.
   const already = comments.some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
   let children = [];
-  if (already && proposal.subtasks?.length) writes.push({ what: "children", ok: true, skipped: "filed by an earlier run" });
-  else if (policy && proposal.subtasks?.length) {
+  if (policy && (proposal.subtasks?.length || (childRule(policy, size, mode)?.blocks_parent && ticket.sub_issues?.length))) {
     const filed = fileChildren(ticket, proposal, size, { policy, mode, projectPath, session, pxImpl });
     children = filed.children;
     writes.push({ what: "children", ok: !filed.errors.length, refs: children.map((c) => c.ref) });

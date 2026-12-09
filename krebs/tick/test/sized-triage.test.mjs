@@ -229,8 +229,10 @@ test("validation: L splits into 2..6 subtasks or none; XL needs a planning page 
   // Already split (a re-triage): existing sub-issues are not filed again, and no new split is required.
   const re = validateProposal({ verdict: "triaged", acceptance_criteria: ac, planning_doc: "p", subtasks: ["s1"] }, "XL", POLICY_SHAPE, [], { existingChildren: ["s1", "s2"] });
   assert.equal(re.ok, true);
-  assert.deepEqual(re.proposal.subtasks, []);
+  assert.deepEqual(re.proposal.subtasks.map((t) => t.title), ["s1"], "existing children remain available for reconciliation");
 });
+
+const confirmedLink = (a) => ({ ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } });
 
 test("children: idempotent per parent and index, each blocks the parent; epic stories join the epic instead", () => {
   const calls = [];
@@ -238,7 +240,7 @@ test("children: idempotent per parent and index, each blocks the parent; epic st
   const pxImpl = (args) => {
     calls.push(args.join(" "));
     if (args[1] === "create") return { ok: true, ref: `T-${++n}`, adopted: false };
-    return { ok: true };
+    return args[0] === "link" ? confirmedLink(args) : { ok: true };
   };
   const ticket = { ref: "T-1", id: "parent-uuid", label_names: [] };
   const proposal = { subtasks: [{ title: "api", why: "the endpoint", size: "M" }, { title: "ui", why: "", size: null }] };
@@ -272,7 +274,7 @@ test("applier: an L files its children before the write-up and the stamp; a fail
   const proposal = { verdict: "triaged", summary: "s", acceptance_criteria: ["a"], scope_in: [], scope_out: [], test_notes: [], risks: [], labels_add: [], priority: null, subtasks: [{ title: "a" }, { title: "b" }], plan_outline: [], planning_doc: "" };
   const calls = [];
   let n = 0;
-  const pxImpl = (args) => (calls.push(args.join(" ")), args[1] === "create" ? { ok: true, ref: `T-${++n + 1}` } : { ok: true });
+  const pxImpl = (args) => (calls.push(args.join(" ")), args[1] === "create" ? { ok: true, ref: `T-${++n + 1}` } : args[0] === "link" ? confirmedLink(args) : { ok: true });
   const r = applyProposal(ticket, proposal, "L", { projectPath: "/x", pxImpl, policy: POLICY_SHAPE });
   assert.equal(r.outcome, "triaged");
   assert.deepEqual(r.children.map((c) => c.ref), ["T-2", "T-3"]);
@@ -287,12 +289,12 @@ test("applier: an L files its children before the write-up and the stamp; a fail
   assert.ok(!failing.some((c) => c.includes("lifecycle:triaged")), "no stamp: the next tick retries and the keys adopt what landed");
   // An XL with a full description: the planning page is its own marked comment.
   const xlCalls = [];
-  const xl = applyProposal(ticket, { ...proposal, planning_doc: "# Plan\nphases" }, "XL", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (xlCalls.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: "T-9" } : { ok: true }) });
+  const xl = applyProposal(ticket, { ...proposal, planning_doc: "# Plan\nphases" }, "XL", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (xlCalls.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: `T-${xlCalls.filter((c) => c.startsWith("backlog create")).length + 1}` } : a[0] === "link" ? confirmedLink(a) : { ok: true }) });
   assert.equal(xl.outcome, "triaged");
   assert.ok(xlCalls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
   // A retry after a partial apply (the triage comment landed, a label did not): no second set of children.
   const retry = [];
-  const r3 = applyProposal({ ...ticket, comments: [{ text: "[triage:v1 T-1 L abcd1234] earlier" }] }, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (retry.push(a.join(" ")), { ok: true }) });
+  const r3 = applyProposal({ ...ticket, sub_issues: [{ ref: "T-2", name: "a" }, { ref: "T-3", name: "b" }], comments: [{ text: "[triage:v1 T-1 L abcd1234] earlier" }] }, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (retry.push(a.join(" ")), a[0] === "link" ? confirmedLink(a) : { ok: true }) });
   assert.equal(r3.outcome, "triaged");
   assert.ok(!retry.some((c) => c.includes(" create ")));
   assert.equal(retry.at(-1), "label add T-1 lifecycle:triaged");
@@ -382,6 +384,7 @@ else if (a[0] === "estimate") { t.size = a[2]; out = { ok: true, estimate: { cha
 else if (a[0] === "attention") { t.label_names.push("lifecycle:needs-input"); t.comments.push({ text: flag("-m") }); }
 else if (a[0] === "label" && a[1] === "add") t.label_names.push(a[3]);
 else if (a[1] === "create") out = { ok: true, ref: "T-" + st.next++, adopted: false };
+else if (a[0] === "link") out = { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } };
 fs.writeFileSync(S, JSON.stringify(st));
 process.stdout.write(JSON.stringify(out));
 `);
