@@ -304,6 +304,25 @@ function lock(ticketId, wallSeconds) {
   }
 }
 
+/**
+ * The sizer's write: px estimate --if-unset (an existing size always wins). A board made after
+ * the fleet-wide `px estimate setup --all --apply` (pj init and the PM hiring scripts create
+ * boards straight through Plane's API, not px board create) has no t-shirt scheme yet: px
+ * refuses with no_scheme, so the scheme is provisioned here, once, and the write retried. Every
+ * new board gets estimates the first time one of its tickets is triaged. Returns {wrote, provisioned}.
+ */
+export function writeSize(ref, size, message, { projectPath, session, pxImpl = px } = {}) {
+  const args = ["estimate", ref, size, "--if-unset", "-m", message];
+  let wrote = pxImpl(args, { cwd: projectPath, session });
+  let provisioned = null;
+  if (!wrote.ok && wrote.code === "no_scheme") {
+    const setup = pxImpl(["estimate", "setup", "--apply"], { cwd: projectPath, session });
+    provisioned = setup.ok ? setup.setup?.boards?.[0]?.action ?? "ok" : `failed: ${setup.error ?? "unknown"}`;
+    if (setup.ok) wrote = pxImpl(args, { cwd: projectPath, session });
+  }
+  return { wrote, provisioned };
+}
+
 // ---- the run ------------------------------------------------------------------------------
 
 export async function runTriage(opts) {
@@ -345,7 +364,8 @@ export async function runTriage(opts) {
     receipt.sizer = { version: SIZER_VERSION, size: sized.size, source: sized.source, floor: sized.floor, basis: sized.basis, jev: sized.jev?.size ? { size: sized.jev.size, confidence: sized.jev.confidence, model: sized.jev.model, latency_ms: sized.jev.latency_ms } : { error: sized.jev?.error ?? null } };
     if (!dryRun) {
       const marker = `[${SIZER_VERSION} ${opts.triageId ?? ticket.id}]`;
-      const wrote = px(["estimate", ref, size, "--if-unset", "-m", `${marker} ${sized.basis}`], { cwd: projectPath, session });
+      const { wrote, provisioned } = writeSize(ref, size, `${marker} ${sized.basis}`, { projectPath, session });
+      if (provisioned) receipt.scheme_provisioned = provisioned;
       if (wrote.ok && wrote.estimate) {
         if (!wrote.estimate.changed && wrote.estimate.size) {
           // Someone sized it between our read and our write: their size wins.
@@ -412,6 +432,9 @@ export async function runTriage(opts) {
     ticket = again.ticket;
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
+    // A size someone set while the model ran is theirs: an escalation must not overwrite it.
+    const nowSized = ticket.size === "XXL" ? "XL" : ticket.size;
+    if (sizeSource !== "existing" && sizeSource !== "forced" && nowSized && nowSized !== size) sizeSource = "existing";
 
     if (proposal.verdict === "escalate") {
       const up = sizeUp(size);
