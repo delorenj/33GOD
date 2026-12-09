@@ -35,7 +35,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journal.mjs";
 import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
@@ -690,8 +690,8 @@ export function epicHandle(labels) {
 }
 
 /**
- * File the proposal's children through px. Each is idempotent on krebs-triage:<parent id>:<i>
- * (a re-run adopts rather than duplicates), filed in the rule's state with its size. A child of an
+ * File the proposal's children through px. Each is idempotent on krebs-triage:<parent id>:<title
+ * hash> (a re-run with the same child adopts rather than duplicates), filed in the rule's state with its size. A child of an
  * L/XL ticket blocks the parent (so the dispatch guard's "no open blocking relation" holds the
  * parent until its children are done); an epic container's stories join the epic instead (the
  * epic is a container and is never dispatched). Returns {children, errors}.
@@ -704,7 +704,10 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
   const verb = rule.state === "todo" ? "todo" : "backlog";
   const handle = mode === "epic" ? epicHandle(ticket.label_names) : null;
   proposal.subtasks.forEach((t, i) => {
-    const args = [verb, "create", t.title, "--idempotency-key", `krebs-triage:${ticket.id}:${i}`, "--idempotency-source", "krebs-triage",
+    // Keyed on the title, not the position: px refuses a reused key with a different payload, and a
+    // retry's model answer may order or word its children differently.
+    const key = `krebs-triage:${ticket.id}:${createHash("sha1").update(t.title.toLowerCase()).digest("hex").slice(0, 12)}`;
+    const args = [verb, "create", t.title, "--idempotency-key", key, "--idempotency-source", "krebs-triage",
       "-d", `${t.why || t.title}\n\nFiled by triage of ${ticket.ref} (${mode === "epic" ? "epic story" : `${size} subtask`}).`];
     if (mode !== "epic" || !handle) args.push("--parent", ticket.ref);
     if (t.size) args.push("--size", t.size);
@@ -747,15 +750,18 @@ export function applyProposal(ticket, proposal, size, { projectPath, session, tr
     return r;
   };
   const marker = `[${RUNNER_VERSION} ${ref} ${size}${triageId ? ` ${triageId.slice(0, 8)}` : ""}]`;
+  const comments = ticket.comments ?? [];
+  // An earlier run of this triage got past its children (they are filed before the comment): a retry
+  // after a partial apply finishes the rest and never files a second set.
+  const already = comments.some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
   let children = [];
-  if (policy && proposal.subtasks?.length) {
+  if (already && proposal.subtasks?.length) writes.push({ what: "children", ok: true, skipped: "filed by an earlier run" });
+  else if (policy && proposal.subtasks?.length) {
     const filed = fileChildren(ticket, proposal, size, { policy, mode, projectPath, session, pxImpl });
     children = filed.children;
     writes.push({ what: "children", ok: !filed.errors.length, refs: children.map((c) => c.ref) });
     if (filed.errors.length) return { outcome: "failed", error_code: "apply_failed", error: filed.errors.join("; "), writes, children };
   }
-  const comments = ticket.comments ?? [];
-  const already = comments.some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
   const body = writeUp(proposal, size, marker, { children });
   const thin = String(ticket.description_text ?? "").trim().length < THIN_DESCRIPTION;
   const plan = size === "XL" && proposal.planning_doc ? proposal.planning_doc : "";

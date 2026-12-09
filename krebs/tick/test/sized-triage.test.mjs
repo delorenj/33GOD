@@ -244,9 +244,14 @@ test("children: idempotent per parent and index, each blocks the parent; epic st
   const { children, errors } = fileChildren(ticket, proposal, "L", { policy: POLICY_SHAPE, pxImpl });
   assert.deepEqual(errors, []);
   assert.deepEqual(children.map((c) => c.ref), ["T-11", "T-12"]);
-  assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:0 --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1 --size M$/);
+  assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1 --size M$/);
   assert.equal(calls[1], "link add T-11 T-1 --blocks");
-  assert.match(calls[2], /^todo create ui --idempotency-key krebs-triage:parent-uuid:1 /);
+  assert.match(calls[2], /^todo create ui --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} /);
+  // The key follows the title, not the position: a retry that reorders its children adopts them.
+  const key = (c) => c.match(/--idempotency-key (\S+)/)[1];
+  const again = [];
+  fileChildren(ticket, { subtasks: [proposal.subtasks[1], proposal.subtasks[0]] }, "L", { policy: POLICY_SHAPE, pxImpl: (a) => (again.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: "T-99", adopted: true } : { ok: true }) });
+  assert.equal(key(again[0]), key(calls[2]));
   assert.ok(!calls[2].includes("--size"));
   // XL stories land in Backlog.
   calls.length = 0;
@@ -284,6 +289,12 @@ test("applier: an L files its children before the write-up and the stamp; a fail
   const xl = applyProposal(ticket, { ...proposal, planning_doc: "# Plan\nphases" }, "XL", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (xlCalls.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: "T-9" } : { ok: true }) });
   assert.equal(xl.outcome, "triaged");
   assert.ok(xlCalls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
+  // A retry after a partial apply (the triage comment landed, a label did not): no second set of children.
+  const retry = [];
+  const r3 = applyProposal({ ...ticket, comments: [{ text: "[triage:v1 T-1 L abcd1234] earlier" }] }, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (retry.push(a.join(" ")), { ok: true }) });
+  assert.equal(r3.outcome, "triaged");
+  assert.ok(!retry.some((c) => c.includes(" create ")));
+  assert.equal(retry.at(-1), "label add T-1 lifecycle:triaged");
 });
 
 test("escalation: one size up once per episode, counted from the ticket's own comments; a second request parks", () => {
