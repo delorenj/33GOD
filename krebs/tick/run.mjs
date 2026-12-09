@@ -857,7 +857,7 @@ export async function runTick({
     // 3b. Catch-up triage candidates (published after every scope has ticked).
     {
       const nowMs = started.getTime();
-      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs);
+      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics: Boolean(launchTriage) });
       const fresh = [];
       const toPark = []; // {kind, t, attempts, lastAt}: the episode has used every attempt
       for (const t of candidates) {
@@ -1118,7 +1118,7 @@ export async function runTick({
       return;
     }
     const nowMs = started.getTime();
-    const why = (kind === "review" ? reviewGuard(live, nowMs, reviewMinAgeMs) : triageGuard(live, nowMs, triageMinAgeMs)) ?? (live.updatedAt !== t.updatedAt ? "changed since the listing (new version; next tick)" : null);
+    const why = (kind === "review" ? reviewGuard(live, nowMs, reviewMinAgeMs) : triageGuard(live, nowMs, triageMinAgeMs, { epics: Boolean(launchTriage) })) ?? (live.updatedAt !== t.updatedAt ? "changed since the listing (new version; next tick)" : null);
     if (why) {
       entry.result = "skipped";
       entry.why = `changed since the listing: ${why}`;
@@ -1242,7 +1242,7 @@ export async function runTick({
         continue;
       }
       const owner = fleet.resolveFleetAgentForBoard(registry, board, "", ticket.labels);
-      const why = triageGuard(ticket, started.getTime(), triageMinAgeMs) ?? (owner.matchedBy === "board" && owner.agentId === scope.agentId ? null : "moved to another scope");
+      const why = triageGuard(ticket, started.getTime(), triageMinAgeMs, { epics: Boolean(launchTriage) }) ?? (owner.matchedBy === "board" && owner.agentId === scope.agentId ? null : "moved to another scope");
       if (why) {
         entry.result = "skipped";
         entry.why = `changed since the listing: ${why}`;
@@ -1271,7 +1271,7 @@ export async function runTick({
       // Sized triage (the triage skill hub): the runner sizes the ticket, runs its size's capped one-shot and
       // applies the proposal; it journals triage.end with the same command id when it finishes.
       try {
-        const res = await launchTriage({ commandId, triageId, agentId: route.agentId, profile: route.profileName || route.agentId, boardId: board, workspace: ws, ticketId: ticket.id, key: ticket.key, projectPath: route.projectPath });
+        const res = await launchTriage({ commandId, triageId, agentId: route.agentId, profile: route.profileName || route.agentId, boardId: board, workspace: ws, ticketId: ticket.id, key: ticket.key, projectPath: route.projectPath, journalPath: journal.path ?? null });
         entry.result = "published";
         entry.executor = "sized-cli";
         entry.unit = res?.unit ?? null;

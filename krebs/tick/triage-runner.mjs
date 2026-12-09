@@ -3,21 +3,27 @@
 //
 //   node tick/triage-runner.mjs --project-path DIR --ref KEY --profile PM-PROFILE
 //        [--command-id ID --triage-id ID --agent-id ID --board-id UUID --ticket-id UUID]
-//        [--size XS|S|M|L|XL] [--no-jev] [--dry-run] [--json]
+//        [--size XS|S|M|L|XL] [--no-jev] [--dry-run] [--json] [--journal PATH]
 //
 // krebs tick starts it detached (systemd-run --user) for every Todo ticket it would
 // have triaged through the gateway. Steps:
-//   1. read the ticket live (px show); stop on a hold, lifecycle:human, triaged, or not Todo
+//   1. read the ticket live (px show); stop on a hold, lifecycle:human, triaged, or not Todo.
+//      An epic container (label epic / epic:<slug>) is planned with the XL workflow.
 //   2. size it unless it already has a size (an existing size always wins): Jev plus
-//      structural floors (triage-size.mjs), written with px estimate --if-unset plus a
-//      one-line basis comment
+//      structural floors (triage-size.mjs, thresholds from the hub's fitted `sizer` block),
+//      written with px estimate --if-unset plus a one-line basis comment
 //   3. build the size's bounded context pack and prompt (triage-policy.mjs, from the
-//      triage skill hub), and run ONE capped Hermes one-shot: the size's model route,
-//      max turns, toolsets `todo` (no terminal, file, MCP or delegation), killed at the
-//      size's wall clock
+//      triage skill hub), admit it against the size's token budget (the turns the budget
+//      affords; the pack shrinks first), and run ONE capped Hermes one-shot at the gateway:
+//      the size's model route, those turns, toolsets `todo` (no terminal, file, MCP or
+//      delegation). The token gate reads the session's usage while it runs and interrupts
+//      the gateway session at the budget; the wall clock interrupts it too
 //   4. parse and validate the JSON proposal; escalate one size up at most once per
-//      episode; apply through px: triage comment (marker-idempotent), thin-description
-//      rewrite, existing labels, priority, then lifecycle:triaged LAST
+//      episode (counted from the ticket's own escalation comments, so a retry cannot
+//      escalate again; a second request parks it); apply through px: L/XL child tickets
+//      (idempotent, each blocking the parent), the planning page, the triage comment
+//      (marker-idempotent), thin-description rewrite, existing labels, priority, then
+//      lifecycle:triaged LAST
 //   5. journal triage.end (outcome, tokens, session) and append a receipt
 //
 // --dry-run reads only: no size write, no model call, no ticket write; it prints the
@@ -29,9 +35,11 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journal.mjs";
+import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
-import { buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
+import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
 
 export const RUNNER_VERSION = "triage:v1";
 export const HOLD_LABELS = ["lifecycle:needs-input", "lifecycle:blocked", "agent:failed", "lifecycle:human", "agent:working"];
@@ -40,6 +48,12 @@ const PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
 const THIN_DESCRIPTION = 200;
 const HERMES = process.env.TRIAGE_HERMES_BIN || join(homedir(), ".local", "bin", "hermes");
 const PX = process.env.TRIAGE_PX_BIN || "px";
+const HERMES_PYTHON = process.env.TRIAGE_HERMES_PYTHON || join(homedir(), ".hermes", "hermes-agent", "venv", "bin", "python");
+const INTERRUPT = fileURLToPath(new URL("./hermes-interrupt.py", import.meta.url));
+/** Provider-outage stderr: an HTTP 429/5xx status, a rate limit, an overloaded or unreachable upstream. */
+export const OUTAGE = /\b(?:HTTP[ /]?(?:429|5\d\d)|(?:status|code)[ =:]+(?:429|5\d\d)|rate.?limit(?:ed)?|overloaded|ECONNREFUSED|ECONNRESET|provider (?:is )?unavailable|service unavailable|bad gateway|gateway time-?out)\b/i;
+/** After this many outage-ended runs of one ticket in a day, an outage counts as an attempt (so a persistent failure that only looks like one still parks). */
+export const OUTAGE_GRACE = 3;
 
 export function triageStateDir(env = process.env) {
   return env.TRIAGE_STATE_DIR || join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "triage");
@@ -106,9 +120,13 @@ export function specExcerpts(text, projectPath, budget) {
   return out;
 }
 
-/** The size's bounded context pack: only what its workflow allows. */
-export function buildPack(ticket, size, policy, { projectPath, boardLabels = [], neighbours = [], projectJson = null }) {
-  const p = policy.sizes[size].pack;
+/**
+ * The size's bounded context pack: only what its workflow allows. `trim` sheds the optional parts
+ * when the budget gate needs a smaller prompt: 1 drops spec excerpts, 2 the README, 3 neighbours.
+ */
+export function buildPack(ticket, size, policy, { projectPath, boardLabels = [], neighbours = [], projectJson = null, trim = 0 }) {
+  const full = policy.sizes[size].pack;
+  const p = { ...full, spec_chars: trim >= 1 ? 0 : full.spec_chars, readme_chars: trim >= 2 ? 0 : full.readme_chars, neighbours: trim >= 3 ? 0 : full.neighbours };
   const pack = {
     ticket: {
       key: ticket.ref,
@@ -139,35 +157,87 @@ export function buildPack(ticket, size, policy, { projectPath, boardLabels = [],
 
 // ---- the model call -----------------------------------------------------------------------
 
-/** Run the capped one-shot; kill the process group at the wall clock. */
-export function runHermes(argv, { wallSeconds, cwd, spawnImpl = spawn }) {
+/** Ask the gateway to stop a session's running turn (hermes-interrupt.py); {ok, ...}. */
+export function interruptSession(profile, sessionId, { spawnImpl = spawnSync } = {}) {
+  if (!profile || !sessionId) return { ok: false, error: "no session" };
+  const r = spawnImpl(HERMES_PYTHON, [INTERRUPT, profile, sessionId], { encoding: "utf8", timeout: 30_000 });
+  try {
+    return JSON.parse(String(r.stdout ?? "").trim().split("\n").pop());
+  } catch {
+    return { ok: false, error: String(r.stderr ?? r.error ?? "interrupt failed").trim().slice(0, 300) };
+  }
+}
+
+/** The session a run's prompt opened, found by its nonce in the first user message (the -Q client prints the id only at the end). */
+export function findSession(profile, nonce, home = homedir()) {
+  if (!profile || !nonce) return null;
+  const db = join(home, ".hermes", "profiles", profile, "state.db");
+  if (!existsSync(db)) return null;
+  let con;
+  try {
+    con = new DatabaseSync(db, { readOnly: true });
+    const row = con.prepare("select session_id from messages where role = 'user' and content like ? order by id desc limit 1").get(`%run ${nonce})%`);
+    return row?.session_id ?? null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      con?.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * Run the capped one-shot. Two stops, both at the GATEWAY (killing the client only detaches it):
+ * the wall clock, and the token gate, which reads the session's usage every `pollMs` and
+ * interrupts once it reaches `budget` (the overshoot is the one call in flight).
+ */
+export function runHermes(argv, { wallSeconds, cwd, spawnImpl = spawn, profile = null, nonce = null, budget = null, pollMs = 2000,
+  tokensImpl = sessionTokens, findImpl = findSession, interruptImpl = interruptSession } = {}) {
   return new Promise((done) => {
     const started = Date.now();
     const child = spawnImpl(HERMES, argv, { cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PX_AGENT_CLIENT: "krebs-triage" } });
     let stdout = "";
     let stderr = "";
-    let killed = false;
+    let stopReason = null;
+    let session = null;
+    let interrupted = null;
+    let peak = 0;
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
-    const timer = setTimeout(() => {
-      killed = true;
+    const signal = (sig) => {
       try {
-        process.kill(-child.pid, "SIGTERM");
+        process.kill(-child.pid, sig);
       } catch {
         // already gone
       }
-      setTimeout(() => {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          // already gone
-        }
-      }, 5000).unref();
-    }, wallSeconds * 1000);
+    };
+    const stop = (why) => {
+      if (stopReason) return;
+      stopReason = why;
+      session ??= findImpl(profile, nonce);
+      interrupted = interruptImpl(profile, session);
+      // The interrupted client exits by itself; a client that hangs is killed (the turn is already stopped).
+      setTimeout(() => signal("SIGTERM"), 15_000).unref();
+      setTimeout(() => signal("SIGKILL"), 25_000).unref();
+    };
+    const timer = setTimeout(() => stop("wall_clock"), wallSeconds * 1000);
+    const gate = budget
+      ? setInterval(() => {
+          session ??= findImpl(profile, nonce);
+          if (!session) return;
+          const t = tokensImpl(profile, session);
+          if (t) peak = Math.max(peak, t.total);
+          if (t && t.total >= budget) stop("token_budget");
+        }, pollMs)
+      : null;
     child.on("close", (code) => {
       clearTimeout(timer);
-      const session = stderr.match(/session_id:\s*(\S+)/)?.[1] ?? stdout.match(/session_id:\s*(\S+)/)?.[1] ?? null;
-      done({ code, killed, stdout, stderr, session, wall_ms: Date.now() - started });
+      if (gate) clearInterval(gate);
+      const named = stderr.match(/session_id:\s*(\S+)/)?.[1] ?? stdout.match(/session_id:\s*(\S+)/)?.[1] ?? null;
+      done({ code, killed: Boolean(stopReason), stop_reason: stopReason, interrupted, stdout, stderr, session: named ?? session ?? findImpl(profile, nonce), wall_ms: Date.now() - started, peak_tokens: peak });
     });
   });
 }
@@ -199,8 +269,34 @@ export function extractJson(text) {
 
 const strings = (v, max) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x?.title ? `${x.title}${x.why ? ` - ${x.why}` : ""}` : JSON.stringify(x))).map((x) => x.trim()).filter(Boolean).slice(0, max) : []);
 
+/** The children rule of a size (policy.children) or, for an epic container, the epic rule. */
+export function childRule(policy, size, mode = "ticket") {
+  if (mode === "epic") {
+    const e = policy.epic_containers ?? {};
+    return { state: e.stories_state ?? "backlog", min: e.min ?? 2, max: e.max ?? 12, max_size: e.max_size ?? "L", blocks_parent: false, epic: true };
+  }
+  return policy.children?.[size] ?? null;
+}
+
+/** Structured subtasks: [{title, why, size}] capped by the rule; a size is clamped below the parent's. */
+export function subtasksOf(raw, rule) {
+  if (!rule || !Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const x of raw) {
+    const title = String(typeof x === "string" ? x : x?.title ?? "").replace(/\s+/g, " ").trim().slice(0, 180);
+    if (!title || seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    const want = String(x?.size ?? "").toUpperCase();
+    const size = SIZES.includes(want) ? SIZES[Math.min(SIZES.indexOf(want), SIZES.indexOf(rule.max_size))] : null;
+    out.push({ title, why: String(x?.why ?? "").trim().slice(0, 1500), size });
+    if (out.length >= rule.max) break;
+  }
+  return out;
+}
+
 /** Validate a proposal against its size; returns {ok, proposal} or {ok:false, why}. */
-export function validateProposal(raw, size, policy, boardLabels = []) {
+export function validateProposal(raw, size, policy, boardLabels = [], { mode = "ticket", existingChildren = [] } = {}) {
   if (!raw || typeof raw !== "object") return { ok: false, why: "no JSON object in the answer" };
   const verdict = String(raw.verdict ?? "").toLowerCase().replace(/-/g, "_");
   if (verdict === "needs_input") {
@@ -222,6 +318,10 @@ export function validateProposal(raw, size, policy, boardLabels = []) {
     .filter((l) => !/^(?:lifecycle:|agent:|repo:)/.test(l) && known.has(l))
     .map((l) => known.get(l));
   const big = size === "L" || size === "XL";
+  const rule = big ? childRule(policy, size, mode) : null;
+  // A subtask an existing sub-issue already covers is not filed twice.
+  const have = new Set(existingChildren.map((c) => String(c).replace(/\s+/g, " ").trim().toLowerCase()));
+  const subtasks = subtasksOf(raw.subtasks, rule).filter((t) => !have.has(t.title.toLowerCase()));
   const proposal = {
     verdict,
     summary: String(raw.summary ?? "").trim().slice(0, 1500),
@@ -232,16 +332,24 @@ export function validateProposal(raw, size, policy, boardLabels = []) {
     risks: size === "XS" || size === "S" ? [] : strings(raw.risks, big ? 6 : 2),
     labels_add: [...new Set(labels)].slice(0, 5),
     priority: PRIORITIES.has(String(raw.priority ?? "").toLowerCase()) ? String(raw.priority).toLowerCase() : null,
-    subtasks: big ? strings(raw.subtasks, 12) : [],
+    subtasks,
     plan_outline: size === "XL" ? strings(raw.plan_outline, 12) : [],
+    planning_doc: size === "XL" ? String(raw.planning_doc ?? "").trim().slice(0, 20_000) : "",
   };
-  if (size === "XL" && !proposal.subtasks.length && !proposal.plan_outline.length) return { ok: false, why: "XL needs a plan outline or a story breakdown" };
+  if (rule && subtasks.length && subtasks.length < rule.min && !existingChildren.length) {
+    return { ok: false, why: `${size} splits into ${rule.min}..${rule.max} subtasks or none (got ${subtasks.length})` };
+  }
+  if (size === "XL" && !proposal.plan_outline.length && !proposal.planning_doc) return { ok: false, why: "XL needs a planning page (planning_doc or plan_outline)" };
+  if (size === "XL" && subtasks.length < (rule?.min ?? 2) && !existingChildren.length) return { ok: false, why: "XL needs a story breakdown" };
   return { ok: true, proposal };
 }
 
 /** The triage write-up: plain text with px-friendly lists (px keeps - lists and # headings). */
-export function writeUp(proposal, size, marker) {
+export function writeUp(proposal, size, marker, { children = [] } = {}) {
   const sec = (title, items, numbered = false) => (items?.length ? [`${title}:`, ...items.map((x, i) => (numbered ? `${i + 1}. ${x}` : `- ${x}`)), ""] : []);
+  const kids = children.length
+    ? children.map((c) => `${c.ref ?? "(not filed)"} ${c.title}${c.size ? ` (${c.size})` : ""}`)
+    : (proposal.subtasks ?? []).map((t) => `${t.title}${t.size ? ` (${t.size})` : ""}${t.why ? ` - ${t.why}` : ""}`);
   return [
     marker,
     proposal.summary ? `${proposal.summary}\n` : "",
@@ -251,13 +359,17 @@ export function writeUp(proposal, size, marker) {
     ...sec("Test notes", proposal.test_notes),
     ...sec("Risks", proposal.risks),
     ...sec(size === "XL" ? "Planning outline" : "Plan", proposal.plan_outline),
-    ...sec(size === "XL" ? "Story breakdown (proposed; the PM files them)" : "Proposed subtasks (the PM splits)", proposal.subtasks),
+    ...sec(size === "XL" ? "Stories (filed in Backlog; each blocks this ticket)" : "Subtasks (filed; this ticket waits for them)", kids),
   ].join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 // ---- receipts -----------------------------------------------------------------------------
 
-/** Root (and descendant) tokens of a session, from the profile's state.db: input + cache + output. */
+/**
+ * Root (and child) tokens of a session, from the profile's state.db: input + cache + output.
+ * session_model_usage is preferred: it also carries the auxiliary calls (a title generation)
+ * that the sessions row leaves out; the sessions row is the fallback.
+ */
 export function sessionTokens(profile, sessionId, home = homedir()) {
   if (!sessionId) return null;
   const db = join(home, ".hermes", "profiles", profile, "state.db");
@@ -265,20 +377,32 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
   let con;
   try {
     con = new DatabaseSync(db, { readOnly: true });
-    const q = `select coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
+    const q = `select id, coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
                       coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, coalesce(tool_call_count,0) tools, model
                from sessions where id = ? or parent_session_id = ?`;
     const rows = con.prepare(q).all(sessionId, sessionId);
     if (!rows.length) return null;
-    const sum = (k) => rows.reduce((n, r) => n + Number(r[k] ?? 0), 0);
+    const sum = (xs, k) => xs.reduce((n, r) => n + Number(r[k] ?? 0), 0);
+    let usage = [];
+    try {
+      const ids = rows.map((r) => r.id);
+      usage = con.prepare(`select coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
+                                  coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, task
+                           from session_model_usage where session_id in (${ids.map(() => "?").join(",")})`).all(...ids);
+    } catch {
+      usage = [];
+    }
+    const src = usage.length ? usage : rows;
     return {
-      input_side: sum("i") + sum("cr") + sum("cw"),
-      output: sum("o"),
-      total: sum("i") + sum("cr") + sum("cw") + sum("o"),
-      calls: sum("calls"),
-      tool_calls: sum("tools"),
+      input_side: sum(src, "i") + sum(src, "cr") + sum(src, "cw"),
+      output: sum(src, "o"),
+      total: sum(src, "i") + sum(src, "cr") + sum(src, "cw") + sum(src, "o"),
+      calls: sum(src, "calls"),
+      aux_calls: usage.filter((u) => u.task).reduce((n, u) => n + Number(u.calls ?? 0), 0),
+      tool_calls: sum(rows, "tools"),
       sessions: rows.length,
       model: rows[0].model ?? null,
+      source: usage.length ? "session_model_usage" : "sessions",
     };
   } catch {
     return null;
@@ -289,6 +413,28 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
       // ignore
     }
   }
+}
+
+/** Escalations this ticket already used: the runner's own escalation comments (they survive a retry). */
+export function escalationsUsed(ticket) {
+  const mark = `[${RUNNER_VERSION} ${ticket.ref} escalate]`;
+  return (ticket.comments ?? []).filter((c) => String(c.text ?? "").includes(mark)).length;
+}
+
+/** Outage-ended runs of this ticket in the last day, from the receipts (OUTAGE_GRACE turns them into attempts). */
+export function recentOutages(ticketId, { dir = triageStateDir(), nowMs = Date.now() } = {}) {
+  const file = join(dir, "receipts.jsonl");
+  if (!ticketId || !existsSync(file)) return 0;
+  let n = 0;
+  for (const line of readFileSync(file, "utf8").split("\n").slice(-2000)) {
+    try {
+      const r = JSON.parse(line);
+      if (r.ticket_id === ticketId && r.error_code === PROVIDER_UNAVAILABLE_CAUSE && nowMs - Date.parse(r.ts) < 86_400_000) n++;
+    } catch {
+      // a torn line
+    }
+  }
+  return n;
 }
 
 function lock(ticketId, wallSeconds) {
@@ -349,19 +495,25 @@ export async function runTriage(opts) {
   if (blocked) return { ...receipt, outcome: "skipped", why: blocked };
 
   // ---- size -------------------------------------------------------------------------------
+  // An epic container is never sized for dispatch: it gets the XL workflow's planning pass.
+  const mode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
+  receipt.mode = mode;
   let size;
   let sizeSource;
-  if (opts.size) {
+  if (mode === "epic") {
+    size = "XL";
+    sizeSource = "container";
+  } else if (opts.size) {
     size = opts.size;
     sizeSource = "forced";
   } else if (ticket.size) {
     size = ticket.size === "XXL" ? "XL" : ticket.size;
     sizeSource = "existing";
   } else {
-    const sized = await sizeTicket(ticket, { jev: noJev ? false : undefined });
+    const sized = await sizeTicket(ticket, { jev: noJev ? false : undefined, sizer: policy.sizer ?? undefined });
     size = sized.size;
     sizeSource = sized.source;
-    receipt.sizer = { version: SIZER_VERSION, size: sized.size, source: sized.source, floor: sized.floor, basis: sized.basis, jev: sized.jev?.size ? { size: sized.jev.size, confidence: sized.jev.confidence, model: sized.jev.model, latency_ms: sized.jev.latency_ms } : { error: sized.jev?.error ?? null } };
+    receipt.sizer = { version: SIZER_VERSION, thresholds: policy.sizer?.version ?? "default", size: sized.size, source: sized.source, floor: sized.floor, basis: sized.basis, jev: sized.jev?.size ? { size: sized.jev.size, confidence: sized.jev.confidence, model: sized.jev.model, latency_ms: sized.jev.latency_ms } : { error: sized.jev?.error ?? null } };
     if (!dryRun) {
       const marker = `[${SIZER_VERSION} ${opts.triageId ?? ticket.id}]`;
       const { wrote, provisioned } = writeSize(ref, size, `${marker} ${sized.basis}`, { projectPath, session });
@@ -395,34 +547,54 @@ export async function runTriage(opts) {
     projectJson = null;
   }
 
-  // ---- run, escalating at most once ---------------------------------------------------------
+  // ---- run, escalating at most once per episode ---------------------------------------------
   let escalatedFrom = null;
-  let escalations = 0;
+  // Escalations already spent on this ticket survive a retry: they are its own escalate comments.
+  let escalations = escalationsUsed(ticket);
+  if (escalations) receipt.escalations_before = escalations;
   for (;;) {
     const caps = policy.sizes[size];
-    const pack = buildPack(ticket, size, policy, { projectPath, boardLabels, neighbours, projectJson });
-    const prompt = buildPrompt(policy, size, { key: ticket.ref, pack, escalatedFrom });
-    const queryFile = join(tmpdir(), `krebs-triage-${ticket.id}-${size}-${process.pid}.txt`);
-    const argv = hermesArgv(policy, size, { profile, queryFile });
-    if (dryRun) {
-      return { ...receipt, outcome: "planned", route: caps.route, max_turns: caps.max_turns, token_budget: caps.token_budget, wall_seconds: caps.wall_seconds, argv: [HERMES, ...argv], prompt_chars: prompt.length, pack_keys: Object.keys(pack), prompt: opts.showPrompt ? prompt : undefined };
+    const nonce = randomUUID().replace(/-/g, "").slice(0, 12);
+    // Admission: the pack shrinks until one call fits the budget; the turns are what the budget affords.
+    let trim = 0;
+    let pack;
+    let prompt;
+    let adm;
+    for (;;) {
+      pack = buildPack(ticket, size, policy, { projectPath, boardLabels, neighbours, projectJson, trim });
+      prompt = buildPrompt(policy, size, { key: ticket.ref, pack, escalatedFrom, nonce, mode });
+      adm = admission(policy, size, prompt.length);
+      if (adm.ok || trim >= 3) break;
+      trim++;
     }
+    const queryFile = join(tmpdir(), `krebs-triage-${ticket.id}-${size}-${nonce}.txt`);
+    const argv = hermesArgv(policy, size, { profile, queryFile, maxTurns: adm.turns });
+    const planned = { route: caps.route, max_turns: adm.turns, policy_max_turns: caps.max_turns, token_budget: caps.token_budget, per_call_estimate: adm.per_call, pack_trim: trim, wall_seconds: caps.wall_seconds };
+    if (dryRun) {
+      return { ...receipt, outcome: adm.ok ? "planned" : "failed", ...(adm.ok ? {} : { error_code: "budget_admission" }), ...planned, argv: [HERMES, ...argv], prompt_chars: prompt.length, pack_keys: Object.keys(pack), prompt: opts.showPrompt ? prompt : undefined };
+    }
+    if (!adm.ok) return { ...receipt, outcome: "failed", error_code: "budget_admission", error: `one ${size} call (~${adm.per_call} tokens) does not fit the ${caps.token_budget} budget even with the pack trimmed` };
     writeFileSync(queryFile, prompt, "utf8");
-    const res = await runHermes(argv, { wallSeconds: caps.wall_seconds, cwd: projectPath });
+    const res = await runHermes(argv, { wallSeconds: caps.wall_seconds, cwd: projectPath, profile, nonce, budget: caps.token_budget, pollMs: (policy.budget?.poll_seconds ?? 2) * 1000 });
     rmSync(queryFile, { force: true });
     const tokens = sessionTokens(profile, res.session);
     const run = {
-      size, route: caps.route, max_turns: caps.max_turns, token_budget: caps.token_budget, wall_seconds: caps.wall_seconds,
-      session_id: res.session, exit: res.code, killed: res.killed, wall_ms: res.wall_ms, tokens,
-      over_budget: tokens ? tokens.total > caps.token_budget : null, prompt_chars: prompt.length,
+      size, mode, ...planned, nonce,
+      session_id: res.session, exit: res.code, killed: res.killed, stop_reason: res.stop_reason, interrupted: res.interrupted?.ok ?? null,
+      wall_ms: res.wall_ms, tokens, over_budget: tokens ? tokens.total > caps.token_budget : null, prompt_chars: prompt.length,
     };
     receipt.runs.push(run);
-    if (res.killed) return { ...receipt, outcome: "failed", error_code: "wall_clock", error: `killed at ${caps.wall_seconds}s` };
+    if (res.stop_reason === "token_budget") return { ...receipt, outcome: "failed", error_code: "token_budget", error: `stopped at ${tokens?.total ?? res.peak_tokens} tokens (budget ${caps.token_budget})` };
+    if (res.stop_reason) return { ...receipt, outcome: "failed", error_code: "wall_clock", error: `stopped at ${caps.wall_seconds}s` };
     if (res.code !== 0 || !res.stdout.trim()) {
-      const provider = /\b(?:429|5\d\d|rate.?limit|overloaded|provider|unavailable|ECONNRE)/i.test(res.stderr);
-      return { ...receipt, outcome: "failed", error_code: provider ? PROVIDER_UNAVAILABLE_CAUSE : "model_failed", error: res.stderr.trim().split("\n").slice(-2).join(" ").slice(0, 400) };
+      const tail = res.stderr.trim().split("\n").slice(-3).join(" ");
+      // An outage does not count as an attempt, but only OUTAGE_GRACE times a day per ticket:
+      // a failure that merely looks like one cannot retry forever.
+      const outage = OUTAGE.test(tail) && recentOutages(receipt.ticket_id) < OUTAGE_GRACE;
+      return { ...receipt, outcome: "failed", error_code: outage ? PROVIDER_UNAVAILABLE_CAUSE : "model_failed", error: tail.slice(0, 400) };
     }
-    const checked = validateProposal(extractJson(res.stdout), size, policy, boardLabels);
+    const existingChildren = (ticket.sub_issues ?? []).map((c) => c.name);
+    const checked = validateProposal(extractJson(res.stdout), size, policy, boardLabels, { mode, existingChildren });
     if (!checked.ok) return { ...receipt, outcome: "failed", error_code: "invalid_proposal", error: checked.why };
     const proposal = checked.proposal;
 
@@ -437,14 +609,14 @@ export async function runTriage(opts) {
     if (sizeSource !== "existing" && sizeSource !== "forced" && nowSized && nowSized !== size) sizeSource = "existing";
 
     if (proposal.verdict === "escalate") {
-      const up = sizeUp(size);
-      if (escalations < policy.escalations && up && SIZES.indexOf(proposal.escalate_to) >= SIZES.indexOf(up)) {
+      const next = decideEscalation({ size, escalations, allowed: policy.escalations, mode, to: proposal.escalate_to });
+      if (next) {
         escalations++;
-        const next = up; // one size up, never a jump
         const note = `[${RUNNER_VERSION} ${ticket.ref} escalate] ${size} -> ${next}: ${proposal.escalate_reason || "the triage found more scope than its size"}`;
+        // The marker comment is what counts the escalation across retries, so it is always posted.
+        px(["comment", ref, "-m", note], { cwd: projectPath, session });
         // A size the sizer wrote is ours to raise; a person's or agent's size is left as it is.
-        if (sizeSource !== "existing" && sizeSource !== "forced") px(["estimate", ref, next, "-m", note], { cwd: projectPath, session });
-        else px(["comment", ref, "-m", note], { cwd: projectPath, session });
+        if (sizeSource !== "existing" && sizeSource !== "forced") px(["estimate", ref, next], { cwd: projectPath, session });
         escalatedFrom = size;
         size = next;
         receipt.escalated_from = escalatedFrom;
@@ -459,12 +631,71 @@ export async function runTriage(opts) {
       const asked = px(["attention", ref, "-m", proposal.question], { cwd: projectPath, session });
       return { ...receipt, outcome: asked.ok ? "needs_input" : "failed", ...(asked.ok ? {} : { error_code: "apply_failed", error: asked.error }) };
     }
-    return { ...receipt, ...applyProposal(ticket, proposal, size, { projectPath, session, triageId: opts.triageId }) };
+    return { ...receipt, ...applyProposal(ticket, proposal, size, { projectPath, session, triageId: opts.triageId, policy, mode }) };
   }
 }
 
-/** Apply a validated triaged proposal through px; lifecycle:triaged is the last write. */
-export function applyProposal(ticket, proposal, size, { projectPath, session, triageId, pxImpl = px }) {
+/** The size an escalation moves to (one up, never a jump), or null when it must park instead. */
+export function decideEscalation({ size, escalations, allowed, mode = "ticket", to }) {
+  if (mode === "epic") return null; // an epic is planned at XL already
+  const up = sizeUp(size);
+  if (!up || escalations >= allowed) return null;
+  return SIZES.indexOf(to) >= SIZES.indexOf(up) ? up : null;
+}
+
+/** The epic:<slug> handle of a container's labels, or null (a bare `epic` label has none). */
+export function epicHandle(labels) {
+  return (labels ?? []).map(String).find((l) => /^epic:[a-z0-9][a-z0-9-]*$/i.test(l)) ?? null;
+}
+
+/**
+ * File the proposal's children through px. Each is idempotent on krebs-triage:<parent id>:<i>
+ * (a re-run adopts rather than duplicates), filed in the rule's state with its size. A child of an
+ * L/XL ticket blocks the parent (so the dispatch guard's "no open blocking relation" holds the
+ * parent until its children are done); an epic container's stories join the epic instead (the
+ * epic is a container and is never dispatched). Returns {children, errors}.
+ */
+export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", projectPath, session, pxImpl = px }) {
+  const rule = childRule(policy, size, mode);
+  const children = [];
+  const errors = [];
+  if (!rule || !proposal.subtasks?.length) return { children, errors };
+  const verb = rule.state === "todo" ? "todo" : "backlog";
+  const handle = mode === "epic" ? epicHandle(ticket.label_names) : null;
+  proposal.subtasks.forEach((t, i) => {
+    const args = [verb, "create", t.title, "--idempotency-key", `krebs-triage:${ticket.id}:${i}`, "--idempotency-source", "krebs-triage",
+      "-d", `${t.why || t.title}\n\nFiled by triage of ${ticket.ref} (${mode === "epic" ? "epic story" : `${size} subtask`}).`];
+    if (mode !== "epic" || !handle) args.push("--parent", ticket.ref);
+    if (t.size) args.push("--size", t.size);
+    const made = pxImpl(args, { cwd: projectPath, session });
+    const childRef = made.ok ? made.ref ?? made.created?.ref ?? null : null;
+    if (!childRef) {
+      errors.push(`child ${i + 1} ${t.title}: ${made.error ?? "no ref returned"}`);
+      return;
+    }
+    const child = { ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) };
+    if (rule.blocks_parent) {
+      const linked = pxImpl(["link", "add", childRef, ticket.ref, "--blocks"], { cwd: projectPath, session });
+      child.blocks_parent = Boolean(linked.ok);
+      if (!linked.ok) errors.push(`${childRef} blocks ${ticket.ref}: ${linked.error}`);
+    }
+    children.push(child);
+  });
+  if (handle && children.length) {
+    const joined = pxImpl(["epic", "add", ticket.ref, ...children.map((c) => c.ref)], { cwd: projectPath, session });
+    if (!joined.ok) errors.push(`epic add: ${joined.error}`);
+    for (const c of children) c.epic = joined.ok ? handle : null;
+  }
+  return { children, errors };
+}
+
+/**
+ * Apply a validated triaged proposal through px; lifecycle:triaged is the last write. L/XL file
+ * their children first (a failed child is apply_failed: no stamp, so the next tick retries and
+ * the idempotency keys adopt what landed). An XL's planning page goes into a thin description,
+ * else into its own marked comment.
+ */
+export function applyProposal(ticket, proposal, size, { projectPath, session, triageId, pxImpl = px, policy = null, mode = "ticket" }) {
   const ref = ticket.ref;
   const writes = [];
   const errors = [];
@@ -475,28 +706,41 @@ export function applyProposal(ticket, proposal, size, { projectPath, session, tr
     return r;
   };
   const marker = `[${RUNNER_VERSION} ${ref} ${size}${triageId ? ` ${triageId.slice(0, 8)}` : ""}]`;
-  const already = (ticket.comments ?? []).some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !String(c.text ?? "").includes(" escalate]"));
-  const body = writeUp(proposal, size, marker);
+  let children = [];
+  if (policy && proposal.subtasks?.length) {
+    const filed = fileChildren(ticket, proposal, size, { policy, mode, projectPath, session, pxImpl });
+    children = filed.children;
+    writes.push({ what: "children", ok: !filed.errors.length, refs: children.map((c) => c.ref) });
+    if (filed.errors.length) return { outcome: "failed", error_code: "apply_failed", error: filed.errors.join("; "), writes, children };
+  }
+  const comments = ticket.comments ?? [];
+  const already = comments.some((c) => String(c.text ?? "").includes(`[${RUNNER_VERSION} ${ref} `) && !/ (?:escalate|plan)\]/.test(String(c.text ?? "")));
+  const body = writeUp(proposal, size, marker, { children });
   const thin = String(ticket.description_text ?? "").trim().length < THIN_DESCRIPTION;
+  const plan = size === "XL" && proposal.planning_doc ? proposal.planning_doc : "";
   if (thin) {
-    // A thin description becomes the triaged one: the author's words first, then the write-up.
+    // A thin description becomes the triaged one: the author's words first, then the write-up (and the planning page).
     const file = join(tmpdir(), `krebs-triage-desc-${ticket.id}-${process.pid}.txt`);
     const original = String(ticket.description_text ?? "").trim();
-    writeFileSync(file, `${original ? `${original}\n\n` : ""}${body.replace(marker, "").trim()}\n`, "utf8");
+    writeFileSync(file, `${original ? `${original}\n\n` : ""}${body.replace(marker, "").trim()}${plan ? `\n\n# Planning\n\n${plan}` : ""}\n`, "utf8");
     step("description", ["task", "update", ref, "--description-file", file]);
     rmSync(file, { force: true });
+  } else if (plan) {
+    const planMark = `[${RUNNER_VERSION} ${ref} XL plan]`;
+    if (!comments.some((c) => String(c.text ?? "").includes(planMark))) step("planning page", ["comment", ref, "-m", `${planMark}\n\n${plan}`]);
   }
-  if (!already) step("comment", ["comment", ref, "-m", thin ? `${marker} triaged at ${size}: acceptance criteria are in the description.` : body]);
+  if (!already) step("comment", ["comment", ref, "-m", thin ? `${marker} triaged at ${size}: acceptance criteria are in the description.${children.length ? ` Children: ${children.map((c) => c.ref).join(", ")}.` : ""}` : body]);
   const have = new Set((ticket.label_names ?? []).map((l) => l.toLowerCase()));
   for (const label of proposal.labels_add) if (!have.has(label.toLowerCase())) step(`label ${label}`, ["label", "add", ref, label]);
   if (proposal.priority && (!ticket.priority || ticket.priority === "none")) step("priority", ["task", "update", ref, "--priority", proposal.priority]);
-  // The pipeline's completion marker, last, only when the write-up landed.
-  const landed = writes.filter((w) => w.what === "comment" || w.what === "description").every((w) => w.ok) && (already || writes.some((w) => (w.what === "comment" || w.what === "description") && w.ok));
-  if (!landed) return { outcome: "failed", error_code: "apply_failed", error: errors.join("; "), writes };
+  // The pipeline's completion marker, last, only when the write-up (and planning page) landed.
+  const core = writes.filter((w) => w.what === "comment" || w.what === "description" || w.what === "planning page");
+  const landed = core.every((w) => w.ok) && (already || core.some((w) => w.ok));
+  if (!landed) return { outcome: "failed", error_code: "apply_failed", error: errors.join("; "), writes, children };
   const stamped = step("triaged", ["label", "add", ref, TRIAGED]);
   return stamped.ok
-    ? { outcome: "triaged", writes, ...(errors.length ? { warnings: errors } : {}) }
-    : { outcome: "failed", error_code: "apply_failed", error: errors.join("; "), writes };
+    ? { outcome: "triaged", writes, children, ...(errors.length ? { warnings: errors } : {}) }
+    : { outcome: "failed", error_code: "apply_failed", error: errors.join("; "), writes, children };
 }
 
 function parseArgs(argv) {
@@ -550,7 +794,7 @@ export function recordEnd(result, { journalPath = defaultJournalPath(), agentId 
 async function main() {
   const a = parseArgs(process.argv.slice(2));
   if (!a.projectPath || !a.ref || !a.profile) {
-    console.error("usage: triage-runner.mjs --project-path DIR --ref KEY --profile PM [--command-id ID --triage-id ID --board-id UUID --ticket-id UUID] [--size S] [--no-jev] [--dry-run]");
+    console.error("usage: triage-runner.mjs --project-path DIR --ref KEY --profile PM [--command-id ID --triage-id ID --board-id UUID --ticket-id UUID] [--size S] [--no-jev] [--dry-run] [--journal PATH]");
     process.exit(2);
   }
   if (a.size && !SIZES.includes(String(a.size).toUpperCase())) {
@@ -577,7 +821,7 @@ async function main() {
   } finally {
     release();
   }
-  const final = recordEnd(result, { agentId: opts.agentId });
+  const final = recordEnd(result, { agentId: opts.agentId, ...(opts.journal ? { journalPath: opts.journal } : {}) });
   console.log(JSON.stringify({ ok: final.outcome !== "failed", ...final }, null, opts.json ? 2 : 0));
 }
 

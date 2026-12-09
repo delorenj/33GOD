@@ -14,6 +14,12 @@ export const ROUTES = new Set(["automaticai/auto/fast", "automaticai/auto/subage
 /** Toolsets a triage run may name: none of them writes, browses, delegates or reaches an MCP server. */
 export const SAFE_TOOLSETS = new Set(["todo"]);
 const LIMITS = { max_turns: 20, token_budget: 2_000_000, wall_seconds: 3600 };
+/**
+ * The token-budget gate's constants (policy.json `budget` overrides them). preamble_tokens is the
+ * fixed per-call cost of a `-t todo --ignore-rules` one-shot (measured 2026-12-09: about 1,300
+ * tokens), rounded up; chars_per_token is deliberately low, so the estimate errs high.
+ */
+export const BUDGET_DEFAULTS = Object.freeze({ preamble_tokens: 2000, chars_per_token: 3.0, poll_seconds: 2 });
 
 export function hubDir(env = process.env) {
   return env.TRIAGE_HUB_DIR || join(homedir(), ".agents", "skills", "triage");
@@ -34,6 +40,15 @@ export function validatePolicy(policy) {
       if (!(Number.isInteger(p[k]) && p[k] > 0 && p[k] <= max)) throw new Error(`triage policy: ${size}.${k} must be an integer in 1..${max}`);
     }
     if (!p.pack || typeof p.pack !== "object") throw new Error(`triage policy: ${size} has no pack`);
+    if (p.output_reserve !== undefined && !(Number.isInteger(p.output_reserve) && p.output_reserve > 0 && p.output_reserve < p.token_budget)) {
+      throw new Error(`triage policy: ${size}.output_reserve must be a positive integer under its token budget`);
+    }
+  }
+  for (const [size, c] of Object.entries(policy.children ?? {}).filter(([k]) => k !== "doc")) {
+    if (!SIZES.includes(size)) throw new Error(`triage policy: children.${size} is not a size`);
+    if (!["todo", "backlog"].includes(c.state)) throw new Error(`triage policy: children.${size}.state must be todo or backlog`);
+    if (!(Number.isInteger(c.max) && c.max > 0 && c.max <= 15)) throw new Error(`triage policy: children.${size}.max must be 1..15`);
+    if (!SIZES.includes(c.max_size) || SIZES.indexOf(c.max_size) >= SIZES.indexOf(size)) throw new Error(`triage policy: children.${size}.max_size must be smaller than ${size}`);
   }
   return policy;
 }
@@ -57,6 +72,10 @@ export function loadPolicy(dir = hubDir()) {
     toolsets: policy.toolsets,
     escalations: Number(policy.escalations_per_episode ?? 1),
     sizes: policy.sizes,
+    sizer: policy.sizer ?? null,
+    children: policy.children ?? {},
+    epic_containers: policy.epic_containers ?? null,
+    budget: { ...BUDGET_DEFAULTS, ...(policy.budget ?? {}) },
     dir,
     reference: (size) => refs[size],
   };
@@ -68,29 +87,53 @@ export function sizeUp(size) {
   return i >= 0 && i < SIZES.length - 1 ? SIZES[i + 1] : null;
 }
 
-/** The argv of one capped Hermes one-shot (the launcher's only model call). */
-export function hermesArgv(policy, size, { profile, queryFile }) {
+/**
+ * Admission: the worst-case cost of one model call (preamble + this prompt + the size's output
+ * reserve, estimated high) and how many turns the size's token budget affords at that cost. The
+ * run gets min(max_turns, budget / per_call) turns, so the budget, not a hopeful max_turns, bounds
+ * it; turns < 1 means the prompt alone would not fit and the caller must shrink the pack or refuse.
+ */
+export function admission(policy, size, promptChars) {
+  const p = policy.sizes[size];
+  const b = { ...BUDGET_DEFAULTS, ...(policy.budget ?? {}) };
+  const reserve = p.output_reserve ?? Math.round(p.token_budget / 20);
+  const perCall = b.preamble_tokens + Math.ceil(promptChars / b.chars_per_token) + reserve;
+  const turns = Math.min(p.max_turns, Math.floor(p.token_budget / perCall));
+  return { per_call: perCall, turns, budget: p.token_budget, ok: turns >= 1 };
+}
+
+/**
+ * The argv of one capped Hermes one-shot (the launcher's only model call). The gateway freezes
+ * these as the session's launch policy: model route, toolsets (no MCP, terminal, file or delegation)
+ * and max turns are enforced there, not asked of the model. `--source oneshot` is a finite run:
+ * hidden from human pickers, and the gateway skips its paid LLM title call (a `tool` session got one,
+ * about 550 tokens, 20% of an XS run).
+ */
+export function hermesArgv(policy, size, { profile, queryFile, maxTurns }) {
   const p = policy.sizes[size];
   return [
     "-p", profile, "chat", "-Q",
     "--query-file", queryFile,
     "-m", p.route,
-    "--max-turns", String(p.max_turns),
+    "--max-turns", String(Math.max(1, Math.min(p.max_turns, maxTurns ?? p.max_turns))),
     "-t", policy.toolsets,
     "--ignore-rules",
-    "--source", "tool",
+    "--source", "oneshot",
   ];
 }
 
 /**
  * The prompt. It starts with "Triage the ticket <KEY>" (the fleet's triage signature),
- * carries the policy version and digest, the size's workflow verbatim, and the context
- * pack. The model has no tools that write; it answers one JSON object.
+ * carries the policy version and digest and the run's nonce (the runner finds the session by
+ * it), the size's workflow verbatim, and the context pack. The model has no tools that write;
+ * it answers one JSON object. `mode` "epic" is the XL workflow's epic-planning pass on an
+ * epic container.
  */
-export function buildPrompt(policy, size, { key, pack, escalatedFrom = null }) {
+export function buildPrompt(policy, size, { key, pack, escalatedFrom = null, nonce = null, mode = "ticket" }) {
   return [
-    `Triage the ticket ${key} at size ${size} (policy ${policy.version} ${policy.digest}).`,
+    `Triage the ticket ${key} at size ${size} (policy ${policy.version} ${policy.digest}${nonce ? `, run ${nonce}` : ""}).`,
     escalatedFrom ? `This ticket was escalated from ${escalatedFrom}; do not escalate it again unless it is truly bigger still.` : "",
+    mode === "epic" ? "This ticket is an EPIC CONTAINER: this is its planning pass. Write the planning page and the story breakdown; the epic itself is never implemented as one unit." : "",
     "",
     "You have no tools that read or write anything: everything you may use is in the context pack below.",
     "Do not ask to browse. Answer with exactly ONE JSON object, no prose before or after it, following",
@@ -99,7 +142,8 @@ export function buildPrompt(policy, size, { key, pack, escalatedFrom = null }) {
     "",
     "Proposal schema: {\"verdict\": \"triaged|needs_input|escalate\", \"summary\", \"acceptance_criteria\": [], \"scope_in\": [],",
     "\"scope_out\": [], \"test_notes\": [], \"risks\": [], \"labels_add\": [], \"priority\": \"urgent|high|medium|low|null\",",
-    "\"subtasks\": [{\"title\", \"why\"}], \"plan_outline\": [], \"question\", \"escalate_to\", \"escalate_reason\"}.",
+    "\"subtasks\": [{\"title\", \"why\", \"size\": \"XS|S|M|L\"}], \"plan_outline\": [], \"planning_doc\": \"markdown (XL only)\",",
+    "\"question\", \"escalate_to\", \"escalate_reason\"}.",
     "labels_add: only names from pack.board_labels. Never lifecycle:*, agent:* or repo:* labels.",
     "",
     `--- workflow (${size}) ---`,

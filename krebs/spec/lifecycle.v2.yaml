@@ -1,4 +1,4 @@
-spec_version: 2.7.0
+spec_version: 2.8.0
 lanes:
 - name: Backlog
   group: backlog
@@ -107,7 +107,17 @@ transitions:
   ends_with:
   - +lifecycle:triaged when finished
   - +lifecycle:needs-input with the question as a comment
-  never: change state, split, or start the work
+  sized: (added 2.8.0) the sized runner (krebs/tick/triage-runner.mjs, the triage skill
+    hub's per-size workflows) sizes the ticket XS..XL first; an existing size always wins;
+    one escalation one size up per episode, a second request parks it (+lifecycle:needs-input)
+  splits: (added 2.8.0) an L triage may file 2..6 child tickets in Todo and an XL triage
+    files 2..12 stories in Backlog, each a sub-issue that BLOCKS the parent, idempotent on
+    krebs-triage:<parent id>:<n>, all before +lifecycle:triaged; the parent then waits on the
+    dispatch guard's "no open blocking relation" until its children are done
+  epic: (added 2.8.0) an epic container in Todo gets the XL planning pass (a planning page
+    and 2..12 stories in Backlog that join the epic); +lifecycle:triaged on a container means
+    planned, and a container is still never dispatched or reviewed
+  never: change state or start the work (it may file children, above)
 - id: dispatch
   from: Todo
   to: In Progress
@@ -242,7 +252,8 @@ holds:
   journal: hold.wake
 catch_up:
   triage: a Todo ticket with no lifecycle:triaged, no hold_label, no agent:working
-    and no epic container label, unchanged for board_turns.triage_quiet_seconds (2
+    and no epic container label (the sized executor also takes an epic container, for
+    its planning pass; 2.8.0), unchanged for board_turns.triage_quiet_seconds (2
     minutes, since the event path debounces the edit itself) and with no live turn
     (orphans.liveness), gets a triage turn (the Fleet node's groomTicket command;
     no Plane write); krebs is the only triage sender (the n8n Ticket Triage lane is

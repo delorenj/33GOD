@@ -212,8 +212,12 @@ export const TRIAGE_TICK_CAP = 6;
  * draft, no lifecycle:triaged, no hold label, no agent:working, not an epic
  * container, and updated_at older than `minAgeMs` (a ticket with no usable
  * updated_at has no version to key a command on, so it is not eligible).
+ * `epics`: an epic container is a candidate too, for the sized runner's epic
+ * planning pass (the XL workflow: a planning page and a story breakdown). Only
+ * the sized executor takes it; the gateway turn never triages a container. A
+ * container is still never dispatched or reviewed (dispatchGuard, reviewGuard).
  */
-export function triageGuard(ticket, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS) {
+export function triageGuard(ticket, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS, { epics = false } = {}) {
   if (ticket.archived) return "archived";
   if (ticket.draft) return "draft";
   if (ticket.lane !== "todo") return `not in Todo (${ticket.stateName ?? ticket.lane})`;
@@ -221,7 +225,7 @@ export function triageGuard(ticket, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS) {
   const holds = heldBy(ticket.labels);
   if (holds.length) return `held (${holds.join(", ")})`;
   if (ticket.labels.includes(LABEL.working)) return "agent:working (a turn is running on it)";
-  if (isContainer(ticket.labels)) return "epic container";
+  if (!epics && isContainer(ticket.labels)) return "epic container";
   const updated = Date.parse(ticket.updatedAt ?? "");
   if (!Number.isFinite(updated)) return "no updated_at";
   if (nowMs - updated <= minAgeMs) return `updated within the last ${Math.round(minAgeMs / 60000)} minutes`;
@@ -240,8 +244,8 @@ export function compareTriage(a, b) {
 }
 
 /** The scope's tickets that pass triageGuard, oldest first. */
-export function triageCandidatesOf(tickets, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS) {
-  return tickets.filter((t) => triageGuard(t, nowMs, minAgeMs) === null).sort(compareTriage);
+export function triageCandidatesOf(tickets, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS, opts = {}) {
+  return tickets.filter((t) => triageGuard(t, nowMs, minAgeMs, opts) === null).sort(compareTriage);
 }
 
 /**

@@ -28,6 +28,7 @@ export function launchArgv(spec, { node = process.execPath, env = process.env } 
       `--setenv=HOME=${env.HOME || homedir()}`,
       ...(env.KREBS_STATE_DIR ? [`--setenv=KREBS_STATE_DIR=${env.KREBS_STATE_DIR}`] : []),
       ...(env.TRIAGE_HUB_DIR ? [`--setenv=TRIAGE_HUB_DIR=${env.TRIAGE_HUB_DIR}`] : []),
+      ...(env.TRIAGE_STATE_DIR ? [`--setenv=TRIAGE_STATE_DIR=${env.TRIAGE_STATE_DIR}`] : []),
       `--working-directory=${spec.projectPath}`,
       node, "--no-warnings", RUNNER,
       "--project-path", spec.projectPath,
@@ -38,6 +39,8 @@ export function launchArgv(spec, { node = process.execPath, env = process.env } 
       "--triage-id", spec.triageId,
       "--board-id", spec.boardId,
       "--ticket-id", spec.ticketId,
+      // The runner journals triage.end into the tick's own journal (a --journal tick, e.g. a proof run, too).
+      ...(spec.journalPath ? ["--journal", spec.journalPath] : []),
     ],
   };
 }

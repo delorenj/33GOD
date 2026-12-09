@@ -20,20 +20,49 @@ export const JEV_URL = process.env.JEV_SYSTEMONE_URL ?? "https://jev.delo.sh/typ
 export const JEV_TIMEOUT_MS = 1500;
 export const JEV_MIN_CONFIDENCE = 0.5;
 
+/**
+ * The sizer's tunable thresholds. The triage hub's policy.json `sizer` block overrides them
+ * (triage-calibrate.mjs fits them against how big the work really was); these defaults are
+ * the design's provisional numbers, used only when the hub has no block.
+ *   jev_min_confidence  below it Jev's answer is ignored and the heuristic decides
+ *   jev_shift           added to Jev's size index (Jev runs a size high: -1)
+ *   xs_difficulty       Jev XS/S with a difficulty score (0..3) at or below it is XS (null: off)
+ *   spec_link           the floor a linked architecture/spec document sets (null: none)
+ *   children_l/_xl      sub-issue counts that floor the size at L / XL
+ *   long_chars_m/l, items_m/l   description length and list-item counts that floor M / L
+ */
+export const DEFAULT_SIZER = Object.freeze({
+  version: "provisional",
+  jev_min_confidence: JEV_MIN_CONFIDENCE,
+  jev_shift: 0,
+  xs_difficulty: null,
+  spec_link: "L",
+  children_l: 2,
+  children_xl: 5,
+  long_chars_m: 1500,
+  items_m: 6,
+  long_chars_l: 4000,
+  items_l: 8,
+});
+
+const num = (v, dflt) => (v === null ? Infinity : Number.isFinite(Number(v)) ? Number(v) : dflt);
+
 /** Return the structural floor and its non-sensitive reasons. */
-export function structuralFloor(brief = {}) {
+export function structuralFloor(brief = {}, sizer = DEFAULT_SIZER) {
+  const s = { ...DEFAULT_SIZER, ...sizer };
   const type = String(brief.type ?? "").toLowerCase();
   const children = Math.max(0, Number(brief.childCount) || 0);
   const chars = Math.max(0, Number(brief.descriptionLength) || 0);
   const items = Math.max(0, Number(brief.acceptanceCount) || 0);
-  if (type === "epic" || brief.epicContainer === true || children >= 5) {
-    return { size: "XL", reasons: [type === "epic" || brief.epicContainer === true ? "epic" : "five-or-more-children"] };
+  if (type === "epic" || brief.epicContainer === true || children >= num(s.children_xl, 5)) {
+    return { size: "XL", reasons: [type === "epic" || brief.epicContainer === true ? "epic" : "many-children"] };
   }
-  if (children >= 2 || brief.linkedArchitecturalSpec === true) {
-    return { size: "L", reasons: [children >= 2 ? "multiple-children" : "architectural-spec"] };
-  }
-  if (chars > 4000 && items >= 8) return { size: "L", reasons: ["long-description-and-acceptance"] };
-  if (chars > 1500 || items > 5) return { size: "M", reasons: [chars > 1500 ? "long-description" : "many-acceptance-items"] };
+  if (children >= num(s.children_l, 2)) return { size: "L", reasons: ["multiple-children"] };
+  if (chars > num(s.long_chars_l, 4000) && items >= num(s.items_l, 8)) return { size: "L", reasons: ["long-description-and-acceptance"] };
+  const spec = brief.linkedArchitecturalSpec === true && SIZES.includes(s.spec_link) ? s.spec_link : null;
+  if (spec === "L" || spec === "XL") return { size: spec, reasons: ["architectural-spec"] };
+  if (chars > num(s.long_chars_m, 1500) || items >= num(s.items_m, 6)) return { size: "M", reasons: [chars > num(s.long_chars_m, 1500) ? "long-description" : "many-acceptance-items"] };
+  if (spec === "M") return { size: "M", reasons: ["architectural-spec"] };
   return { size: "S", reasons: ["baseline"] };
 }
 
@@ -42,15 +71,19 @@ export function structuralFloor(brief = {}) {
  * floor above the baseline raises Jev's answer; the baseline itself never does (so Jev
  * can say XS).
  */
-export function chooseTriageSize(brief, classification) {
-  const floor = structuralFloor(brief);
+export function chooseTriageSize(brief, classification, sizer = DEFAULT_SIZER) {
+  const s = { ...DEFAULT_SIZER, ...sizer };
+  const floor = structuralFloor(brief, s);
   const candidate = typeof classification?.size === "string" ? classification.size.toUpperCase() : "";
   const confidence = classification?.confidence;
   const usable = SIZES.includes(candidate) && typeof confidence === "number" &&
-    Number.isFinite(confidence) && confidence >= JEV_MIN_CONFIDENCE && confidence <= 1;
+    Number.isFinite(confidence) && confidence >= Number(s.jev_min_confidence ?? JEV_MIN_CONFIDENCE) && confidence <= 1;
   const floorIndex = floor.reasons[0] === "baseline" && usable ? 0 : SIZES.indexOf(floor.size);
-  const index = usable ? Math.max(SIZES.indexOf(candidate), floorIndex) : SIZES.indexOf(floor.size);
-  return { size: SIZES[index], source: usable ? "jev-with-structural-floor" : "heuristic", floor: floor.size, reasons: floor.reasons };
+  let jevIndex = usable ? Math.min(SIZES.length - 1, Math.max(0, SIZES.indexOf(candidate) + (Number(s.jev_shift) || 0))) : -1;
+  const difficulty = classification?.difficulty;
+  if (usable && s.xs_difficulty !== null && s.xs_difficulty !== undefined && jevIndex <= 1 && typeof difficulty === "number" && difficulty <= s.xs_difficulty) jevIndex = 0;
+  const index = usable ? Math.max(jevIndex, floorIndex) : SIZES.indexOf(floor.size);
+  return { size: SIZES[index], source: usable ? "jev-with-structural-floor" : "heuristic", floor: floor.size, reasons: floor.reasons, sizer: s.version ?? null };
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)\S/;
@@ -214,6 +247,6 @@ export function basisLine(choice, brief, jev) {
 export async function sizeTicket(ticket, opts = {}) {
   const brief = briefFromTicket(ticket);
   const jev = opts.jev === false ? { error: "disabled" } : await jevClassify(brief, opts);
-  const choice = chooseTriageSize(brief, jev.error ? null : jev);
+  const choice = chooseTriageSize(brief, jev.error ? null : jev, opts.sizer ?? DEFAULT_SIZER);
   return { ...choice, basis: basisLine(choice, brief, jev), brief, jev, version: SIZER_VERSION };
 }

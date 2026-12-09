@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -9,8 +13,9 @@ import { scopesFromRegistry } from "../registry.mjs";
 import { runTick } from "../run.mjs";
 import { MemoryJournal, endedTriageIds, sentBoardTurnsByAgent, sentCommands, triageOutageIds } from "../journal.mjs";
 import { FakePlane, NOW, SOLO, fakePublisher, issue, registryFixture } from "./helpers.mjs";
-import { buildPrompt, hermesArgv, loadPolicy, sizeUp, validatePolicy } from "../triage-policy.mjs";
-import { applyProposal, extractJson, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
+import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp, validatePolicy } from "../triage-policy.mjs";
+import { OUTAGE, OUTAGE_GRACE, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
+import { triageGuard } from "../select.mjs";
 import { launchArgv, unitName, triageExecutor } from "../triage-launch.mjs";
 import { acceptanceCount, briefFromTicket, jevClassify, sizeTicket } from "../triage-size.mjs";
 
@@ -196,4 +201,249 @@ test("sizer: brief from a px show ticket; Jev timeout or garbage falls back to t
   const xs = await sizeTicket(t, { key: "k", log: () => {}, fetchImpl: async () => ({ ok: true, json: async () => ({ model: "jev-1.14.0", answers: { size: { choice: "XS", confidence: 0.8 }, difficulty: { score: 0.2 } } }) }) });
   assert.equal(xs.size, "XS");
   assert.equal(xs.jev.model, "jev-1.14.0");
+});
+
+// ---- round 2: children, epic planning, persistent escalation, the budget gate, outages ----------
+
+const POLICY_SHAPE = {
+  sizes: { XS: { ac: [2, 4] }, S: { ac: [3, 5] }, M: { ac: [4, 8] }, L: { ac: [5, 10] }, XL: { ac: [5, 12] } },
+  children: { L: { state: "todo", min: 2, max: 6, max_size: "M", blocks_parent: true }, XL: { state: "backlog", min: 2, max: 12, max_size: "L", blocks_parent: true } },
+  epic_containers: { workflow: "XL", stories_state: "backlog", min: 2, max: 12, max_size: "L" },
+};
+
+test("validation: L splits into 2..6 subtasks or none; XL needs a planning page and a story breakdown", () => {
+  const ac = ["a", "b", "c", "d", "e"];
+  const one = validateProposal({ verdict: "triaged", acceptance_criteria: ac, subtasks: [{ title: "only one" }] }, "L", POLICY_SHAPE);
+  assert.equal(one.ok, false, "a single subtask is not a split");
+  const none = validateProposal({ verdict: "triaged", acceptance_criteria: ac }, "L", POLICY_SHAPE);
+  assert.equal(none.ok, true, "an L may stay whole");
+  const split = validateProposal({ verdict: "triaged", acceptance_criteria: ac, subtasks: [{ title: "api", why: "w", size: "XL" }, { title: "ui", size: "S" }, { title: "API" }] }, "L", POLICY_SHAPE);
+  assert.equal(split.ok, true);
+  assert.deepEqual(split.proposal.subtasks.map((t) => [t.title, t.size]), [["api", "M"], ["ui", "S"]], "deduped, and no child is larger than max_size");
+  assert.equal(validateProposal({ verdict: "triaged", acceptance_criteria: ac, planning_doc: "# plan" }, "XL", POLICY_SHAPE).ok, false, "XL without stories");
+  assert.equal(validateProposal({ verdict: "triaged", acceptance_criteria: ac, subtasks: ["s1", "s2"] }, "XL", POLICY_SHAPE).ok, false, "XL without a planning page");
+  const xl = validateProposal({ verdict: "triaged", acceptance_criteria: ac, planning_doc: "# plan", subtasks: ["s1", "s2", "s3"] }, "XL", POLICY_SHAPE);
+  assert.equal(xl.ok, true);
+  assert.equal(xl.proposal.planning_doc, "# plan");
+  // Already split (a re-triage): existing sub-issues are not filed again, and no new split is required.
+  const re = validateProposal({ verdict: "triaged", acceptance_criteria: ac, planning_doc: "p", subtasks: ["s1"] }, "XL", POLICY_SHAPE, [], { existingChildren: ["s1", "s2"] });
+  assert.equal(re.ok, true);
+  assert.deepEqual(re.proposal.subtasks, []);
+});
+
+test("children: idempotent per parent and index, each blocks the parent; epic stories join the epic instead", () => {
+  const calls = [];
+  let n = 10;
+  const pxImpl = (args) => {
+    calls.push(args.join(" "));
+    if (args[1] === "create") return { ok: true, ref: `T-${++n}`, adopted: false };
+    return { ok: true };
+  };
+  const ticket = { ref: "T-1", id: "parent-uuid", label_names: [] };
+  const proposal = { subtasks: [{ title: "api", why: "the endpoint", size: "M" }, { title: "ui", why: "", size: null }] };
+  const { children, errors } = fileChildren(ticket, proposal, "L", { policy: POLICY_SHAPE, pxImpl });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(children.map((c) => c.ref), ["T-11", "T-12"]);
+  assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:0 --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1 --size M$/);
+  assert.equal(calls[1], "link add T-11 T-1 --blocks");
+  assert.match(calls[2], /^todo create ui --idempotency-key krebs-triage:parent-uuid:1 /);
+  assert.ok(!calls[2].includes("--size"));
+  // XL stories land in Backlog.
+  calls.length = 0;
+  fileChildren(ticket, proposal, "XL", { policy: POLICY_SHAPE, pxImpl });
+  assert.match(calls[0], /^backlog create api /);
+  // An epic container: stories join the epic (px epic add), no parent link and no blocking relation.
+  calls.length = 0;
+  const epic = { ref: "T-2", id: "epic-uuid", label_names: ["epic:checkout"] };
+  const ep = fileChildren(epic, proposal, "XL", { policy: POLICY_SHAPE, mode: "epic", pxImpl });
+  assert.equal(epicHandle(epic.label_names), "epic:checkout");
+  assert.ok(!calls.some((c) => c.includes("--parent") || c.startsWith("link")));
+  assert.equal(calls.at(-1), `epic add T-2 ${ep.children.map((c) => c.ref).join(" ")}`);
+});
+
+test("applier: an L files its children before the write-up and the stamp; a failed child is apply_failed with no stamp", () => {
+  const ticket = { ref: "T-1", id: "p", description_text: "x".repeat(400), label_names: [], priority: "low", comments: [] };
+  const proposal = { verdict: "triaged", summary: "s", acceptance_criteria: ["a"], scope_in: [], scope_out: [], test_notes: [], risks: [], labels_add: [], priority: null, subtasks: [{ title: "a" }, { title: "b" }], plan_outline: [], planning_doc: "" };
+  const calls = [];
+  let n = 0;
+  const pxImpl = (args) => (calls.push(args.join(" ")), args[1] === "create" ? { ok: true, ref: `T-${++n + 1}` } : { ok: true });
+  const r = applyProposal(ticket, proposal, "L", { projectPath: "/x", pxImpl, policy: POLICY_SHAPE });
+  assert.equal(r.outcome, "triaged");
+  assert.deepEqual(r.children.map((c) => c.ref), ["T-2", "T-3"]);
+  const commentAt = calls.findIndex((c) => c.startsWith("comment T-1"));
+  assert.ok(calls.findIndex((c) => c.startsWith("todo create")) < commentAt, "children first");
+  assert.match(calls[commentAt], /T-2 a[\s\S]*T-3 b/, "the write-up names the filed children");
+  assert.equal(calls.at(-1), "label add T-1 lifecycle:triaged");
+  const failing = [];
+  const r2 = applyProposal(ticket, proposal, "L", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (args) => (failing.push(args.join(" ")), args[1] === "create" ? { ok: false, error: "plane 500" } : { ok: true }) });
+  assert.equal(r2.outcome, "failed");
+  assert.equal(r2.error_code, "apply_failed");
+  assert.ok(!failing.some((c) => c.includes("lifecycle:triaged")), "no stamp: the next tick retries and the keys adopt what landed");
+  // An XL with a full description: the planning page is its own marked comment.
+  const xlCalls = [];
+  const xl = applyProposal(ticket, { ...proposal, planning_doc: "# Plan\nphases" }, "XL", { projectPath: "/x", policy: POLICY_SHAPE, pxImpl: (a) => (xlCalls.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: "T-9" } : { ok: true }) });
+  assert.equal(xl.outcome, "triaged");
+  assert.ok(xlCalls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
+});
+
+test("escalation: one size up once per episode, counted from the ticket's own comments; a second request parks", () => {
+  assert.equal(decideEscalation({ size: "S", escalations: 0, allowed: 1, to: "M" }), "M");
+  assert.equal(decideEscalation({ size: "S", escalations: 0, allowed: 1, to: "XL" }), "M", "never a jump");
+  assert.equal(decideEscalation({ size: "S", escalations: 1, allowed: 1, to: "M" }), null, "a second request parks");
+  assert.equal(decideEscalation({ size: "XL", escalations: 0, allowed: 1, to: "XL" }), null);
+  assert.equal(decideEscalation({ size: "XL", escalations: 0, allowed: 1, mode: "epic", to: "XL" }), null);
+  assert.equal(escalationsUsed({ ref: "T-1", comments: [{ text: "[triage:v1 T-1 escalate] S -> M: more" }, { text: "[triage:v1 T-1 M abc] done" }] }), 1);
+  assert.equal(escalationsUsed({ ref: "T-1", comments: [{ text: "[triage:v1 T-10 escalate] S -> M" }] }), 0);
+});
+
+test("select: an epic container is a triage candidate only for the sized executor, and never for dispatch", () => {
+  const t = { lane: "todo", labels: ["epic:checkout"], updatedAt: OLD };
+  const now = Date.parse(OLD) + 3_600_000;
+  assert.equal(triageGuard(t, now), "epic container");
+  assert.equal(triageGuard(t, now, undefined, { epics: true }), null);
+  assert.equal(triageGuard({ ...t, labels: ["epic:checkout", "lifecycle:triaged"] }, now, undefined, { epics: true }), "already triaged (lifecycle:triaged)");
+});
+
+test("budget gate: admission derives the turns the budget affords; the gate interrupts the gateway session at the budget", async () => {
+  const policy = { budget: { preamble_tokens: 2000, chars_per_token: 3 }, sizes: { XS: { max_turns: 3, token_budget: 60_000, output_reserve: 3000 } } };
+  const a = admission(policy, "XS", 30_000);
+  assert.equal(a.per_call, 2000 + 10_000 + 3000);
+  assert.equal(a.turns, 3);
+  assert.equal(admission(policy, "XS", 150_000).turns, 1);
+  assert.equal(admission(policy, "XS", 600_000).ok, false, "a prompt no call can afford is refused before any spend");
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.pid = 999_999_999;
+  let tokens = 10_000;
+  const interrupts = [];
+  const res = runHermes(["x"], {
+    wallSeconds: 60, budget: 50_000, pollMs: 5, profile: "p", nonce: "n",
+    spawnImpl: () => child,
+    findImpl: () => "sess-1",
+    tokensImpl: () => ({ total: (tokens += 20_000) }),
+    interruptImpl: (profile, session) => {
+      interrupts.push([profile, session]);
+      setImmediate(() => child.emit("close", 130));
+      return { ok: true };
+    },
+  });
+  const r = await res;
+  assert.equal(r.stop_reason, "token_budget");
+  assert.deepEqual(interrupts, [["p", "sess-1"]], "the gateway session is interrupted once, not just the client killed");
+  assert.equal(r.session, "sess-1");
+  assert.ok(r.peak_tokens >= 50_000 && r.peak_tokens < 50_000 + 20_000, "the overshoot is at most one poll's worth");
+});
+
+test("outages: only real provider failures match, and past OUTAGE_GRACE a day they count as attempts", () => {
+  for (const s of ["HTTP 429 Too Many Requests", "status: 503", "rate limited by upstream", "the model is overloaded", "ECONNREFUSED 127.0.0.1:8642", "502 Bad Gateway"]) assert.match(s, OUTAGE, s);
+  for (const s of ["provider: openai", "unavailable tool: terminal", "line 429 of file", "invalid JSON"]) assert.doesNotMatch(s, OUTAGE, s);
+  const dir = mkdtempSync(join(tmpdir(), "triage-outage-"));
+  const now = Date.parse("2026-12-09T15:00:00Z");
+  const line = (ts) => JSON.stringify({ ts, ticket_id: "t1", error_code: "provider_unavailable" });
+  writeFileSync(join(dir, "receipts.jsonl"), [line("2026-12-09T14:00:00Z"), line("2026-12-09T13:00:00Z"), line("2026-12-07T13:00:00Z"), JSON.stringify({ ts: "2026-12-09T14:00:00Z", ticket_id: "t2", error_code: "provider_unavailable" })].join("\n"));
+  assert.equal(recentOutages("t1", { dir, nowMs: now }), 2);
+  assert.ok(OUTAGE_GRACE >= 1 && OUTAGE_GRACE <= 5);
+});
+
+// The runner end to end, as krebs launches it, with px and hermes faked by two scripts.
+function fakeWorld(ticket, answers) {
+  const dir = mkdtempSync(join(tmpdir(), "triage-e2e-"));
+  const state = join(dir, "state.json");
+  writeFileSync(state, JSON.stringify({ ticket, calls: [], next: 100 }));
+  writeFileSync(join(dir, "answers.json"), JSON.stringify(answers));
+  const fakePx = join(dir, "px");
+  writeFileSync(fakePx, `#!/usr/bin/env node
+const fs = require("fs");
+const S = ${JSON.stringify(state)};
+const st = JSON.parse(fs.readFileSync(S, "utf8"));
+const a = process.argv.slice(2).filter((x) => x !== "--json");
+st.calls.push(a.join(" "));
+const t = st.ticket;
+const flag = (f) => (a.indexOf(f) >= 0 ? a[a.indexOf(f) + 1] : null);
+let out = { ok: true };
+if (a[0] === "show") out = { ok: true, ticket: t };
+else if (a[0] === "schema") out = { ok: true, labels: [] };
+else if (a[0] === "task" && a[1] === "list") out = { ok: true, issues: [] };
+else if (a[0] === "comment") t.comments.push({ text: flag("-m") });
+else if (a[0] === "estimate") { t.size = a[2]; out = { ok: true, estimate: { changed: true, size: a[2] } }; }
+else if (a[0] === "attention") { t.label_names.push("lifecycle:needs-input"); t.comments.push({ text: flag("-m") }); }
+else if (a[0] === "label" && a[1] === "add") t.label_names.push(a[3]);
+else if (a[1] === "create") out = { ok: true, ref: "T-" + st.next++, adopted: false };
+fs.writeFileSync(S, JSON.stringify(st));
+process.stdout.write(JSON.stringify(out));
+`);
+  const fakeHermes = join(dir, "hermes");
+  writeFileSync(fakeHermes, `#!/usr/bin/env node
+const fs = require("fs");
+const F = ${JSON.stringify(join(dir, "answers.json"))};
+const q = JSON.parse(fs.readFileSync(F, "utf8"));
+const next = q.shift();
+fs.writeFileSync(F, JSON.stringify(q));
+fs.appendFileSync(${JSON.stringify(join(dir, "argv.log"))}, process.argv.slice(2).join(" ") + "\\n");
+process.stdout.write(JSON.stringify(next) + "\\n");
+process.stderr.write("session_id: fake-" + q.length + "\\n");
+`);
+  chmodSync(fakePx, 0o755);
+  chmodSync(fakeHermes, 0o755);
+  const run = () => {
+    const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL("../triage-runner.mjs", import.meta.url)), "--project-path", dir, "--ref", ticket.ref, "--profile", "fake-pm", "--no-jev"], {
+      encoding: "utf8",
+      env: { ...process.env, TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
+    });
+    return { result: JSON.parse(r.stdout.trim().split("\n").pop()), state: JSON.parse(readFileSync(state, "utf8")), argv: readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n") };
+  };
+  return { run };
+}
+
+const fakeTicket = (over = {}) => ({ id: "11111111-2222-3333-4444-555555555555", ref: "T-1", name: "Rework the checkout flow", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "medium", ...over });
+const AC = ["a", "b", "c", "d", "e"];
+
+test("runner e2e: an escalation goes one size up once; a second request parks with lifecycle:needs-input", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const w = fakeWorld(fakeTicket({ size: "S" }), [
+    { verdict: "escalate", escalate_to: "M", escalate_reason: "three services" },
+    { verdict: "escalate", escalate_to: "L", escalate_reason: "even bigger" },
+  ]);
+  const { result, state, argv } = w.run();
+  assert.equal(result.outcome, "parked");
+  assert.equal(result.escalated_from, "S");
+  assert.equal(argv.length, 2, "two model calls, never a third");
+  assert.equal(state.ticket.comments.filter((c) => c.text.includes("[triage:v1 T-1 escalate]")).length, 1);
+  assert.ok(state.ticket.label_names.includes("lifecycle:needs-input"));
+  assert.ok(!state.ticket.label_names.includes("lifecycle:triaged"));
+  assert.equal(state.ticket.size, "S", "an existing size is a person's or agent's: the escalation leaves it");
+  assert.match(argv[0], /--source oneshot/);
+});
+
+test("runner e2e: a retry after an escalation cannot escalate again (the episode's count is on the ticket)", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const w = fakeWorld(fakeTicket({ size: "M", comments: [{ text: "[triage:v1 T-1 escalate] S -> M: earlier run" }] }), [{ verdict: "escalate", escalate_to: "L" }]);
+  const { result, argv } = w.run();
+  assert.equal(result.outcome, "parked");
+  assert.equal(argv.length, 1);
+});
+
+test("runner e2e: an L files its children (Todo, each blocking the parent) and stamps lifecycle:triaged last", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const w = fakeWorld(fakeTicket({ size: "L" }), [{ verdict: "triaged", summary: "s", acceptance_criteria: AC, subtasks: [{ title: "api", why: "w", size: "M" }, { title: "ui", size: "S" }, { title: "migration", size: "S" }] }]);
+  const { result, state, argv } = w.run();
+  assert.equal(result.outcome, "triaged", JSON.stringify(result));
+  assert.deepEqual(result.children.map((c) => c.ref), ["T-100", "T-101", "T-102"]);
+  assert.equal(state.calls.filter((c) => /^todo create [\s\S]* --parent T-1/.test(c)).length, 3);
+  assert.deepEqual(state.calls.filter((c) => c.startsWith("link add")), ["link add T-100 T-1 --blocks", "link add T-101 T-1 --blocks", "link add T-102 T-1 --blocks"]);
+  assert.equal(state.calls.at(-1), "label add T-1 lifecycle:triaged");
+  const turns = Number(argv[0].match(/--max-turns (\d+)/)[1]);
+  assert.ok(turns >= 1 && turns <= 8);
+});
+
+test("runner e2e: an epic container gets the XL planning pass: a planning page, stories that join the epic, no size write", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const w = fakeWorld(fakeTicket({ label_names: ["epic:checkout"], name: "Checkout v2" }), [{ verdict: "triaged", summary: "s", acceptance_criteria: AC, planning_doc: "# Checkout v2\n## Phases\n1. carts", subtasks: ["cart service", "payment step", "receipt email"] }]);
+  const { result, state, argv } = w.run();
+  assert.equal(result.outcome, "triaged", JSON.stringify(result));
+  assert.equal(result.mode, "epic");
+  assert.equal(result.size, "XL");
+  assert.ok(!state.calls.some((c) => c.startsWith("estimate")), "an epic is not sized for dispatch");
+  assert.equal(state.calls.filter((c) => c.startsWith("backlog create") && !c.includes("--parent")).length, 3);
+  assert.ok(state.calls.includes("epic add T-1 T-100 T-101 T-102"));
+  assert.ok(state.calls.some((c) => c.startsWith("comment T-1 -m [triage:v1 T-1 XL plan]")));
+  assert.equal(state.calls.at(-1), "label add T-1 lifecycle:triaged");
+  assert.match(argv[0], /-m \S+/);
 });
