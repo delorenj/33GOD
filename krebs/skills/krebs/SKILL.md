@@ -27,7 +27,7 @@ Lifecycle meaning lives in **labels**, never in extra lanes. Do not invent lanes
 | Label | Meaning | Set by |
 |---|---|---|
 | `agent:working` | an agent turn is running on it now | pickup chip, krebs dispatch, `px claim` |
-| `lifecycle:triaged` | triage finished; ready for a slot | the triage turn, as its last action |
+| `lifecycle:triaged` | triage finished; ready for a slot (on an epic container: planned) | the sized triage runner (or a triage turn), as its last write |
 | `lifecycle:review` | handed back, awaiting verdict (only valid in In Progress) | the implementation turn |
 | `lifecycle:needs-input` | waiting on a person; question is in a comment | any turn |
 | `lifecycle:blocked` | waiting on another ticket or outside thing | any turn |
@@ -46,17 +46,38 @@ ticket that carries it you write nothing at all (no label, state, comment or cla
    `krebs-tick` schedule (every 10 minutes, the backstop) plus `krebs watch`, which runs the same tick
    for one board within about a minute of a Plane edit or a finished agent turn. Never move a Todo ticket to In Progress yourself, never `px claim` a ticket
    you were not dispatched, never re-dispatch around a full scope. No slot means wait.
-3. **Never change a ticket's state from a triage turn.** Triage labels and comments only.
+3. **Never change a ticket's state from a triage turn.** Triage writes labels, comments, a size and,
+   at L/XL, child tickets; never the state.
 4. **Hold with a label, not a lane.** The lane does not change.
 5. **Evidence over status.** A label or lane is a claim; the evidence comment is the proof.
 6. Never publish `repo.task.*` / `repo.board.*` events by hand; Plane writes echo through the webhook.
 
-## Triage contract (you were sent a Todo ticket)
+## Triage contract
 
-Skip it when the ticket already has `lifecycle:triaged` or a hold label (SENT BACK and release
-re-entries skip triage). Otherwise read the ticket and check the acceptance criteria: non-empty,
-testable, enumerated, covers the requirement. Repair thin criteria by editing the description or
-commenting. Do not split it, do not start the work. End with exactly one of:
+**Krebs triages for you, sized.** Since 2026-12-09 (lifecycle spec 2.8.0) `krebs tick` sends no PM
+turn for triage by default. For every Todo ticket without `lifecycle:triaged` or a hold label, it
+starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
+
+1. **Size.** Jev plus structural floors pick a t-shirt size, written with `px estimate REF SIZE
+   --if-unset`, so a size a person or agent set always wins.
+2. **Triage at that size.** One capped one-shot runs that size's workflow from the
+   `triage` skill hub (`~/.agents/skills/triage`: `policy.json` caps the route, turns,
+   token budget, wall clock and the `todo`-only toolset). The model sees a bounded pack: the
+   ticket, its newest comments and, by size, neighbours, the README and linked specs.
+3. **Apply.** The runner writes the result: AC and scope comment, labels, priority, at L the child
+   tickets (each blocking the parent), and `lifecycle:triaged` last. An epic container gets the XL
+   planning pass instead: a planning page and stories in Backlog. It is never dispatched itself.
+
+The old path, one uncapped PM turn per ticket, is still there behind
+`KREBS_TRIAGE_EXECUTOR=bloodbank`. It averaged 3.3M root tokens per ticket. Size a ticket yourself
+(`px estimate REF S`) when you know better than the sizer.
+
+**When a triage turn is still sent to you** (the bloodbank executor, or a person asks you to triage),
+first skip the ticket if it already has `lifecycle:triaged` or a hold label (SENT BACK and release
+re-entries skip triage). Otherwise follow the hub's workflow for the ticket's size (`px estimate REF`):
+read the ticket and its comments. Later comments win over the description. Check the acceptance
+criteria: non-empty, testable, enumerated and covering the requirement. Repair thin criteria by
+editing the description or by commenting. Do not start the work. End with exactly one of:
 
 - **Finished:** add `+lifecycle:triaged` as your **last action**. The chip clears `agent:working` at turn end.
 - **Cannot finish without a person:** add `+lifecycle:needs-input` and post the question as a comment

@@ -14,7 +14,8 @@ import { runTick } from "../run.mjs";
 import { MemoryJournal, endedTriageIds, sentBoardTurnsByAgent, sentCommands, triageOutageIds } from "../journal.mjs";
 import { FakePlane, NOW, SOLO, fakePublisher, issue, registryFixture } from "./helpers.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp, validatePolicy } from "../triage-policy.mjs";
-import { OUTAGE, OUTAGE_GRACE, scopeRepo, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { OUTAGE, OUTAGE_GRACE, packComments, routeHonoured, routeServable, sessionTokens, scopeRepo, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
 import { triageGuard } from "../select.mjs";
 import { launchArgv, unitName, triageExecutor } from "../triage-launch.mjs";
 import { acceptanceCount, briefFromTicket, jevClassify, sizeTicket } from "../triage-size.mjs";
@@ -392,6 +393,8 @@ const q = JSON.parse(fs.readFileSync(F, "utf8"));
 const next = q.shift();
 fs.writeFileSync(F, JSON.stringify(q));
 fs.appendFileSync(${JSON.stringify(join(dir, "argv.log"))}, process.argv.slice(2).join(" ") + "\\n");
+const qf = process.argv[process.argv.indexOf("--query-file") + 1];
+fs.appendFileSync(${JSON.stringify(join(dir, "prompts.log"))}, fs.readFileSync(qf, "utf8") + "\\n<<<END>>>\\n");
 process.stdout.write(JSON.stringify(next) + "\\n");
 process.stderr.write("session_id: fake-" + q.length + "\\n");
 `);
@@ -402,7 +405,7 @@ process.stderr.write("session_id: fake-" + q.length + "\\n");
       encoding: "utf8",
       env: { ...process.env, TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
     });
-    return { result: JSON.parse(r.stdout.trim().split("\n").pop()), state: JSON.parse(readFileSync(state, "utf8")), argv: readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n") };
+    return { result: JSON.parse(r.stdout.trim().split("\n").pop()), state: JSON.parse(readFileSync(state, "utf8")), argv: readFileSync(join(dir, "argv.log"), "utf8").trim().split("\n"), prompts: readFileSync(join(dir, "prompts.log"), "utf8").split("\n<<<END>>>\n").filter(Boolean) };
   };
   return { run };
 }
@@ -476,4 +479,64 @@ test("shared boards: the runner writes through the checkout whose scope_label ow
   assert.equal(scopeRepo(join(root, "forge"), ["repo:game"]), join(root, "game"), "a sibling binding");
   assert.equal(scopeRepo(join(root, "docs"), ["repo:game"]), join(root, "docs"), "an unscoped binding is used as it is");
   assert.equal(scopeRepo(root, ["repo:nowhere"]), root, "no binding found: px gives the refusal");
+});
+
+test("packs: every size sees the ticket's newest comments (oldest first), never the sizer's basis or escalation markers", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const policy = loadPolicy(HUB);
+  const comments = [
+    { created_at: "2026-12-09T15:01:45Z", actor_name: "agent (claude-code)", text: "[px-agent:claude-code:1464321e] Code landed, live switch NOT flipped." },
+    { created_at: "2026-12-09T15:39:16Z", actor_name: "agent (claude-code)", text: "[px-agent:claude-code:1464321e] Cutover design: the window starts at 06:00 local, not midnight." },
+    { created_at: "2026-12-09T15:50:16Z", actor_name: "agent (krebs-triage)", text: "[triage-size:v1 4cc35aeb] [px-agent:krebs-triage:4cc35aeb] M: Jev M 0.64" },
+    { created_at: "2026-12-09T15:51:00Z", actor_name: "agent (krebs-triage)", text: "[triage:v1 T-1 escalate] S -> M: more scope" },
+  ];
+  for (const size of ["XS", "S", "M", "L", "XL"]) {
+    assert.ok(policy.sizes[size].pack.comments > 0 && policy.sizes[size].pack.comments_chars > 0, `${size} packs comments`);
+    const pack = buildPack({ ref: "T-1", name: "x", description_text: "Collect from local midnight.", label_names: [], comments }, size, policy, { projectPath: "/nonexistent", trim: 3 });
+    assert.deepEqual(pack.ticket.comments.map((c) => c.text), ["Code landed, live switch NOT flipped.", "Cutover design: the window starts at 06:00 local, not midnight."], `${size}: oldest first, machinery left out, px tags stripped, kept at the deepest trim`);
+    assert.equal(pack.ticket.comments[1].at, "2026-12-09 15:39Z");
+  }
+  const many = Array.from({ length: 30 }, (_, i) => ({ created_at: `2026-12-09T10:${String(i).padStart(2, "0")}:00Z`, actor_name: "p", text: `c${i} ${"y".repeat(900)}` }));
+  const { comments: kept, omitted } = packComments(many, 6, 3000);
+  assert.ok(kept.length <= 6 && kept.reduce((n, c) => n + c.text.length, 0) < 3000 + 6 * 40, "within the count and the char cap");
+  assert.match(kept.at(-1).text, /^c29 /, "the newest is always kept");
+  assert.equal(omitted, 30 - kept.length);
+  assert.deepEqual(packComments(many, 0, 0), { comments: [], omitted: 0 });
+  const prompt = buildPrompt(policy, "M", { key: "T-1", pack: { ticket: { key: "T-1", comments: kept } } });
+  assert.match(prompt, /pack\.ticket\.comments \(oldest first\) are newer than the description/);
+});
+
+test("runner e2e: the model is shown the comments that refined the scope", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const w = fakeWorld(fakeTicket({ size: "M", comments: [{ created_at: "2026-12-09T15:39:16Z", actor_name: "Jarad", text: "Design changed: 06:00 cutover, not midnight." }] }), [{ verdict: "triaged", summary: "s", acceptance_criteria: AC, scope_in: ["x"], scope_out: ["y"], test_notes: ["t"], risks: ["r"] }]);
+  const { result, prompts } = w.run();
+  assert.equal(result.outcome, "triaged", JSON.stringify(result));
+  assert.equal(result.runs[0].comments_in_pack, 1);
+  assert.match(prompts[0], /Design changed: 06:00 cutover, not midnight\./);
+});
+
+test("routes: XL plans on auto/orchestrator; a route the profile cannot call is refused before spend; a fallback is recorded", { skip: HUB ? false : "triage hub not checked out" }, () => {
+  const policy = loadPolicy(HUB);
+  assert.equal(policy.sizes.XL.route, "automaticai/auto/orchestrator", "PM keys 403 on auto/strong; the fallback chain served every XL run on auto/subagent");
+  const home = mkdtempSync(join(tmpdir(), "triage-home-"));
+  mkdirSync(join(home, ".hermes", "profiles", "pm"), { recursive: true });
+  writeFileSync(join(home, ".hermes", "profiles", "pm", "config.yaml"), "providers:\n  automaticai:\n    models:\n    - automaticai/personal/sol\n    - automaticai/auto\n    - automaticai/auto/orchestrator\n    - automaticai/auto/subagent\n    - automaticai/auto/fast\n");
+  for (const size of ["XS", "S", "M", "L", "XL"]) assert.equal(routeServable("pm", policy.sizes[size].route, home).ok, true, `${size} route is callable by a templated PM`);
+  const no = routeServable("pm", "automaticai/auto/strong", home);
+  assert.equal(no.ok, false);
+  assert.match(no.why, /not among the 5 AutomaticAI models profile pm lists/);
+  assert.equal(routeServable("nobody", "automaticai/auto/strong", home).ok, true, "no config: not second-guessed");
+  assert.equal(routeHonoured("automaticai/auto/orchestrator", { served_models: ["automaticai/auto/orchestrator"], fallback_active: false }), true);
+  assert.equal(routeHonoured("automaticai/auto/strong", { served_models: ["automaticai/auto/subagent"], fallback_active: true }), false);
+  assert.equal(routeHonoured("automaticai/auto/fast", null), null);
+  // sessionTokens reads the served model per call and the gateway runtime's fallback flag.
+  const db = new DatabaseSync(join(home, ".hermes", "profiles", "pm", "state.db"));
+  db.exec(`create table sessions (id text, parent_session_id text, model text, model_config text, input_tokens int, cache_read_tokens int, cache_write_tokens int, output_tokens int, api_call_count int, tool_call_count int);
+           create table session_model_usage (session_id text, model text, task text, input_tokens int, cache_read_tokens int, cache_write_tokens int, output_tokens int, api_call_count int);`);
+  db.prepare("insert into sessions values (?,?,?,?,?,?,?,?,?,?)").run("s1", null, "automaticai/auto/subagent", JSON.stringify({ gateway_runtime: { model: "automaticai/auto/subagent", fallback_active: true } }), 5758, 0, 0, 2929, 1, 0);
+  db.prepare("insert into session_model_usage values (?,?,?,?,?,?,?,?)").run("s1", "automaticai/auto/subagent", null, 5758, 0, 0, 2929, 1);
+  db.close();
+  const t = sessionTokens("pm", "s1", home);
+  assert.equal(t.total, 8687);
+  assert.deepEqual(t.served_models, ["automaticai/auto/subagent"]);
+  assert.equal(t.fallback_active, true);
+  assert.equal(routeHonoured("automaticai/auto/strong", t), false, "EARS-47's XL run, as recorded on 2026-12-09");
 });

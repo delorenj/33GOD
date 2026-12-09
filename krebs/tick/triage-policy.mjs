@@ -10,7 +10,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { SIZES } from "./triage-size.mjs";
 
-export const ROUTES = new Set(["automaticai/auto/fast", "automaticai/auto/subagent", "automaticai/auto/strong"]);
+/**
+ * The AutomaticAI auto names a size may route to. A PM profile's gateway key is scoped to what the
+ * PM template lists (auto, auto/orchestrator, auto/subagent, auto/fast); auto/strong is a valid name
+ * but PM keys get HTTP 403 for it, which is why the runner also checks the profile (routeServable).
+ */
+export const ROUTES = new Set(["automaticai/auto/fast", "automaticai/auto/subagent", "automaticai/auto/orchestrator", "automaticai/auto/strong"]);
 /** Toolsets a triage run may name: none of them writes, browses, delegates or reaches an MCP server. */
 export const SAFE_TOOLSETS = new Set(["todo"]);
 const LIMITS = { max_turns: 20, token_budget: 2_000_000, wall_seconds: 3600 };
@@ -40,6 +45,9 @@ export function validatePolicy(policy) {
       if (!(Number.isInteger(p[k]) && p[k] > 0 && p[k] <= max)) throw new Error(`triage policy: ${size}.${k} must be an integer in 1..${max}`);
     }
     if (!p.pack || typeof p.pack !== "object") throw new Error(`triage policy: ${size} has no pack`);
+    for (const k of ["comments", "comments_chars"]) {
+      if (p.pack[k] !== undefined && !(Number.isInteger(p.pack[k]) && p.pack[k] >= 0 && p.pack[k] <= 50_000)) throw new Error(`triage policy: ${size}.pack.${k} must be a non-negative integer`);
+    }
     if (p.output_reserve !== undefined && !(Number.isInteger(p.output_reserve) && p.output_reserve > 0 && p.output_reserve < p.token_budget)) {
       throw new Error(`triage policy: ${size}.output_reserve must be a positive integer under its token budget`);
     }
@@ -145,6 +153,9 @@ export function buildPrompt(policy, size, { key, pack, escalatedFrom = null, non
     "\"subtasks\": [{\"title\", \"why\", \"size\": \"XS|S|M|L\"}], \"plan_outline\": [], \"planning_doc\": \"markdown (XL only)\",",
     "\"question\", \"escalate_to\", \"escalate_reason\"}.",
     "labels_add: only names from pack.board_labels. Never lifecycle:*, agent:* or repo:* labels.",
+    "pack.ticket.comments (oldest first) are newer than the description: where a later comment refines, narrows or",
+    "replaces the scope or the design, follow the latest one, write the acceptance criteria for the ticket as it stands",
+    "now, and name the comment you followed in the summary.",
     "",
     `--- workflow (${size}) ---`,
     policy.reference(size).trim(),

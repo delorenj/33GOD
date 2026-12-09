@@ -15,7 +15,7 @@
 // the commands the model issued, a lower bound of intent, not proof that each write succeeded.
 // Read-only: SQLite opened readOnly; nothing is written except --out.
 
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -97,6 +97,7 @@ export function collectBaseline({ since, until, home = homedir() } = {}) {
       for (const s of sessions) if (s.parent) (children.get(s.parent) ?? children.set(s.parent, []).get(s.parent)).push(s);
       const firstUser = con.prepare("select content from messages where session_id = ? and role = 'user' order by id limit 1");
       const toolCalls = con.prepare("select tool_calls from messages where session_id = ? and role = 'assistant' and tool_calls is not null");
+      const modelConfig = con.prepare("select model_config from sessions where id = ?");
       for (const s of sessions) {
         if (s.parent || !(s.started_at >= since && s.started_at < until)) continue;
         const head = triageHead(firstUser.get(s.id)?.content);
@@ -111,8 +112,14 @@ export function collectBaseline({ since, until, home = homedir() } = {}) {
         const all = [s, ...desc];
         const sum = (xs, f) => xs.reduce((n, x) => n + f(x), 0);
         const produced = producedFrom(toolCalls.all(s.id).map((r) => r.tool_calls));
+        let fallback = null;
+        try {
+          fallback = JSON.parse(modelConfig.get(s.id)?.model_config ?? "null")?.gateway_runtime?.fallback_active ?? null;
+        } catch {
+          fallback = null;
+        }
         rows.push({
-          profile, session: s.id, source: s.source, model: s.model, started: s.started_at, ref: head.ref, kind: head.kind, sized_at: head.size,
+          profile, session: s.id, source: s.source, model: s.model, fallback_active: fallback, started: s.started_at, ref: head.ref, kind: head.kind, sized_at: head.size,
           tokens: s.i + s.cr + s.cw, // root, the sweep's definition (kept under its old name for the calibrator)
           tokens_root_out: s.i + s.cr + s.cw + s.o,
           tokens_inclusive: sum(all, (x) => x.i + x.cr + x.cw + x.o),
@@ -161,6 +168,85 @@ export function summarize(rows) {
   };
 }
 
+/**
+ * A value at `path` in a Hermes profile config.yaml (generated, two-space block style): a scalar or a
+ * `- item` list. Enough for the handful of caps the old-path record reads; not a YAML parser.
+ */
+export function yamlAt(text, path) {
+  const lines = String(text ?? "").split("\n");
+  let depth = 0;
+  let indent = -1;
+  let i = 0;
+  for (; i < lines.length && depth < path.length; i++) {
+    const m = lines[i].match(/^(\s*)([^\s#:-][^:]*):\s*(.*)$/);
+    if (!m) continue;
+    const ind = m[1].length;
+    if (ind <= indent) return null; // left the parent block
+    if (m[2].trim() !== path[depth]) continue;
+    depth++;
+    indent = ind;
+    if (depth === path.length) {
+      const scalar = m[3].trim();
+      if (scalar && scalar !== "|" && scalar !== ">") return scalar.replace(/^['"]|['"]$/g, "");
+      const items = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        const li = lines[j].match(/^(\s*)-\s+(.*)$/);
+        if (li && li[1].length >= ind) items.push(li[2].trim());
+        else if (lines[j].trim() && lines[j].match(/^\s*/)[0].length <= ind) break;
+      }
+      return items;
+    }
+  }
+  return null;
+}
+
+/** The caps an old (bloodbank) triage turn ran under, read from the PM profile's config.yaml. */
+export function oldPathCaps(profile, home = homedir()) {
+  let text;
+  try {
+    text = readFileSync(join(home, ".hermes", "profiles", profile, "config.yaml"), "utf8");
+  } catch {
+    return null;
+  }
+  const fb = [...text.matchAll(/^fallback_providers:\n((?:(?:- |  ).*\n)+)/gm)].flatMap((m) => [...m[1].matchAll(/model: (\S+)/g)].map((x) => x[1]));
+  return {
+    model: yamlAt(text, ["model", "default"]),
+    fallback_chain: fb,
+    toolsets: yamlAt(text, ["platform_toolsets", "bloodbank"]) ?? yamlAt(text, ["toolsets"]),
+    max_turns: Number(yamlAt(text, ["agent", "max_turns"])) || null,
+    run_budget_seconds: Number(yamlAt(text, ["agent", "run_budget_seconds"])) || null,
+    delegation: { model: yamlAt(text, ["delegation", "model"]), max_iterations: Number(yamlAt(text, ["delegation", "max_iterations"])) || null, inherit_mcp_toolsets: yamlAt(text, ["delegation", "inherit_mcp_toolsets"]) },
+  };
+}
+
+/**
+ * The old triage path, as data: the event, the consumer, the prompt and the caps its PM sessions ran
+ * under (from each profile's config), plus what the sessions actually ran on (model, fallback).
+ */
+export function oldPath(rows, home = homedir()) {
+  const old = rows.filter((r) => !r.error && r.kind === "old");
+  const caps = {};
+  for (const p of [...new Set(old.map((r) => r.profile))]) caps[p] = oldPathCaps(p, home);
+  const distinct = (f) => [...new Set(Object.values(caps).filter(Boolean).map((c) => JSON.stringify(f(c))))].map((x) => JSON.parse(x));
+  const tally = (f) => old.reduce((m, r) => ((m[f(r)] = (m[f(r)] ?? 0) + 1), m), {});
+  return {
+    event: "bloodbank.agent.invocation.start (reason ticket-grooming; Fleet command groomTicket)",
+    sender: "krebs tick catch-up triage (krebs/tick/run.mjs; since 2026-12-09 only with KREBS_TRIAGE_EXECUTOR=bloodbank)",
+    consumer: "the Hermes Bloodbank platform adapter (33GOD/bloodbank/services/hermes-gateway, batch lane, no turn wall clock by default) -> one PM profile session, source bloodbank",
+    prompt: "groomingPrompt (bloodbank/integrations/n8n-nodes-bloodbank/src/fleet.ts): 'Triage the ticket that just entered Todo on the <repo> board: <KEY>'",
+    model_override: "none (the command carries no data.model): the profile default",
+    profiles: Object.keys(caps).length,
+    model: distinct((c) => c.model),
+    fallback_chain: distinct((c) => c.fallback_chain),
+    toolsets: distinct((c) => c.toolsets),
+    max_turns: distinct((c) => c.max_turns),
+    run_budget_seconds: distinct((c) => c.run_budget_seconds),
+    delegation: distinct((c) => c.delegation),
+    served_model: tally((r) => r.model ?? "?"),
+    fallback_active: tally((r) => String(r.fallback_active)),
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const now = Date.now() / 1000;
@@ -170,10 +256,10 @@ async function main() {
   const rows = collectBaseline({ since, until });
   const summary = summarize(rows);
   const out = arg(args, "out", null);
-  const doc = { generated_at: new Date().toISOString(), window: { since: new Date(since * 1000).toISOString(), until: new Date(until * 1000).toISOString() }, definitions: { root: "input+cache_read+cache_write of the root session (the weekly sweep)", inclusive: "input+cache_read+cache_write+output over the root and all descendants" }, summary, rows };
+  const doc = { generated_at: new Date().toISOString(), window: { since: new Date(since * 1000).toISOString(), until: new Date(until * 1000).toISOString() }, definitions: { root: "input+cache_read+cache_write of the root session (the weekly sweep)", inclusive: "input+cache_read+cache_write+output over the root and all descendants" }, old_path: oldPath(rows), summary, rows };
   if (out) writeFileSync(out, JSON.stringify(doc, null, 1));
   if (args.includes("--json")) console.log(JSON.stringify(doc, null, 1));
-  else console.log(JSON.stringify({ window: doc.window, ...summary }, null, 1));
+  else console.log(JSON.stringify({ window: doc.window, old_path: doc.old_path, ...summary }, null, 1));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

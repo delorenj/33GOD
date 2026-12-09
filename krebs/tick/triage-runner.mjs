@@ -120,9 +120,37 @@ export function specExcerpts(text, projectPath, budget) {
   return out;
 }
 
+/** Comments that are the triage machinery's own bookkeeping, not scope: the sizer's basis and the escalation markers. */
+const MACHINE_COMMENT = new RegExp(`^\\s*\\[(?:${SIZER_VERSION.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b|${RUNNER_VERSION} \\S+ escalate\\])`);
+
+/**
+ * The ticket's comments for the pack: the newest `count` within `chars` (each cut so one long comment
+ * cannot crowd out the rest), oldest first, the triage machinery's own comments left out and px's
+ * `[px-agent:...]` provenance tags stripped. A design refined in discussion lives here, not in the
+ * description. Returns {comments, omitted}.
+ */
+export function packComments(comments, count, chars) {
+  if (!count || !chars) return { comments: [], omitted: 0 };
+  const human = (comments ?? [])
+    .map((c) => ({ at: c.created_at ?? null, by: c.actor_name ?? c.actor ?? null, text: String(c.text ?? "").replace(/\[px-agent:[^\]]*\]\s*/g, "").trim() }))
+    .filter((c) => c.text && !MACHINE_COMMENT.test(c.text))
+    .sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
+  const perComment = Math.max(1500, Math.floor(chars / 2));
+  const kept = [];
+  let left = chars;
+  for (let i = human.length - 1; i >= 0 && kept.length < count && left >= 200; i--) {
+    const c = human[i];
+    const take = Math.min(c.text.length, left, perComment);
+    kept.unshift({ at: c.at ? String(c.at).slice(0, 16).replace("T", " ") + "Z" : null, by: c.by, text: cut(c.text, take) });
+    left -= take;
+  }
+  return { comments: kept, omitted: human.length - kept.length };
+}
+
 /**
  * The size's bounded context pack: only what its workflow allows. `trim` sheds the optional parts
  * when the budget gate needs a smaller prompt: 1 drops spec excerpts, 2 the README, 3 neighbours.
+ * Comments are never shed: they can carry the current scope.
  */
 export function buildPack(ticket, size, policy, { projectPath, boardLabels = [], neighbours = [], projectJson = null, trim = 0 }) {
   const full = policy.sizes[size].pack;
@@ -141,6 +169,9 @@ export function buildPack(ticket, size, policy, { projectPath, boardLabels = [],
     },
     board_labels: boardLabels,
   };
+  const { comments, omitted } = packComments(ticket.comments, full.comments ?? 0, full.comments_chars ?? 0);
+  if (comments.length) pack.ticket.comments = comments;
+  if (omitted) pack.ticket.comments_omitted = omitted;
   const exposure = projectJson?.activity_report?.board?.exposure_labels;
   if (exposure) pack.exposure_labels = exposure;
   if (p.neighbours) pack.neighbours = neighbours.slice(0, p.neighbours);
@@ -387,12 +418,20 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
     try {
       const ids = rows.map((r) => r.id);
       usage = con.prepare(`select coalesce(input_tokens,0) i, coalesce(cache_read_tokens,0) cr, coalesce(cache_write_tokens,0) cw,
-                                  coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, task
+                                  coalesce(output_tokens,0) o, coalesce(api_call_count,0) calls, task, model
                            from session_model_usage where session_id in (${ids.map(() => "?").join(",")})`).all(...ids);
     } catch {
       usage = [];
     }
     const src = usage.length ? usage : rows;
+    let runtime = null;
+    try {
+      const head = con.prepare("select model_config from sessions where id = ?").get(sessionId);
+      runtime = JSON.parse(head?.model_config ?? "null")?.gateway_runtime ?? null;
+    } catch {
+      runtime = null;
+    }
+    const served = [...new Set((usage.length ? usage.filter((u) => !u.task) : rows).map((r) => r.model).filter(Boolean))];
     return {
       input_side: sum(src, "i") + sum(src, "cr") + sum(src, "cw"),
       output: sum(src, "o"),
@@ -402,6 +441,8 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
       tool_calls: sum(rows, "tools"),
       sessions: rows.length,
       model: rows[0].model ?? null,
+      served_models: served,
+      fallback_active: runtime ? Boolean(runtime.fallback_active) : null,
       source: usage.length ? "session_model_usage" : "sessions",
     };
   } catch {
@@ -413,6 +454,35 @@ export function sessionTokens(profile, sessionId, home = homedir()) {
       // ignore
     }
   }
+}
+
+/**
+ * Whether the PM profile can call `route` at all: its config.yaml lists the AutomaticAI model names
+ * its gateway key is scoped to (the PM template's providers.automaticai.models). A route missing
+ * there 403s at the gateway and Hermes' fallback chain then serves the run on a lower role without
+ * saying so (XL on auto/strong, 2026-12-09), so the runner refuses it before any spend. A profile
+ * with no such list (or no readable config) is not second-guessed. {ok, why?}.
+ */
+export function routeServable(profile, route, home = homedir()) {
+  if (!profile || !route) return { ok: true };
+  const file = join(home, ".hermes", "profiles", profile, "config.yaml");
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return { ok: true };
+  }
+  const listed = [...text.matchAll(/^\s*-\s*(automaticai\/\S+)\s*$/gm)].map((m) => m[1]);
+  if (!listed.length || listed.includes(route)) return { ok: true };
+  return { ok: false, why: `${route} is not among the ${listed.length} AutomaticAI models profile ${profile} lists (its gateway key is not scoped to it)` };
+}
+
+/** Did the gateway serve the run on its planned route? false when Hermes' fallback chain took over. */
+export function routeHonoured(route, tokens) {
+  if (!tokens) return null;
+  if (tokens.fallback_active) return false;
+  const served = tokens.served_models?.length ? tokens.served_models : tokens.model ? [tokens.model] : [];
+  return served.length ? served.every((m) => m === route) : null;
 }
 
 /** Escalations this ticket already used: the runner's own escalation comments (they survive a retry). */
@@ -612,19 +682,28 @@ export async function runTriage(opts) {
     const argv = hermesArgv(policy, size, { profile, queryFile, maxTurns: adm.turns });
     const planned = { route: caps.route, max_turns: adm.turns, policy_max_turns: caps.max_turns, token_budget: caps.token_budget, per_call_estimate: adm.per_call, pack_trim: trim, wall_seconds: caps.wall_seconds };
     if (dryRun) {
-      return { ...receipt, outcome: adm.ok ? "planned" : "failed", ...(adm.ok ? {} : { error_code: "budget_admission" }), ...planned, argv: [HERMES, ...argv], prompt_chars: prompt.length, pack_keys: Object.keys(pack), prompt: opts.showPrompt ? prompt : undefined };
+      const servable = routeServable(profile, caps.route);
+      return { ...receipt, outcome: adm.ok && servable.ok ? "planned" : "failed", ...(adm.ok ? (servable.ok ? {} : { error_code: "route_unavailable", error: servable.why }) : { error_code: "budget_admission" }), ...planned, argv: [HERMES, ...argv], prompt_chars: prompt.length, pack_keys: Object.keys(pack), comments_in_pack: pack.ticket.comments?.length ?? 0, prompt: opts.showPrompt ? prompt : undefined };
     }
     if (!adm.ok) return { ...receipt, outcome: "failed", error_code: "budget_admission", error: `one ${size} call (~${adm.per_call} tokens) does not fit the ${caps.token_budget} budget even with the pack trimmed` };
+    // The size's model role is a cap like the others: a route the profile's key cannot call would be
+    // served silently by the fallback chain, so it is refused before any spend.
+    const servable = routeServable(profile, caps.route);
+    if (!servable.ok) return { ...receipt, outcome: "failed", error_code: "route_unavailable", error: servable.why, runs: [...receipt.runs, { size, mode, ...planned }] };
     writeFileSync(queryFile, prompt, "utf8");
     const res = await runHermes(argv, { wallSeconds: caps.wall_seconds, cwd: projectPath, profile, nonce, budget: caps.token_budget, pollMs: (policy.budget?.poll_seconds ?? 2) * 1000 });
     rmSync(queryFile, { force: true });
     const tokens = sessionTokens(profile, res.session);
+    const honoured = routeHonoured(caps.route, tokens);
     const run = {
       size, mode, ...planned, nonce,
       session_id: res.session, exit: res.code, killed: res.killed, stop_reason: res.stop_reason, interrupted: res.interrupted?.ok ?? null,
       wall_ms: res.wall_ms, tokens, over_budget: tokens ? tokens.total > caps.token_budget : null, prompt_chars: prompt.length,
+      comments_in_pack: pack.ticket.comments?.length ?? 0,
+      served_model: tokens?.served_models?.join(",") || tokens?.model || null, route_honoured: honoured,
     };
     receipt.runs.push(run);
+    if (honoured === false) receipt.route_fallback = { planned: caps.route, served: run.served_model };
     if (res.stop_reason === "token_budget") return { ...receipt, outcome: "failed", error_code: "token_budget", error: `stopped at ${tokens?.total ?? res.peak_tokens} tokens (budget ${caps.token_budget})` };
     if (res.stop_reason) return { ...receipt, outcome: "failed", error_code: "wall_clock", error: `stopped at ${caps.wall_seconds}s` };
     if (res.code !== 0 || !res.stdout.trim()) {
@@ -832,6 +911,8 @@ export function recordEnd(result, { journalPath = defaultJournalPath(), agentId 
         session_ids: (result.runs ?? []).map((r) => r.session_id).filter(Boolean),
         tokens: total,
         calls,
+        served_models: [...new Set((result.runs ?? []).map((r) => r.served_model).filter(Boolean))],
+        route_honoured: (result.runs ?? []).some((r) => r.route_honoured === false) ? false : (result.runs ?? []).some((r) => r.route_honoured) ? true : null,
       });
     }
   }
