@@ -23,7 +23,7 @@ function world() {
         parent.sub_issues.push(child);
       }
       const ref = byKey.get(key).ref;
-      return { ok: true, id: ref, ref, created: false, adopted: true, idempotencyKey: key, idempotency: { fingerprint_verified: true, outcome: "adopted", reconcile: { confirmed: true, winner: { id: ref, ref } } } };
+      return { ok: true, id: ref, ref, created: { id: ref, ref, created: false, adopted: true }, was_created: false, adopted: true, idempotencyKey: key, idempotency: { fingerprint_verified: true, outcome: "adopted", reconcile: { confirmed: true, winner: { id: ref, ref } } } };
     }
     if (args[0] === "link") {
       const [from, to] = args.slice(2, 4);
@@ -85,7 +85,7 @@ test("unrelated existing children are not linked, including cross-child blockers
   assert.equal(w.byKey.size, 2);
 });
 
-const confirmedCreate = (a, ref) => ({ ok: true, id: ref, ref, created: true, adopted: false, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: "created", reconcile: { winner: { id: ref, ref } } } });
+const confirmedCreate = (a, ref) => ({ ok: true, id: ref, ref, created: { id: ref, ref, created: true, adopted: false }, was_created: true, adopted: false, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: "created", reconcile: { winner: { id: ref, ref } } } });
 
 test("wrong-direction, missing or cross-child confirmations cannot complete", () => {
   for (const link of [
@@ -115,6 +115,10 @@ test("keyed create rejects incomplete or inconsistent identity evidence", () => 
     (r) => { r.idempotency.reconcile.winner.id = "other"; },
     (r) => { r.idempotency.outcome = "unknown"; },
     (r) => { delete r.id; },
+    (r) => { r.created = true; },
+    (r) => { r.created.ref = "T-99"; },
+    (r) => { r.created.created = false; },
+    (r) => { delete r.was_created; },
   ];
   for (const mutate of variants) {
     const calls = [];

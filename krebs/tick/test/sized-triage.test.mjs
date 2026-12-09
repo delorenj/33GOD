@@ -233,7 +233,7 @@ test("validation: L splits into 2..6 subtasks or none; XL needs a planning page 
 });
 
 const confirmedLink = (a) => ({ ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } });
-const confirmedCreate = (a, ref, adopted = false) => ({ ok: true, id: ref, ref, created: !adopted, adopted, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: adopted ? "adopted" : "created", reconcile: { confirmed: true, winner: { id: ref, ref } } } });
+const confirmedCreate = (a, ref, adopted = false) => ({ ok: true, id: ref, ref, created: { id: ref, ref, created: !adopted, adopted }, was_created: !adopted, adopted, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: adopted ? "adopted" : "created", reconcile: { confirmed: true, winner: { id: ref, ref } } } });
 
 test("children: idempotent per parent and index, each blocks the parent; epic stories join the epic instead", () => {
   const calls = [];
@@ -254,7 +254,7 @@ test("children: idempotent per parent and index, each blocks the parent; epic st
   // The key follows the title, not the position: a retry that reorders its children adopts them.
   const key = (c) => c.match(/--idempotency-key (\S+)/)[1];
   const again = [];
-  fileChildren(ticket, { subtasks: [proposal.subtasks[1], proposal.subtasks[0]] }, "L", { policy: POLICY_SHAPE, pxImpl: (a) => (again.push(a.join(" ")), a[1] === "create" ? { ok: true, ref: "T-99", adopted: true } : { ok: true }) });
+  fileChildren(ticket, { subtasks: [proposal.subtasks[1], proposal.subtasks[0]] }, "L", { policy: POLICY_SHAPE, pxImpl: (a) => (again.push(a.join(" ")), a[1] === "create" ? confirmedCreate(a, "T-99", true) : { ok: true }) });
   assert.equal(key(again[0]), key(calls[2]));
   assert.ok(!calls[2].includes("--size"));
   // XL stories land in Backlog.
@@ -384,7 +384,7 @@ else if (a[0] === "comment") t.comments.push({ text: flag("-m") });
 else if (a[0] === "estimate") { t.size = a[2]; out = { ok: true, estimate: { changed: true, size: a[2] } }; }
 else if (a[0] === "attention") { t.label_names.push("lifecycle:needs-input"); t.comments.push({ text: flag("-m") }); }
 else if (a[0] === "label" && a[1] === "add") t.label_names.push(a[3]);
-else if (a[1] === "create") { const ref = "T-" + st.next++; out = { ok:true, id:ref, ref, created:true, adopted:false, idempotencyKey:flag('--idempotency-key'), idempotency:{fingerprint_verified:true,outcome:'created',reconcile:{confirmed:true,winner:{id:ref,ref}}} }; }
+else if (a[1] === "create") { const ref = "T-" + st.next++; out = { ok:true, id:ref, ref, created:{id:ref,ref,created:true,adopted:false}, was_created:true, adopted:false, idempotencyKey:flag('--idempotency-key'), idempotency:{fingerprint_verified:true,outcome:'created',reconcile:{confirmed:true,winner:{id:ref,ref}}} }; }
 else if (a[0] === "link") out = { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } };
 fs.writeFileSync(S, JSON.stringify(st));
 process.stdout.write(JSON.stringify(out));

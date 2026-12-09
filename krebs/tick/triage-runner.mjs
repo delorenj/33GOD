@@ -980,10 +980,12 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     const idem = made.idempotency;
     const winner = idem?.reconcile?.winner;
     const outcome = idem?.outcome;
-    const validOutcome = (outcome === "created" && made.created === true && made.adopted === false) ||
-      (["adopted", "recovered", "lost_race"].includes(outcome) && made.created === false && made.adopted === true);
+    const validOutcome = (outcome === "created" && made.was_created === true && made.adopted === false) ||
+      (["adopted", "recovered", "lost_race"].includes(outcome) && made.was_created === false && made.adopted === true);
     const identityConfirmed = made.ok && made.idempotencyKey === key && idem?.fingerprint_verified === true && validOutcome &&
-      typeof made.id === "string" && made.id.length > 0 && typeof made.ref === "string" && made.ref.length > 0 && winner?.id === made.id && winner?.ref === made.ref;
+      typeof made.id === "string" && made.id.length > 0 && typeof made.ref === "string" && made.ref.length > 0 && winner?.id === made.id && winner?.ref === made.ref &&
+      made.created && typeof made.created === "object" && !Array.isArray(made.created) && made.created.id === made.id && made.created.ref === made.ref &&
+      made.created.created === made.was_created && made.created.adopted === made.adopted;
     const childRef = identityConfirmed ? made.ref : null;
     if (!childRef) {
       errors.push(`child ${i + 1} ${t.title}: ${made.error ?? "keyed child identity not confirmed"}`);

@@ -20,7 +20,7 @@ function world(extra = {}) {
   writeFileSync(px, `#!/usr/bin/env node
 const fs=require('fs'), p=${JSON.stringify(state)}, s=JSON.parse(fs.readFileSync(p)), a=process.argv.slice(2).filter(x=>x!=='--json'); s.calls.push(a); const t=s.ticket, flag=f=>a[a.indexOf(f)+1]; let out={ok:true};
 if(a[0]==='show')out={ok:true,ticket:t}; else if(a[0]==='schema')out={ok:true,labels:[]};else if(a[0]==='task'&&a[1]==='list')out={ok:true,issues:[]};
-else if(a[1]==='create'){const title=a[2],key=flag('--idempotency-key'),payload=JSON.stringify(a.filter((x,i)=>i!==a.indexOf('--idempotency-key')+1)); if(s.unverifiedCreate===title){out={ok:true,ref:'T-50',id:'wrong',created:false,adopted:true,idempotencyKey:key,idempotency:{fingerprint_verified:false,outcome:'adopted',reconcile:{confirmed:true,winner:{id:'wrong',ref:'T-50'}}}}}else if(s.failCreate===title){s.failCreate=null;out={ok:false,error:'create failed'}}else{let c=s.byKey[key];const adopted=!!c;if(c && c.payload!==payload)out={ok:false,error:'fingerprint conflict'};else{if(!c){c={ref:'T-'+s.next++,name:title,payload};s.byKey[key]=c;t.sub_issues.push(c)}if(s.loseCreate===title){s.loseCreate=null;out={ok:false,error:'response lost'}}else out={ok:true,id:c.ref,ref:c.ref,created:!adopted,adopted,idempotencyKey:key,idempotency:{fingerprint_verified:true,outcome:adopted?'adopted':'created',reconcile:{confirmed:true,winner:{id:c.ref,ref:c.ref}}}}}}}
+else if(a[1]==='create'){const title=a[2],key=flag('--idempotency-key'),payload=JSON.stringify(a.filter((x,i)=>i!==a.indexOf('--idempotency-key')+1)); if(s.unverifiedCreate===title){out={ok:true,ref:'T-50',id:'wrong',created:{id:'wrong',ref:'T-50',created:false,adopted:true},was_created:false,adopted:true,idempotencyKey:key,idempotency:{fingerprint_verified:false,outcome:'adopted',reconcile:{confirmed:true,winner:{id:'wrong',ref:'T-50'}}}}}else if(s.failCreate===title){s.failCreate=null;out={ok:false,error:'create failed'}}else{let c=s.byKey[key];const adopted=!!c;if(c && c.payload!==payload)out={ok:false,error:'fingerprint conflict'};else{if(!c){c={ref:'T-'+s.next++,name:title,payload};s.byKey[key]=c;t.sub_issues.push(c)}if(s.loseCreate===title){s.loseCreate=null;out={ok:false,error:'response lost'}}else out={ok:true,id:c.ref,ref:c.ref,created:{id:c.ref,ref:c.ref,created:!adopted,adopted},was_created:!adopted,adopted,idempotencyKey:key,idempotency:{fingerprint_verified:true,outcome:adopted?'adopted':'created',reconcile:{confirmed:true,winner:{id:c.ref,ref:c.ref}}}}}}}
 else if(a[0]==='link'){const from=a[2],to=a[3],k=from+'>'+to;if(s.failLink===from){s.failLink=null;if(s.commitOnFail&&!s.relations.includes(k))s.relations.push(k);out={ok:false,error:'readback unavailable'}}else {if(!s.relations.includes(k))s.relations.push(k);out={ok:true,link:{from:{ref:from},to:{ref:to},type:'blocks',verified:!s.unconfirmed,dry_run:false}}}}
 else if(a[0]==='comment')t.comments.push({text:flag('-m')});else if(a[0]==='label')t.label_names.push(a[3]);fs.writeFileSync(p,JSON.stringify(s));console.log(JSON.stringify(out));`);
   const hermes = join(dir, "hermes");
@@ -101,7 +101,7 @@ test("real Pilot keyed adoption without fingerprint is refused by applier", { sk
   const calls = [];
   const result = applyProposal({ id: "parent", ref: "T-1", description_text: "x".repeat(400), comments: [], label_names: [] }, p, "L", { policy, pxImpl: (a) => {
     calls.push(a);
-    if (a[1] === "create") return { ok: true, ...found.ticket, created: false, adopted: true, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency };
+    if (a[1] === "create") return { ok: true, ...found.ticket, created: { ...found.ticket, created: false, adopted: true }, was_created: false, adopted: true, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency };
     return { ok: true };
   } });
   assert.equal(result.outcome, "failed");
@@ -128,6 +128,55 @@ test("actual episode adapter uses project Pilot binding, not home workspace", { 
   assert.equal(w.read().calls.filter((a) => a[1] === "create").length, before);
   writeFileSync(join(w.dir, ".project.json"), JSON.stringify({ ticket_provider: { type: "plane", workspace: "target-workspace", board_id: "board" } }));
   const retry = w.run(env); assert.equal(retry.outcome, "triaged", JSON.stringify(retry));
+});
+
+test("real Pilot create and adopt JSON satisfies applier retry", { skip: !existsSync(join(pilotDir(), "test", "fakes", "plane-server.js")) }, async () => {
+  const { startFakePlane } = await import(pathToFileURL(join(pilotDir(), "test", "fakes", "plane-server.js")));
+  const { create } = await import(pathToFileURL(join(pilotDir(), "src", "commands", "task.js")));
+  const { setJson } = await import(pathToFileURL(join(pilotDir(), "src", "output.js")));
+  const server = await startFakePlane();
+  try {
+    const parent = server.seed({ name: "Parent" });
+    const cfg = { provider: "plane", base: server.base, workspace: server.workspace, board: server.board, identifier: "PX", keyRef: server.key, execution: null };
+    const ticket = { id: parent.id, ref: `PX-${parent.sequence_id}`, description_text: "x".repeat(400), comments: [], label_names: [] };
+    const policy = { sizes: { L: { ac: [1, 10] } }, children: { L: { state: "todo", min: 2, max: 6, max_size: "M", blocks_parent: true } } };
+    const p = validateProposal(proposal("API", "UI"), "L", policy).proposal;
+    const args = [];
+    applyProposal(ticket, p, "L", { policy, pxImpl: (a) => { if (a[1] === "create") args.push(a); return { ok: false }; } });
+    const invoke = async (a) => {
+      const logs = [], original = console.log; setJson(true); console.log = (s) => logs.push(s);
+      try { await create(cfg, "todo", a[2], { description: a[a.indexOf("-d") + 1], parent: ticket.ref, "idempotency-key": a[a.indexOf("--idempotency-key") + 1], "idempotency-source": "krebs-triage" }); }
+      finally { console.log = original; setJson(false); }
+      return JSON.parse(logs.join("\n"));
+    };
+    server.barrier(2);
+    const raceLogs = [], original = console.log; setJson(true); console.log = (s) => raceLogs.push(s);
+    try {
+      const a = args[0];
+      const flags = { description: a[a.indexOf("-d") + 1], parent: ticket.ref, "idempotency-key": a[a.indexOf("--idempotency-key") + 1], "idempotency-source": "krebs-triage" };
+      await Promise.all([create(cfg, "todo", a[2], flags), create(cfg, "todo", a[2], flags)]);
+    } finally { console.log = original; setJson(false); }
+    const race = raceLogs.map((line) => JSON.parse(line));
+    const won = race.find((r) => r.idempotency.outcome === "created");
+    const lost = race.find((r) => r.idempotency.outcome === "lost_race");
+    assert.ok(won && lost); assert.equal(won.id, lost.id);
+    server.faults.ack("drop");
+    const recovered = await invoke(args[1]);
+    assert.equal(recovered.idempotency.outcome, "recovered");
+    const created = [lost, recovered];
+    const adopted = []; for (const a of args) adopted.push(await invoke(a));
+    assert.ok(won.was_created && typeof won.created === "object" && won.idempotency.fingerprint_verified);
+    assert.ok(created.every((r) => !r.was_created && r.adopted && r.idempotency.fingerprint_verified));
+    assert.ok(adopted.every((r) => !r.was_created && r.adopted && r.idempotency.fingerprint_verified));
+    const relations = new Set(); let fail = true;
+    const apply = (outputs) => { let i = 0; return applyProposal(ticket, p, "L", { policy, pxImpl: (a) => {
+      if (a[1] === "create") return outputs[i++];
+      if (a[0] === "link") { const key = `${a[2]}>${a[3]}`; relations.add(key); if (fail && i === 2) return { ok: false, error: "lost readback" }; return { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } }; }
+      return { ok: true };
+    } }); };
+    assert.equal(apply([won, recovered]).outcome, "failed"); assert.equal(relations.size, 2);
+    fail = false; assert.equal(apply(created).outcome, "triaged"); assert.equal(apply(adopted).outcome, "triaged"); assert.equal(relations.size, 2);
+  } finally { await server.close(); }
 });
 
 test("corrupt pending intent fails closed before model or child effects", () => {
