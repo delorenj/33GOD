@@ -24,7 +24,7 @@ relations:
 - to: candybar
   kind: calls
   via: CANDYBAR_API_URL https://candybar.delo.sh
-  evidence: holocene/apps/api/src/candybar.ts:10
+  evidence: holocene/apps/api/src/candybar.ts:13
   anchor: const CANDYBAR_API_URL = (process.env.CANDYBAR_API_URL ?? "https://candybar.delo.sh").replace(/\/$/, "");
 - to: candystore
   kind: reads
