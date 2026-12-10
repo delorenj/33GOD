@@ -225,6 +225,7 @@ services:
       traefik.http.routers.holocene-web.entrypoints: websecure
       traefik.http.routers.holocene-web.rule: Host(`holocene.delo.sh`)
       traefik.http.routers.holocene-web.priority: "300"
+      # Never add compress or buffering middleware: SSE must flush through Cloudflare's edge and tunnel.
       traefik.http.routers.holocene-web.middlewares: google-auth@file
       traefik.http.services.holocene-web.loadbalancer.server.port: "3001"
       traefik.http.routers.holocene-web.service: holocene-web
