@@ -115,6 +115,53 @@ test("invariant repair: review outside In Progress, working on Done/Cancelled", 
   );
 });
 
+test("repairs: a finished ticket sheds lifecycle:blocked and needs-input, never the owner's hold or agent:failed", () => {
+  const repairs = repairsFor([
+    t({ seq: 1, state: "done", labels: ["lifecycle:blocked", "lifecycle:triaged"] }),
+    t({ seq: 2, state: "cancel", labels: ["lifecycle:needs-input", "agent:working"] }),
+    t({ seq: 3, state: "done", labels: ["lifecycle:human", "agent:failed", "lifecycle:blocked"] }),
+    t({ seq: 4, state: "ip", labels: ["lifecycle:blocked"] }),
+    t({ seq: 5, state: "todo", labels: ["lifecycle:needs-input"] }),
+    t({ seq: 6, state: "backlog", labels: ["lifecycle:blocked"] }),
+  ]);
+  assert.deepEqual(
+    repairs.map((r) => [r.ticket.key, r.remove]),
+    [
+      ["T-1", ["lifecycle:blocked"]],
+      ["T-2", ["agent:working", "lifecycle:needs-input"]],
+    ],
+  );
+  assert.match(repairs[0].why, /lifecycle:blocked on a .* ticket/);
+  // The holds it takes off are named, so the tick re-reads the ticket live before writing.
+  assert.deepEqual(repairs.map((r) => r.holds), [["lifecycle:blocked"], ["lifecycle:needs-input"]]);
+});
+
+test("repairs: the finished-hold cap counts labels, not tickets", () => {
+  const repairs = repairsFor([
+    t({ seq: 1, state: "done", labels: ["lifecycle:blocked", "lifecycle:needs-input"] }),
+    t({ seq: 2, state: "done", labels: ["lifecycle:blocked", "lifecycle:needs-input"] }),
+    t({ seq: 3, state: "done", labels: ["lifecycle:blocked"] }),
+  ], { holdCap: 3 });
+  assert.deepEqual(repairs.map((r) => [r.ticket.key, r.remove]), [
+    ["T-1", ["lifecycle:blocked", "lifecycle:needs-input"]],
+    ["T-3", ["lifecycle:blocked"]],
+  ]);
+});
+
+test("repairs: finished-hold removals are capped per tick; the other repairs are not", () => {
+  const tickets = [1, 2, 3].map((seq) => t({ seq, state: "done", labels: ["lifecycle:blocked"] }));
+  tickets.push(t({ seq: 4, state: "done", labels: ["agent:working", "lifecycle:blocked"] }));
+  const repairs = repairsFor(tickets, { holdCap: 2 });
+  assert.deepEqual(
+    repairs.map((r) => [r.ticket.key, r.remove]),
+    [
+      ["T-1", ["lifecycle:blocked"]],
+      ["T-2", ["lifecycle:blocked"]],
+      ["T-4", ["agent:working"]],
+    ],
+  );
+});
+
 test("laneModel: stock five lanes, and a board without an In Progress lane says so", () => {
   assert.equal(lanes.inProgress.id, "s-ip");
   assert.deepEqual(lanes.todoStateIds, ["s-todo"]);

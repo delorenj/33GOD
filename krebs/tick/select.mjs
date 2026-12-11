@@ -38,9 +38,24 @@ export function normalizeTicket(issue, { lanes, labelNameOf, identifier }) {
   };
 }
 
-/** spec invariants: lifecycle:review only in In Progress; agent:working never on Done/Cancelled. */
-export function repairsFor(tickets) {
+/**
+ * The holds a finished ticket sheds (spec invariants, 2.9.0): it waits on nothing and nobody will
+ * answer it. agent:failed (nobody looked yet) stays, and a ticket under lifecycle:human (the
+ * owner's hold: automation leaves it alone) keeps every label.
+ */
+export const FINISHED_HOLDS = Object.freeze([LABEL.blocked, LABEL.needsInput]);
+
+/** spec invariants caps: finished-hold label removals per scope per tick; the rest wait for the next tick. */
+export const FINISHED_HOLD_CAP = 12;
+
+/**
+ * spec invariants: lifecycle:review only in In Progress; agent:working, lifecycle:blocked and
+ * lifecycle:needs-input never on Done/Cancelled. A Done ticket kept lifecycle:blocked for good
+ * (POOL-362, POOL-368 on 2026-12-11): holds.wake reads only Todo and In Progress.
+ */
+export function repairsFor(tickets, { holdCap = FINISHED_HOLD_CAP } = {}) {
   const out = [];
+  let holdRepairs = 0;
   for (const ticket of tickets) {
     const remove = [];
     const why = [];
@@ -52,7 +67,16 @@ export function repairsFor(tickets) {
       remove.push(LABEL.working);
       why.push(`agent:working on a ${ticket.stateName ?? "terminal"} ticket`);
     }
-    if (remove.length) out.push({ ticket, remove, why: why.join("; ") });
+    const owners = ticket.labels.includes(LABEL.human);
+    const holds = ticket.lane === "terminal" && !owners ? FINISHED_HOLDS.filter((l) => ticket.labels.includes(l)) : [];
+    if (holds.length && holdRepairs + holds.length <= holdCap) {
+      holdRepairs += holds.length;
+      remove.push(...holds);
+      why.push(`${holds.join(" and ")} on a ${ticket.stateName ?? "terminal"} ticket`);
+    }
+    // holds: the finished holds this repair takes off; run.mjs re-reads the ticket live before it
+    // writes one (a ticket reopened or held by the owner since the snapshot keeps its holds).
+    if (remove.length) out.push({ ticket, remove, why: why.join("; "), holds: holds.length && remove.includes(holds[0]) ? holds : [] });
   }
   return out;
 }

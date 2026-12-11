@@ -562,9 +562,29 @@ export async function runTick({
     }
 
     // 2. Invariant repairs.
-    for (const r of repairsFor(mine)) {
-      const ids = r.remove.map((name) => snap.labelIdOf.get(name)).filter(Boolean);
+    for (let r of repairsFor(mine)) {
       const entry = { ...ticketRef(r.ticket), remove: r.remove, why: r.why };
+      // A finished-hold removal is re-read live first (spec invariants 2.9.0): a ticket reopened,
+      // or taken by the owner, since the snapshot keeps lifecycle:blocked / needs-input.
+      if (r.holds.length && !dryRun) {
+        try {
+          const live = repairsFor([normalizeTicket(await plane.issue(r.ticket.id, ws, board), snap.ctx)])[0];
+          if (!live) {
+            entry.result = "skipped";
+            entry.why = `${r.why}; live re-read: nothing to repair now`;
+            out.repairs.push(entry);
+            continue;
+          }
+          r = live;
+          Object.assign(entry, { remove: r.remove, why: r.why });
+        } catch (err) {
+          entry.result = "skipped";
+          entry.why = `${r.why}; live re-read failed: ${message(err)}`;
+          out.repairs.push(entry);
+          continue;
+        }
+      }
+      const ids = r.remove.map((name) => snap.labelIdOf.get(name)).filter(Boolean);
       if (dryRun) entry.result = "planned";
       else {
         try {
