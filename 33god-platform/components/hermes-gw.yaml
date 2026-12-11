@@ -43,7 +43,7 @@ relations:
 - to: vox
   kind: calls
   via: tts.vox.base_url https://vox.delo.sh
-  evidence: ~/.hermes/config.yaml:385
+  evidence: ~/.hermes/config.yaml:312
   anchor: 'base_url: https://vox.delo.sh'
 evidence:
 - systemctl --user status hermes-gateway

@@ -81,7 +81,7 @@ relations:
 - to: candybar
   kind: calls
   via: GET CANDYBAR_API_URL /candybars (parity check)
-  evidence: flume/packages/flume-hr/src/parity/rules.ts:3055
+  evidence: flume/packages/flume-hr/src/parity/rules.ts:3053
   anchor: 'let body: unknown;'
 - to: cloudflare
   kind: calls

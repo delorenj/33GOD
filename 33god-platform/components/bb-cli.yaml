@@ -28,7 +28,7 @@ relations:
 - to: event-contract
   kind: reads
   via: bb contract / verify-envelope import core.validate
-  evidence: bloodbank/cli/bb.py:209
+  evidence: bloodbank/cli/bb.py:220
   anchor: sys.path.insert(0, str(bloodbank_root() / "services" / "agent-hooks"))
 - to: bb-nats
   kind: publishes-to

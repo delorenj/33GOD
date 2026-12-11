@@ -25,7 +25,7 @@ relations:
 - to: hermes-gw
   kind: reads
   via: per-profile gateway_state.json runtime status
-  evidence: ~/.hermes/hermes-agent/hermes_cli/web_server_gateway.py:191
+  evidence: ~/.hermes/hermes-agent/hermes_cli/web_server_gateway.py:224
   anchor: runtime = read_runtime_status(home / "gateway_state.json")
 evidence:
 - 'systemctl --user show hermes-dashboard: ExecStart=/home/delorenj/.hermes/hermes-agent/.hermes/bin/hermes dashboard
