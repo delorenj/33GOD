@@ -1,6 +1,6 @@
 ---
 name: ticket-capture
-description: Visual evidence for a Krebs ticket handback or review. Use it when a ticket's change is user-visible (a web page, screen, UI, dashboard or rendered output) and you are writing the handback evidence comment, or judging one as the verdict giver. It decides whether the change is visual (open-capture assess-pr), captures it in headless Chromium (oc-evidence: after shot, stitched before and after, optional walkthrough video), publishes through the artifacts skill and gives you links for the comment. It is best effort and never holds a ticket.
+description: Visual evidence for a Krebs ticket handback or review. Use it when a ticket's change is user-visible (a web page, screen, UI, dashboard or rendered output) and you are writing the handback evidence comment, or judging one as the verdict giver. It decides whether the change is visual (open-capture assess-pr), captures it in headless Chromium (oc-evidence takes an after shot, a stitched before and after, and an optional walkthrough video), publishes through the artifacts skill and gives you links for the comment. It is best effort and never holds a ticket.
 ---
 
 # ticket-capture: pictures in the handback
