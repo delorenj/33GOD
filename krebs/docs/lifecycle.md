@@ -79,7 +79,7 @@ stateDiagram-v2
 | Triage | `krebs tick`, the only triage sender. A Todo ticket with no `lifecycle:triaged`, no hold label, no `agent:working`, not an epic, and unchanged for 2 minutes gets a triage turn to the scope's owner agent. The n8n Ticket Triage lane that used to send it on Todo entry was retired on 2026-11-18 ([ADR 0001](adr/0001-turn-queue-visibility.md)): with two senders, a ticket could get two triage turns at once, and Krebs could not see the lane's queued command. At most 1 per scope and 6 per tick, triage before review, oldest first: a desk takes its board-driver lease for each turn, so two triage turns sent to one desk at the same moment collide and the second gives up without finishing. The command id comes from board, ticket and `updated_at`, so one ticket version is triaged once. A version is not an attempt counter, though: the pickup chip rewrites it on every turn. A ticket gets at most 3 triage turns per stretch in Todo, 30 minutes apart, then Krebs parks it with `agent:failed` ([Loops](#loops)). Krebs writes nothing to Plane for it. |
 | Dispatch Todo → In Progress | `krebs tick`, on the Candybar `krebs-tick` schedule. Nothing else dispatches. |
 | Release an orphan (turn over, no handback) | `krebs tick`, when Candystore shows no live turn. See [Orphans](#orphans-the-resume-path). |
-| Handback | The implementation turn. It adds `lifecycle:review` and an evidence comment, or closes the ticket if the scope has no review step. |
+| Handback | The implementation turn. It adds `lifecycle:review` and an evidence comment, or closes the ticket if the scope has no review step. For a user-visible change the evidence comment also links screenshots or a short video (see [Visual evidence](#visual-evidence)). |
 | Review turn | `krebs tick`. See [Reviews](#reviews). |
 | Verdict | The scope's PM, in a Krebs review turn or its own pass (in launch mode, the launch pass). There is no Launch Director desk. Accepted means Done (`px close`). Sent back means Todo with the comment `returned: <criterion>` (`px release`). A question for a person is `px attention`. |
 | Accept, park, cancel, Todo order | PM passes, through px, px-apply or the launch pass's `--apply`. |
@@ -136,6 +136,16 @@ The review turn tells the PM to judge each acceptance criterion against evidence
 | Needs a person | `px attention <ref> -m "<question>"` |
 
 Review turns share the scope's one board turn per tick with triage, and the tick-wide cap of 6. The scope alternates: after a triage turn its oldest review goes next, and after a review the oldest triage, so a backlog of old reviews never starves fresh triage (and the other way round). Across the tick, triage turns are picked before reviews. A turn that ends without a verdict is sent again after 3 hours, at most 3 times per handback; after that Krebs parks the ticket with `agent:failed` ([Loops](#loops)).
+
+## Visual evidence
+
+Since spec 2.10.0, a handback for a user-visible change (a page, screen, UI or rendered output) carries pictures as well as words. The implementer follows the `ticket-capture` skill ([krebs/skills/ticket-capture](../skills/ticket-capture/SKILL.md)):
+
+1. `open-capture assess-pr` reads the ticket title and the landed files and says whether the change is visual.
+2. If it is, `oc-evidence` opens the page in headless Chromium, never the live browser. It takes an after shot, a before shot stitched beside it when an old version is reachable, and a short walkthrough video when motion matters.
+3. The same command publishes the pictures through the artifacts skill (images on MinIO, video on v.delo.sh) and prints the links for the evidence comment.
+
+Capture is best effort. A failed or skipped capture is one line in the evidence comment, and it never holds a ticket. The verdict giver judges from the capture when there is one and may run the skill itself when there is none. It never sends a ticket back only because a capture is missing. open-capture lives in its own repo (`delorenj/open-capture`, MIT, imported from awesome-llm-apps); `oc-evidence` is the DeLoNET addition there.
 
 ## Loops
 

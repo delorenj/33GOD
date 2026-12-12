@@ -104,6 +104,11 @@ handback with no evidence is a failed handback, and so is one nobody can read in
 Keep implemented, tested, installed, deployed and outstanding apart: say which of those each
 change actually reached, and never let "implemented" stand in for "deployed".
 
+A user-visible change (a page, screen, UI or rendered output) also gets pictures: run the
+`ticket-capture` skill (`open-capture assess-pr`, then `oc-evidence --publish`) and put its links
+in the evidence comment. It captures headless, never in the live browser. It is best effort: if
+it fails, say so in one line and hand back anyway, because a capture never holds a ticket (spec 2.10.0).
+
 Stuck mid-work: `+lifecycle:needs-input` (question as a comment) or `+lifecycle:blocked` (comment what
 it waits on; record the blocker as a Plane relation, `px link add A B --blocks`). The lane stays In
 Progress and the ticket stops holding a slot, so krebs can dispatch the next one. Park, do not tunnel.
@@ -118,7 +123,9 @@ Candybar that removes the hold when the answer arrives (play-closed-test-coordin
 You see tickets In Progress + `lifecycle:review`, either in your own pass or because krebs tick sent
 you a **review turn** (reason `ticket-review`) for one that has waited 30 quiet minutes. Judge against
 the acceptance criteria and the evidence you check yourself, not the implementer's summary; the
-reviewer is never the implementer, so have an independent worker check code. End with exactly one:
+reviewer is never the implementer, so have an independent worker check code. For a user-visible
+change, open the linked screenshots or video and judge from them; with none, you may run
+`ticket-capture` yourself. A missing capture earns a note, never a send-back on its own. End with exactly one:
 
 - **Accepted:** `px close <ref> -m "<one-line reason>"` (Done).
 - **SENT BACK:** `px release <ref> -m "returned: <criterion>"` naming the specific unmet criterion.

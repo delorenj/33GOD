@@ -48,6 +48,9 @@ export function reviewPrompt(facts, projectPath) {
     "  2. Check every criterion against evidence you verify yourself (run the check, read the landed diff), " +
     "not against the implementer's summary. The reviewer is never the implementer: for code, delegate an " +
     "independent review worker that did not write it and give it the criteria, not the conclusion.\n" +
+    "     For a user-visible change, open the screenshots or video the evidence links and judge the change " +
+    "from them. If there are none, you may capture them yourself with the `ticket-capture` skill. A missing " +
+    "capture is worth a note in your verdict, but it is never on its own a reason to send the ticket back.\n" +
     "  3. End with exactly one verdict:\n" +
     '     - Accepted: `px close <ref> -m "<one line: why it passes, with the evidence link>"`.\n' +
     '     - Sent back: `px release <ref> -m "returned: <the specific unmet criterion and what would satisfy it>"`. ' +

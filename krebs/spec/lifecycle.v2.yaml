@@ -1,4 +1,4 @@
-spec_version: 2.9.0
+spec_version: 2.10.0
 lanes:
 - name: Backlog
   group: backlog
@@ -135,6 +135,12 @@ transitions:
   by: implementation turn
   review_required: +lifecycle:review and an evidence comment
   no_review: close (Done) with evidence comment
+  visual_evidence: (added 2.10.0) when the change is user-visible, the evidence comment links
+    screenshots or a short video made with the ticket-capture skill (open-capture assess-pr decides;
+    oc-evidence captures headless and publishes through the artifacts skill). Best effort - a failed
+    or skipped capture is said in one line and never holds the ticket; the verdict giver judges from
+    the capture when there is one, may capture it itself, and never sends a ticket back for the
+    missing capture alone
 - id: hold
   in:
   - Todo

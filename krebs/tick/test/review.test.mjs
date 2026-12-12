@@ -64,6 +64,8 @@ test("a handed-back ticket gets one review turn to its scope's PM: reason ticket
   assert.match(cmd.data.prompt, /px close/);
   assert.match(cmd.data.prompt, /returned:/);
   assert.match(cmd.data.prompt, /reviewer is never the implementer/);
+  assert.match(cmd.data.prompt, /`ticket-capture` skill/);
+  assert.match(cmd.data.prompt, /never on its own a reason to send the ticket back/);
   nats.validateEnvelope(cmd.type, nats.buildEnvelope(cmd).envelope);
   const rec = journal.read().find((e) => e.action === "review.publish");
   assert.equal(rec.ok, true);

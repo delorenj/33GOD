@@ -45,6 +45,7 @@ schema = 1
 "clock"            = { owner = "candybar", state = "owned", interface = ".candybars/*.candybar.toml" }
 "dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
 "crank.binding"    = { owner = "crank", state = "approved", provisional = "pjangler: src/crank/binding.ts (pj crank attach|detach|reap; Candybar rows tagged crank-session)", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
+"visual.evidence"  = { owner = "open-capture", state = "owned", interface = "open-capture assess-pr --json; oc-evidence --publish --json", note = "headless capture of a user-visible change for a ticket handback (Krebs spec 2.10.0, skill krebs/skills/ticket-capture); publishing stays with the artifacts skill (33GOD-182)" }
 
 # --- Features ------------------------------------------------------------------
 
