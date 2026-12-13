@@ -29,17 +29,17 @@ relations:
 - to: genesis-desk-worker
   kind: calls
   via: A2A v1 SendMessage POST GENESIS_DESK_URL/agents/a2a
-  evidence: ~/code/genesis/genesis/workforce.py:98
+  evidence: ~/code/genesis/genesis/workforce.py:101
   anchor: 'if not isinstance(card, dict) or not isinstance(card.get("supportedInterfaces"), list):'
 - to: bb-nats
   kind: publishes-to
   via: JetStream bloodbank.cmd.agent.invocation.start (fleet gate)
-  evidence: ~/code/genesis/genesis/adapters.py:266
+  evidence: ~/code/genesis/genesis/adapters.py:269
   anchor: return envelope
 - to: agent-hooks
   kind: calls
   via: import services/agent-hooks core.envelope.build_envelope
-  evidence: ~/code/genesis/genesis/adapters.py:225
+  evidence: ~/code/genesis/genesis/adapters.py:228
   anchor: 'def observed(key):'
 evidence:
 - /home/delorenj/code/genesis
