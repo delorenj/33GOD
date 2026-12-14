@@ -375,7 +375,9 @@ configs:
   # (nats-server 2.10 writeFileWithOptionalSync opens it O_SYNC). Without it the 12 Dec and
   # 13 Dec hard resets left the o.dat of candystore-events and aai-llm-observability-pull-v1
   # zero-filled. The server listed both durables but could not resolve them, and their
-  # clients restart-looped for days. Detect and repair with bloodbank/bin/bb-consumer-doctor.
+  # clients restart-looped for days. This narrows the risk but does not make the write atomic:
+  # O_TRUNC can still leave an empty o.dat, which replays from the deliver policy. Detect and
+  # repair with bloodbank/bin/bb-consumer-doctor (infra-doctor probe bloodbank-consumers).
   bloodbank-nats-conf:
     content: |
       jetstream {
