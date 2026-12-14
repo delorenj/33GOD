@@ -14,7 +14,11 @@ services:
   bloodbank-nats:
     image: nats:2.10-alpine
     container_name: bloodbank-nats
-    command: ["-js", "-sd", "/data/jetstream", "-m", "8222", "-DV"]
+    # -c adds the config below; the flags still win for everything they set.
+    command: ["-c", "/etc/nats/bloodbank.conf", "-js", "-sd", "/data/jetstream", "-m", "8222", "-DV"]
+    configs:
+      - source: bloodbank-nats-conf
+        target: /etc/nats/bloodbank.conf
     environment:
       BLOODBANK_NATS_URL: nats://nats:4222
     ports:
@@ -365,6 +369,18 @@ services:
         condition: service_healthy
     networks: [candystore-internal, bloodbank-network]
     restart: unless-stopped
+
+configs:
+  # sync_interval: always fsyncs every JetStream write, consumer state (o.dat) included
+  # (nats-server 2.10 writeFileWithOptionalSync opens it O_SYNC). Without it the 12 Dec and
+  # 13 Dec hard resets left the o.dat of candystore-events and aai-llm-observability-pull-v1
+  # zero-filled. The server listed both durables but could not resolve them, and their
+  # clients restart-looped for days. Detect and repair with bloodbank/bin/bb-consumer-doctor.
+  bloodbank-nats-conf:
+    content: |
+      jetstream {
+        sync_interval: always
+      }
 
 networks:
   bloodbank-network:
