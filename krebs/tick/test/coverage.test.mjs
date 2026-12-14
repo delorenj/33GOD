@@ -94,19 +94,23 @@ test("coverage: uncovered when eligible and unowned; advisory rows are not owner
 
 test("coverage --repo: the board comes from .project.json", () => {
   const reg = registryFixture();
-  const covered = repoCoverage(reg, repoWith({ project_id: "solo", status: "active", ticket_provider: linked({ identifier: "SOLO", board_id: SOLO }) }), opts);
+  const covered = repoCoverage(reg, repoWith({ project_id: "solo", ticket_provider: linked({ identifier: "SOLO", board_id: SOLO }) }), opts);
   assert.equal(covered.status, "covered");
   assert.equal(covered.agent, "solo-pm");
   assert.equal(covered.projectId, "solo");
 
   const dir = repoWith({ project_id: "fresh", ticket_provider: linked() });
   const open = repoCoverage(reg, dir, opts);
-  assert.equal(open.status, "uncovered", "a missing status reads as active");
+  assert.equal(open.status, "uncovered", "a status-free project is evaluated normally");
+  for (const status of ["planned", "archived", "retired"]) {
+    const legacy = repoCoverage(reg, repoWith({ project_id: "fresh", status, ticket_provider: linked() }), opts);
+    assert.equal(legacy.status, "uncovered", `legacy ${status} must not exempt a project`);
+  }
   assert.equal(open.board, "NEW");
   assert.equal(open.repo, resolve(dir));
 });
 
-test("coverage --repo: client workspace, exempt board, non-Plane, unlinked, not active and unreadable repos are exempt with a reason", () => {
+test("coverage --repo: client workspace, exempt board, non-Plane, unlinked and unreadable repos are exempt with a reason", () => {
   const reg = registryFixture();
   const cases = [
     [{ ticket_provider: linked({ workspace: "automaticai" }) }, /client workspace automaticai/],
@@ -117,8 +121,6 @@ test("coverage --repo: client workspace, exempt board, non-Plane, unlinked, not 
     [{ ticket_provider: linked({ state: "planned" }) }, /board binding is "planned", not linked/],
     [{ ticket_provider: linked({ board_id: "" }) }, /no board is linked/],
     [{}, /no ticket_provider binding/],
-    [{ status: "planned", ticket_provider: linked() }, /project status is planned; only active projects/],
-    [{ status: "retired", ticket_provider: linked() }, /project status is retired/],
   ];
   for (const [manifest, reason] of cases) {
     const e = repoCoverage(reg, repoWith({ project_id: "p", ...manifest }), opts);

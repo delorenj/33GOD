@@ -82,7 +82,7 @@ recognised in the journal and do not start a run. Writes ~/.local/state/krebs/wa
 coverage: read-only (registry, then one Plane read per uncovered board; no NATS, no journal). Does a board have a Krebs scope?
 For a board (--board KEY: identifier or board id) or the board a repo's .project.json binds (--repo PATH),
 it answers covered (a scope exists: the agent is named), exempt (client workspace, exempt board, plane.krebs
-false, a fenced repo, a non-Plane provider, an unlinked board, a project that is not active: with the reason)
+false, a fenced repo, a non-Plane provider, an unlinked board: with the reason)
 or uncovered (eligible, no scope: 'flume hire pm' in that repo gives it one; pj does it, rule
 fleet.krebs-scope). With neither flag it lists every board the registry's plane blocks name.
   --board KEY      one board (a bare key cannot be judged for its workspace; --repo can)

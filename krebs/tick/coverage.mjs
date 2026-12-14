@@ -8,8 +8,8 @@
 //
 //   covered    a scope owns the board (a registry row `scopesFromRegistry` accepts)
 //   exempt     Krebs will never own it: client workspace, exempt board, plane.krebs
-//              false, a fenced repo, a non-Plane provider, an unlinked board, a
-//              project that is not active, a retired owner (flume rehire), a board
+//              false, a fenced repo, a non-Plane provider, an unlinked board,
+//              a retired owner (flume rehire), a board
 //              archived or deleted on Plane
 //   uncovered  eligible and nobody owns it: `flume hire pm` would give it a scope
 //
@@ -98,12 +98,10 @@ export function repoBinding(repoPath) {
   const root = mapping(manifest);
   if (!root) return { repo, exempt: ".project.json is not a JSON object" };
   const projectId = text(root.project_id) || null;
-  const status = text(root.status) || "active";
   const provider = mapping(root.ticket_provider);
   const identifier = text(provider?.identifier) || null;
   const workspace = text(provider?.workspace) || DEFAULT_WORKSPACE;
   const found = { repo, projectId, identifier, workspace };
-  if (status.toLowerCase() !== "active") return { ...found, exempt: `project status is ${status}; only active projects get a scope` };
   if (!provider) return { ...found, exempt: "no ticket_provider binding" };
   const type = text(provider.type).toLowerCase();
   if (!type) return { ...found, exempt: "ticket provider type is missing" };
