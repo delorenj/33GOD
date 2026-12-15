@@ -64,7 +64,7 @@ test("tick-wide cap chooses clear work across scopes; shared board read budget i
   assert.equal(p.plane.calls.filter((c) => c.method === "relations").length, 2);
 });
 
-const status = (p, busyByScope = new Map()) => buildStatus({ inspected: p.inspected, journalEntries: [], nowMs: NOW.getTime(), turnsByScope: new Map(), candystore: { ok: true }, lastBoardTurn: new Map(), reviewsSent: new Map(), busyByScope });
+const status = (p, busyByScope = new Map(), lastBoardTurn = new Map()) => buildStatus({ inspected: p.inspected, journalEntries: [], nowMs: NOW.getTime(), turnsByScope: new Map(), candystore: { ok: true }, lastBoardTurn, reviewsSent: new Map(), busyByScope });
 
 test("dispatch re-reads relations after a wake write introduces an open blocker", async () => {
   const issues = [issue({ seq: 1, labels: ["lifecycle:blocked", "lifecycle:triaged"] }), issue({ seq: 90, state: "done" }), issue({ seq: 91, state: "ip", labels: ["lifecycle:human"] })];
@@ -119,6 +119,61 @@ test("numeric ranking relation and external blocker budgets limit actual calls",
   assert.equal(q.plane.calls.filter((c) => c.method === "issue" && c.board === "external").length, 100);
   assert.match(q.report.scopes[0].warnings.join(" "), /budget exhausted/);
   assert.equal(q.report.scopes[0].triage[0].key, "SOLO-1");
+});
+
+test("quiet candidates do not consume ranking budget ahead of eligible work", async () => {
+  const quiet = Array.from({ length: 100 }, (_, i) => issue({ seq: i + 1, sort: i, updated: "2026-11-14T14:59:30Z" }));
+  const ready = [issue({ seq: 101, sort: 101 }), issue({ seq: 102, sort: 102 }), issue({ seq: 900, state: "ip", labels: ["lifecycle:human"] })];
+  const p = await plan({ [SOLO]: { issues: [...quiet, ...ready], relations: { "i-101": { blocked_by: ["i-900"] } } } });
+  assert.equal(p.report.scopes[0].triage[0].key, "SOLO-102");
+  assert.deepEqual(p.plane.calls.filter((c) => c.method === "relations").map((c) => c.id).sort(), ["i-101", "i-102"]);
+});
+
+test("ranking windows rotate deterministically across scopes and successive ticks", async () => {
+  const issues = [
+    ...Array.from({ length: 110 }, (_, i) => issue({ seq: i + 1, labels: ["repo:forge"] })),
+    ...Array.from({ length: 10 }, (_, i) => issue({ seq: i + 201, labels: ["repo:game"] })),
+  ];
+  const board = { [TOLT]: { issues } };
+  const first = await plan(board, "TOLT");
+  const second = await plan(board, "TOLT", () => {}, { now: () => new Date(NOW.getTime() + 600000) });
+  const read = (p) => new Set(p.plane.calls.filter((c) => c.method === "relations").map((c) => c.id));
+  const a = read(first), b = read(second);
+  assert.equal(a.size, 100);
+  assert.equal(b.size, 100);
+  assert.ok([...a].some((id) => Number(id.slice(2)) >= 201));
+  assert.ok([...b].some((id) => !a.has(id)), "the next epoch covers previously unknown tickets");
+});
+
+test("a live skip without deadline does not occupy a projected queue place", async () => {
+  const liveness = async ({ ticketId }) => ticketId === "i-1" ? { live: true, unknown: false, why: "detached" } : { live: false, unknown: false };
+  const p = await plan({ [SOLO]: { issues: [issue({ seq: 1, sort: 1 }), issue({ seq: 2, sort: 2 })] } }, "SOLO", () => {}, { liveness });
+  const rows = status(p).scopes[0].tickets;
+  assert.equal(p.report.scopes[0].triage.find((x) => x.result === "planned").key, "SOLO-2");
+  assert.equal(rows.find((r) => r.key === "SOLO-2").queuePosition, 1);
+  assert.equal(rows.find((r) => r.key === "SOLO-1").queuePosition, null);
+});
+
+test("unknown liveness skips do not remain in status projection", async () => {
+  const liveness = async () => ({ live: false, unknown: true, why: "unavailable" });
+  const p = await plan({ [SOLO]: { issues: [issue({ seq: 1, sort: 1 }), issue({ seq: 2, sort: 2 })] } }, "SOLO", () => {}, { liveness });
+  const rows = status(p).scopes[0].tickets;
+  assert.equal(p.report.scopes[0].triage.filter((x) => x.result === "skipped").length, 2);
+  assert.ok(rows.every((r) => r.queuePosition === null));
+});
+
+test("preferred review consumes the tick's live skip even when status probes only triage", async () => {
+  const issues = Array.from({ length: 12 }, (_, i) => issue({ seq: i + 1, sort: i }));
+  issues.push(issue({ seq: 90, state: "ip", labels: ["lifecycle:review"], updated: "2026-11-14T09:00:00Z" }), issue({ seq: 91, state: "ip", labels: ["lifecycle:review"], updated: old }));
+  const liveness = async ({ ticketId }) => ticketId === "i-90" ? { live: true, unknown: false, busyUntil: NOW.getTime() + 1800000, why: "reviewer active" } : { live: false, unknown: false };
+  const prior = { action: "triage.publish", ok: true, agent_id: "solo-pm", board_id: SOLO, ts: "2026-11-01T10:00:00Z" };
+  const p = await plan({ [SOLO]: { issues } }, "SOLO", () => {}, { liveness, journal: new MemoryJournal([prior]) });
+  const item = p.inspected[0];
+  const busy = await collectBusy({ liveness, boardId: SOLO, tickets: ticketsInPool(item.tickets, item.out, new Map(), NOW.getTime()), sentByTicket: new Map(), nowMs: NOW.getTime() });
+  const rows = status(p, new Map([[`${SOLO}|solo-pm`, busy]]), new Map([[`solo-pm|${SOLO}`, "triage"]])).scopes[0].tickets;
+  assert.equal(item.out.reviews.find((r) => r.result === "planned").key, "SOLO-91");
+  assert.equal(rows.find((r) => r.key === "SOLO-91").queuePosition, 1);
+  assert.ok(rows.find((r) => r.key === "SOLO-90").queuePosition > 1);
 });
 
 test("exhausted ranking budget does not suppress the live dispatch guard", async () => {

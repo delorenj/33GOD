@@ -504,6 +504,34 @@ export async function runTick({
     errors: [],
   };
 
+  // Allocate ranking slots to currently eligible candidates only. Round-robin the
+  // scopes and rotate each stable queue every ten-minute epoch so an oversized
+  // queue does not permanently monopolize the bounded classification window.
+  const rankingQueues = [];
+  for (const scope of scopes) {
+    const snap = await loadBoard(scope.workspace, scope.boardId, scope.identifier);
+    if (snap.error) continue;
+    const mine = snap.tickets.filter((t) => {
+      const route = fleet.resolveFleetAgentForBoard(registry, scope.boardId, "", t.labels);
+      return !t.archived && route.matchedBy === "board" && route.agentId === scope.agentId;
+    });
+    const candidates = triageCandidatesOf(mine, started.getTime(), triageMinAgeMs, { epics });
+    if (candidates.length) rankingQueues.push(candidates.map((t) => JSON.stringify([scope.workspace, scope.boardId, t.id])));
+  }
+  const epoch = Math.floor(started.getTime() / 600000);
+  const rankingOrder = [];
+  if (rankingQueues.length) {
+    const startScope = epoch % rankingQueues.length;
+    const maxLength = Math.max(...rankingQueues.map((q) => q.length));
+    for (let i = 0; i < maxLength; i++) {
+      for (let j = 0; j < rankingQueues.length; j++) {
+        const q = rankingQueues[(startScope + j) % rankingQueues.length];
+        if (i < q.length) rankingOrder.push(q[(i + epoch) % q.length]);
+      }
+    }
+  }
+  const rankingAllowed = new Set(rankingOrder.slice(0, TRIAGE_RELATION_READ_CAP));
+
   for (const scope of scopes) {
     const out = {
       agentId: scope.agentId,
@@ -912,9 +940,10 @@ export async function runTick({
     // 3b. Catch-up triage candidates (published after every scope has ticked).
     {
       const nowMs = started.getTime();
-      // Include quiet-window tickets so status projects from the same snapshot.
-      for (const t of triageCandidatesOf(mine, nowMs, Number.NEGATIVE_INFINITY, { epics })) {
+      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics });
+      for (const t of candidates) {
         try {
+          if (!rankingAllowed.has(JSON.stringify([ws, board, t.id]))) throw new Error("triage relation read budget exhausted");
           const rel = await relationsOf(ws, board, t.id);
           if (!Array.isArray(rel?.blocked_by)) throw new Error("missing blocked_by");
           let uncertain = false;
@@ -934,7 +963,7 @@ export async function runTick({
           out.warnings.push(`${t.key}: relations unreadable (${message(err)}); triage order uncertain`);
         }
       }
-      const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics });
+      candidates.sort(compareTriage);
       const fresh = [];
       const toPark = []; // {kind, t, attempts, lastAt}: the episode has used every attempt
       for (const t of candidates) {

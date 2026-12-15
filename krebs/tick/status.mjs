@@ -333,7 +333,10 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   const plannedTriage = new Set(out.triage.filter((x) => x.result === "planned" || x.result === "published").map((x) => x.key));
   const tickCapped = new Set((out.triageCapped ?? []).filter((x) => x.why?.startsWith("tick cap")).map((x) => x.key));
   const tickSkipped = new Map(out.triage.filter((x) => x.result === "skipped").map((x) => [x.key, x]));
-  const tickBusy = new Map(out.triage.filter((x) => x.result === "skipped" && x.why?.startsWith("turn live") && x.busyUntil).map((x) => [x.key, Date.parse(x.busyUntil)]));
+  const reviewSkipped = new Map(out.reviews.filter((x) => x.result === "skipped").map((x) => [x.key, x]));
+  const tickBusy = new Map([...out.triage, ...out.reviews]
+    .filter((x) => x.result === "skipped" && x.why?.startsWith("turn live") && Date.parse(x.busyUntil) > nowMs)
+    .map((x) => [x.key, Date.parse(x.busyUntil)]));
   const triageSeen = new Set(out.triageSeen);
   const reviewsSeen = new Map((out.reviewsSeen ?? []).map((x) => [x.key, x.why]));
   const dispatchPlanned = new Set(out.dispatches.filter((d) => d.result === "planned" || d.result === "dispatched").map((d) => d.key));
@@ -348,6 +351,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   const items = [];
   for (const t of tickets) {
     if (liveTurns(t).length) continue;
+    if ((tickSkipped.has(t.key) || reviewSkipped.has(t.key)) && !tickBusy.has(t.key)) continue;
     if (triageGuard(t, nowMs, Number.NEGATIVE_INFINITY, { epics: triageEpics }) === null && !triageSeen.has(t.key)) {
       items.push({ ticket: t, kind: "triage", eligibleMs: ms(t.updatedAt) + TRIAGE_MIN_AGE_MS });
     } else if (reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !reviewsSeen.has(t.key)) {
@@ -503,6 +507,10 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
         const turn = turnOfKind(t, "review");
         const proj = projection.get(t.key);
         if (turn) set("review-inflight", "review in flight", `the PM's review turn is ${turn.state} (${fmtMin(nowMs - turn.since)})`);
+        else if (reviewSkipped.has(t.key) && !tickBusy.has(t.key)) {
+          set("review-wait", "review skipped this run", reviewSkipped.get(t.key).why ?? "the tick skipped this review");
+          row.etaNote = "depends on the next run's checks";
+        }
         else if (working) set("review-working", "in review: agent:working", "a turn holds it (agent:working); review turns wait until that clears");
         else if (reviewsSeen.has(t.key) && !proj) set("review-sent", "in review: turn already sent", `${reviewsSeen.get(t.key)}; it is asked again ${REVIEW_RETRY_MS / 3600000} h after the last turn, up to ${REVIEW_MAX_ATTEMPTS} times per handback, then krebs parks it with agent:failed`);
         else if (proj) {
