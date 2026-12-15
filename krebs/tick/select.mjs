@@ -256,8 +256,8 @@ export function triageGuard(ticket, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS, { epics
   return null;
 }
 
-/** Oldest updated_at first, then sequence id, then id. */
-export function compareTriage(a, b) {
+/** Oldest first, used for reviews and liveness probes. */
+export function compareAge(a, b) {
   const ua = Date.parse(a.updatedAt ?? "");
   const ub = Date.parse(b.updatedAt ?? "");
   if (ua !== ub) return ua < ub ? -1 : 1;
@@ -266,6 +266,16 @@ export function compareTriage(a, b) {
   if (sa !== sb) return sa < sb ? -1 : 1;
   return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
 }
+
+/** Known clear before open or unknown; then Todo order, priority, age and stable identity. */
+export function compareTriage(a, b) {
+  const group = (t) => t.triageBlocker === false ? 0 : 1;
+  const sa = Number.isFinite(a.sortOrder) ? a.sortOrder : Number.POSITIVE_INFINITY;
+  const sb = Number.isFinite(b.sortOrder) ? b.sortOrder : Number.POSITIVE_INFINITY;
+  return group(a) - group(b) || (sa === sb ? 0 : sa < sb ? -1 : 1) ||
+    priorityRank(a.priority) - priorityRank(b.priority) || compareAge(a, b);
+}
+
 
 /** The scope's tickets that pass triageGuard, oldest first. */
 export function triageCandidatesOf(tickets, nowMs, minAgeMs = TRIAGE_MIN_AGE_MS, opts = {}) {
@@ -302,5 +312,5 @@ export function reviewGuard(ticket, nowMs, minAgeMs = REVIEW_MIN_AGE_MS) {
 
 /** The scope's tickets that pass reviewGuard, oldest first. */
 export function reviewCandidatesOf(tickets, nowMs, minAgeMs = REVIEW_MIN_AGE_MS) {
-  return tickets.filter((t) => reviewGuard(t, nowMs, minAgeMs) === null).sort(compareTriage);
+  return tickets.filter((t) => reviewGuard(t, nowMs, minAgeMs) === null).sort(compareAge);
 }

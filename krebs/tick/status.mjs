@@ -18,6 +18,7 @@ import { LABEL, heldBy, isContainer } from "./lifecycle.mjs";
 import {
   REVIEW_MIN_AGE_MS,
   TRIAGE_MIN_AGE_MS,
+  compareAge,
   compareTriage,
   reviewGuard,
   triageGuard,
@@ -217,7 +218,7 @@ export function ticketsInPool(tickets, out, turns, nowMs) {
  */
 export async function collectBusy({ liveness, boardId, tickets, sentByTicket, nowMs, limit = 12 }) {
   const busy = new Map();
-  const pool = [...tickets].sort(compareTriage).slice(0, limit);
+  const pool = [...tickets].sort(compareAge).slice(0, limit);
   await mapLimit(pool, 4, async (t) => {
     const v = await liveness({ boardId, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
     if (v && !v.unknown && v.live && Number.isFinite(v.busyUntil) && v.busyUntil > nowMs) busy.set(t.key, v.busyUntil);
@@ -265,7 +266,7 @@ export function projectBoardTurns({ items, nextTickMs, prefer = "triage", maxTic
       const first = Math.min(...starts);
       if (first >= horizon) break;
       const cands = pending.filter((i) => i.eligibleMs < first); // whatever starts the run, every eligible ticket is in the pool
-      cands.sort((a, b) => (a.kind === turn ? 0 : 1) - (b.kind === turn ? 0 : 1) || compareTriage(a.ticket, b.ticket));
+      cands.sort((a, b) => (a.kind === turn ? 0 : 1) - (b.kind === turn ? 0 : 1) || (a.kind === "review" ? compareAge(a.ticket, b.ticket) : compareTriage(a.ticket, b.ticket)));
       const pick = cands[0];
       order++;
       out.set(pick.ticket.key, { kind: pick.kind, tickMs: first, order });
@@ -286,7 +287,7 @@ export function projectBoardTurns({ items, nextTickMs, prefer = "triage", maxTic
       T = Math.max(T + TICK_MS, Math.floor((soonest - TICK_JITTER_MS) / TICK_MS) * TICK_MS + TICK_MS);
       continue;
     }
-    ready.sort((a, b) => (a.kind === turn ? 0 : 1) - (b.kind === turn ? 0 : 1) || compareTriage(a.ticket, b.ticket));
+    ready.sort((a, b) => (a.kind === turn ? 0 : 1) - (b.kind === turn ? 0 : 1) || (a.kind === "review" ? compareAge(a.ticket, b.ticket) : compareTriage(a.ticket, b.ticket)));
     const pick = ready[0];
     order++;
     out.set(pick.ticket.key, { kind: pick.kind, tickMs: T, order });

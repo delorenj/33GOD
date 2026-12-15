@@ -16,6 +16,7 @@ import {
   TRIAGE_TICK_CAP,
   blockedHoldsOf,
   candidatesOf,
+  compareAge,
   compareTriage,
   dispatchGuard,
   holdWindow,
@@ -407,6 +408,12 @@ export async function runTick({
   const inspected = []; // per scope {scope, out, snap, tickets()}, handed to `inspect` (krebs status) when the plan is complete
   const boards = new Map(); // `${ws}:${board}` -> snapshot | {error}
   const statesCache = new Map();
+  const relationCache = new Map();
+  const relationsOf = (ws, board, id) => {
+    const key = JSON.stringify([ws, board, id]);
+    if (!relationCache.has(key)) relationCache.set(key, Promise.resolve().then(() => plane.relations(id, ws, board)));
+    return relationCache.get(key);
+  };
 
   const statesOf = async (ws, board) => {
     const key = `${ws}:${board}`;
@@ -797,7 +804,7 @@ export async function runTick({
       for (const t of holdWindow(held, nowMs, HOLD_CHECK_SCOPE_CAP)) {
         let rel;
         try {
-          rel = await plane.relations(t.id, ws, board);
+          rel = await relationsOf(ws, board, t.id);
         } catch (err) {
           out.warnings.push(`${t.key}: blocked, relations unreadable (${message(err)}); left alone`);
           continue;
@@ -881,6 +888,28 @@ export async function runTick({
     // 3b. Catch-up triage candidates (published after every scope has ticked).
     {
       const nowMs = started.getTime();
+      // Include quiet-window tickets so status projects from the same snapshot.
+      for (const t of triageCandidatesOf(mine, nowMs, Number.NEGATIVE_INFINITY, { epics })) {
+        try {
+          const rel = await relationsOf(ws, board, t.id);
+          if (!Array.isArray(rel?.blocked_by)) throw new Error("missing blocked_by");
+          let uncertain = false;
+          let open = false;
+          for (const raw of rel.blocked_by) {
+            const id = typeof raw === "string" ? raw : raw?.issue_id ?? raw?.id;
+            const project = typeof raw === "string" ? null : raw?.project_id ?? null;
+            if (!id) { uncertain = true; continue; }
+            const b = await groupOfIssue(ws, board, id, project);
+            if (b.group === null) uncertain = true;
+            else if (b.group !== "completed" && b.group !== "cancelled") open = true;
+          }
+          t.triageBlocker = open ? true : uncertain ? null : false;
+          if (uncertain) out.warnings.push(`${t.key}: blocker state unreadable; triage order uncertain`);
+        } catch (err) {
+          t.triageBlocker = null;
+          out.warnings.push(`${t.key}: relations unreadable (${message(err)}); triage order uncertain`);
+        }
+      }
       const candidates = triageCandidatesOf(mine, nowMs, triageMinAgeMs, { epics });
       const fresh = [];
       const toPark = []; // {kind, t, attempts, lastAt}: the episode has used every attempt
@@ -925,7 +954,7 @@ export async function runTick({
       // Candystore unknown stops the scope's board turns for this tick.
       const prefer = lastBoardTurn.get(`${scope.agentId}|${board}`) === "triage" ? "review" : "triage";
       const rank = (x) => ((x.kind ?? "triage") === prefer ? 0 : 1);
-      fresh.sort((a, b) => rank(a) - rank(b) || compareTriage(a.t, b.t));
+      fresh.sort((a, b) => rank(a) - rank(b) || ((a.kind ?? "triage") === "review" ? compareAge(a.t, b.t) : compareTriage(a.t, b.t)));
       let chosen = 0;
       let probes = 0;
       let blind = null;
@@ -1007,7 +1036,7 @@ export async function runTick({
     const blockerOf = async (t) => {
       let rel;
       try {
-        rel = await plane.relations(t.id, ws, board);
+        rel = await relationsOf(ws, board, t.id);
       } catch (err) {
         return `relations unreadable (${message(err)}); not dispatching blind`;
       }
@@ -1236,7 +1265,7 @@ export async function runTick({
   // Triage first (it gates dispatch; a review backlog from the 11-14 migration is weeks old and
   // would otherwise win every oldest-first sort), then reviews; oldest first within each.
   const kindRank = (plan) => (plan.kind === "review" ? 1 : 0);
-  triagePlans.sort((a, b) => kindRank(a) - kindRank(b) || compareTriage(a.ticket, b.ticket) || (a.scope.agentId < b.scope.agentId ? -1 : 1));
+  triagePlans.sort((a, b) => kindRank(a) - kindRank(b) || (a.kind === "review" ? compareAge(a.ticket, b.ticket) : compareTriage(a.ticket, b.ticket)) || (a.scope.agentId < b.scope.agentId ? -1 : 1));
   for (const [i, plan] of triagePlans.entries()) {
     const { scope, snap, out, entry } = plan;
     if (plan.kind === "review") {
