@@ -2,13 +2,13 @@
 
 ## Central Project Registry
 
-Default path: `~/.config/pjangler/projects.yaml`, schema version 1. Records include name, slug, repository path, description, lifecycle status, sources, Copier metadata, Plane/Trello configuration, agents, automation, and timestamps. Validation checks top-level shape and identity conflicts but is not a comprehensive nested schema.
+Default path: `~/.config/pjangler/projects.yaml`, schema version 1. Records include name, slug, repository path, description, sources, Copier metadata, Plane/Trello configuration, agents, automation, and timestamps. Validation checks top-level shape and identity conflicts but is not a comprehensive nested schema.
 
 Writes use temporary-file rename, preventing partial files but not lost concurrent updates. `PJ_PROJECT_REGISTRY` overrides the path.
 
 ## Repository Projection
 
-`.project.json` contains project identity/path, ticket-provider configuration, namespaced agents, and automation/reconciliation settings. It omits catalog-only fields such as timestamps, lifecycle status, and some source/template metadata.
+`.project.json` contains project identity/path, ticket-provider configuration, namespaced agents, and automation/reconciliation settings. It omits catalog-only fields such as timestamps and some source/template metadata.
 
 The `agents` block is a one-way projection of the org chart, not an authored field: `flume/contracts/handbook.yaml` declares `agent_role_directory` sourced from `agents.{agent_id}.role_dir` in `~/.hermes/agents-registry.yaml` and written into `projects.{slug}.agents.{role}.role_dir` by the project registry. `pj init` carries existing entries forward and creates none; Flume writes the record.
 
