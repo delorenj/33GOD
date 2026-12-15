@@ -81,6 +81,106 @@ test("dispatch re-reads relations after a wake write introduces an open blocker"
   assert.equal(p.plane.calls.filter((c) => c.method === "relations" && c.id === "i-1").length, 2);
 });
 
+test("preloaded cross-board blockers do not make dispatch or hold wake use an old snapshot", async () => {
+  for (const held of [false, true]) {
+    const boards = {
+      [TOLT]: { issues: [] },
+      [OTHER]: { issues: [issue({ seq: 1, labels: held ? ["lifecycle:blocked", "lifecycle:triaged"] : ["lifecycle:triaged"] })], relations: { "i-1": { blocked_by: [{ issue_id: "i-90", project_id: SOLO }] } } },
+      [SOLO]: { issues: [issue({ seq: 90, state: "done" })] },
+    };
+    const p = await plan(boards, null, (plane) => {
+      const relations = plane.relations.bind(plane);
+      plane.relations = async (id, ws, board) => {
+        if (board === OTHER && id === "i-1") plane.boards[SOLO].issues.get("i-90").state = "s-ip";
+        return relations(id, ws, board);
+      };
+    }, { dryRun: false });
+    const out = p.report.scopes.find((s) => s.identifier === "OTH");
+    assert.equal(out.dispatches.length, 0);
+    assert.equal(out.wakes.length, 0);
+    if (!held) assert.match(out.blocked[0].why, /blocked by #90 \(In Progress\)/);
+    assert.ok(p.plane.calls.some((c) => c.method === "issue" && c.board === SOLO && c.id === "i-90"));
+    assert.ok(!p.plane.writes().some((c) => c.board === OTHER && c.id === "i-1"));
+  }
+});
+
+test("ranking external lookups do not prime the guard's recent provider cache", async () => {
+  const external = "external";
+  const boards = {
+    [TOLT]: { issues: [issue({ seq: 2, labels: ["repo:forge"] })], relations: { "i-2": { blocked_by: [{ issue_id: "i-90", project_id: external }] } } },
+    [OTHER]: { issues: [issue({ seq: 1, labels: ["lifecycle:triaged"] })], relations: { "i-1": { blocked_by: [{ issue_id: "i-90", project_id: external }] } } },
+    [SOLO]: { issues: [] }, [external]: { issues: [issue({ seq: 90, state: "done" })] },
+  };
+  const p = await plan(boards, null, (plane) => {
+    const read = plane.issue.bind(plane);
+    let recent;
+    plane.issueRecent = async (...args) => recent ??= await read(...args);
+    const relations = plane.relations.bind(plane);
+    plane.relations = async (id, ws, board) => {
+      if (board === OTHER && id === "i-1") plane.boards[external].issues.get("i-90").state = "s-ip";
+      return relations(id, ws, board);
+    };
+  }, { dryRun: false });
+  const out = p.report.scopes.find((s) => s.identifier === "OTH");
+  assert.equal(out.dispatches.length, 0);
+  assert.match(out.blocked[0].why, /blocked by #90 \(In Progress\)/);
+  assert.equal(p.plane.calls.filter((c) => c.method === "issue" && c.id === "i-90" && c.board === external).length, 2);
+});
+
+test("ranking listings do not prime the guard's provider summary cache", async () => {
+  const boards = {
+    [TOLT]: { issues: [issue({ seq: 50, state: "ip", labels: ["repo:forge", "lifecycle:review"] })] },
+    [OTHER]: { issues: [issue({ seq: 1, labels: ["lifecycle:triaged"] })], relations: { "i-1": { blocked_by: [{ issue_id: "i-90", project_id: SOLO }] } } },
+    [SOLO]: { issues: [issue({ seq: 90, state: "done" })] },
+  };
+  const p = await plan(boards, null, (plane) => {
+    const issues = plane.issues.bind(plane);
+    const summaryCache = new Map();
+    plane.issues = async (opts) => {
+      if (!opts.summary) return issues(opts);
+      if (!summaryCache.has(opts.board)) summaryCache.set(opts.board, await issues(opts));
+      if (opts.board === TOLT) plane.boards[SOLO].issues.get("i-90").state = "s-ip";
+      return structuredClone(summaryCache.get(opts.board));
+    };
+  }, { dryRun: false });
+  const out = p.report.scopes.find((s) => s.identifier === "OTH");
+  assert.equal(out.dispatches.length, 0);
+  assert.match(out.blocked[0].why, /blocked by #90 \(In Progress\)/);
+});
+
+test("ranking metadata reads do not prime the provider state cache used by guards", async () => {
+  const boards = {
+    [TOLT]: { issues: [] },
+    [OTHER]: { issues: [issue({ seq: 1, labels: ["lifecycle:triaged"] })], relations: { "i-1": { blocked_by: [{ issue_id: "i-90", project_id: SOLO }] } } },
+    [SOLO]: { issues: [issue({ seq: 90, state: "done" })] },
+  };
+  const p = await plan(boards, null, (plane) => {
+    const states = plane.states.bind(plane);
+    const statesCache = new Map();
+    plane.states = async (ws, board) => {
+      if (!statesCache.has(board)) statesCache.set(board, await states(ws, board));
+      return structuredClone(statesCache.get(board));
+    };
+    plane.boardUrl = (ws, board) => `https://fake/${board}`;
+    plane.pages = async (url, read) => read(url);
+    plane.request = async (method, url) => {
+      const [, board, kind] = new URL(url).pathname.split("/");
+      return structuredClone(plane.boards[board][kind]);
+    };
+    const issues = plane.issues.bind(plane);
+    plane.issues = async (opts) => {
+      const rows = await issues(opts);
+      if (opts.summary && opts.board === TOLT) {
+        plane.boards[SOLO].states = plane.boards[SOLO].states.map((s) => s.id === "s-done" ? { ...s, group: "started", name: "Reopened" } : s);
+      }
+      return rows;
+    };
+  }, { dryRun: false });
+  const out = p.report.scopes.find((s) => s.identifier === "OTH");
+  assert.equal(out.dispatches.length, 0);
+  assert.match(out.blocked[0].why, /blocked by #90 \(Reopened\)/);
+});
+
 test("status uses tick liveness for a newer high-ranked candidate", async () => {
   const issues = Array.from({ length: 12 }, (_, i) => issue({ seq: i + 1, sort: 100 + i, updated: old }));
   issues.push(issue({ seq: 13, sort: 0, updated: newer }));

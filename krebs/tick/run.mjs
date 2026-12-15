@@ -410,8 +410,10 @@ export async function runTick({
   let parksThisTick = 0;
   const triagePlans = []; // board turns {kind, scope, snap, out, entry, ticket}: picked per scope, capped tick-wide after the loop
   const inspected = []; // per scope {scope, out, snap, tickets()}, handed to `inspect` (krebs status) when the plan is complete
-  const boards = new Map(); // `${ws}:${board}` -> snapshot | {error}
+  const boards = new Map(); // snapshots for hold/dispatch, loaded in scope order
   const statesCache = new Map();
+  const rankingBoards = new Map(); // prepass snapshots never feed hold/dispatch guards
+  const rankingStatesCache = new Map();
   const relationCache = new Map();
   let rankingRelationReads = 0;
   let rankingIssueReads = 0;
@@ -426,21 +428,29 @@ export async function runTick({
     return relationCache.get(key);
   };
 
-  const statesOf = async (ws, board) => {
+  const statesFrom = async (cache, ws, board, collection = null) => {
     const key = `${ws}:${board}`;
-    if (!statesCache.has(key)) statesCache.set(key, plane.states(ws, board));
-    return statesCache.get(key);
+    if (!cache.has(key)) cache.set(key, collection ? collection("states", ws, board) : plane.states(ws, board));
+    return cache.get(key);
   };
+  const statesOf = (ws, board) => statesFrom(statesCache, ws, board);
+  // Pilot's collection methods populate a cross-process metadata cache. Keep
+  // prepass metadata out of it as well as out of the tick's guard caches.
+  const rankingCollection = (kind, ws, board) =>
+    typeof plane.pages === "function" && typeof plane.boardUrl === "function" && typeof plane.request === "function"
+      ? plane.pages(`${plane.boardUrl(ws, board)}/${kind}/`, (url) => plane.request("GET", url))
+      : kind === "states" ? plane.states(ws, board) : plane.collection(kind, ws, board);
+  const rankingStatesOf = (ws, board) => statesFrom(rankingStatesCache, ws, board, rankingCollection);
 
-  const loadBoard = async (ws, board, identifier) => {
+  const loadBoard = async (ws, board, identifier, snapshots = boards, stateReader = statesOf, summary = true, collection = (kind, ws, board) => plane.collection(kind, ws, board)) => {
     const key = `${ws}:${board}`;
-    if (boards.has(key)) return boards.get(key);
+    if (snapshots.has(key)) return snapshots.get(key);
     let snapshot;
     try {
       const [states, labels, issues] = await Promise.all([
-        statesOf(ws, board),
-        plane.collection("labels", ws, board),
-        plane.issues({ ws, board, summary: true }),
+        stateReader(ws, board),
+        collection("labels", ws, board),
+        plane.issues({ ws, board, summary }),
       ]);
       const lanes = laneModel(states);
       const labelNameOf = new Map();
@@ -457,22 +467,21 @@ export async function runTick({
     } catch (err) {
       snapshot = { error: `cannot read board ${identifier ?? board}: ${message(err)}` };
     }
-    boards.set(key, snapshot);
+    snapshots.set(key, snapshot);
     return snapshot;
   };
 
   /** The state group of any issue, on this board or another; null when unreadable. */
-  const groupOfIssue = async (ws, homeBoard, issueId, projectId) => {
+  const groupOfIssue = async (ws, homeBoard, issueId, projectId, snapshots = boards, stateReader = statesOf, recent = true) => {
     const board = projectId || homeBoard;
-    const cached = boards.get(`${ws}:${board}`);
+    const cached = snapshots.get(`${ws}:${board}`);
     const known = cached?.byId?.get(issueId);
     if (known) return { group: cached.lanes.groupOf.get(known.stateId) ?? null, ref: known.key, state: known.stateName };
     try {
-      // A blocker's state for a plan, never a write guard: up to PLANE_RECENT_CACHE_TTL_S old (pilot plane.js) so
-      // `px show`/`krebs status` polled every minute do not re-read every blocker each time.
-      const issue = await (plane.issueRecent ?? plane.issue).call(plane, issueId, ws, board);
+      // Guards preserve the pre-existing provider lookup; ranking bypasses its recent cache.
+      const issue = await (recent ? (plane.issueRecent ?? plane.issue) : plane.issue).call(plane, issueId, ws, board);
       const stateId = typeof issue?.state === "object" && issue.state !== null ? issue.state.id : issue?.state;
-      const states = await statesOf(ws, board);
+      const states = await stateReader(ws, board);
       const state = (states ?? []).find((s) => s.id === stateId);
       return { group: state?.group ?? null, ref: issue?.sequence_id !== undefined ? `#${issue.sequence_id}` : issueId, state: state?.name ?? null };
     } catch {
@@ -482,12 +491,12 @@ export async function runTick({
 
   const rankingGroupOfIssue = async (ws, homeBoard, issueId, projectId) => {
     const board = projectId || homeBoard;
-    if (boards.get(`${ws}:${board}`)?.byId?.has(issueId)) return groupOfIssue(ws, homeBoard, issueId, projectId);
+    if (rankingBoards.get(`${ws}:${board}`)?.byId?.has(issueId)) return groupOfIssue(ws, homeBoard, issueId, projectId, rankingBoards, rankingStatesOf);
     const key = JSON.stringify([ws, board, issueId]);
     if (!rankingIssues.has(key)) {
       if (rankingIssueReads >= TRIAGE_BLOCKER_ISSUE_READ_CAP) throw new Error("triage blocker issue read budget exhausted");
       rankingIssueReads++;
-      rankingIssues.set(key, groupOfIssue(ws, homeBoard, issueId, projectId));
+      rankingIssues.set(key, groupOfIssue(ws, homeBoard, issueId, projectId, rankingBoards, rankingStatesOf, false));
     }
     return rankingIssues.get(key);
   };
@@ -509,7 +518,9 @@ export async function runTick({
   // queue does not permanently monopolize the bounded classification window.
   const rankingQueues = [];
   for (const scope of scopes) {
-    const snap = await loadBoard(scope.workspace, scope.boardId, scope.identifier);
+    // Pilot caches summary listings globally; an uncached prepass must not prime
+    // the guard's later summary read with an earlier board state.
+    const snap = await loadBoard(scope.workspace, scope.boardId, scope.identifier, rankingBoards, rankingStatesOf, false, rankingCollection);
     if (snap.error) continue;
     const mine = snap.tickets.filter((t) => {
       const route = fleet.resolveFleetAgentForBoard(registry, scope.boardId, "", t.labels);
