@@ -29,7 +29,7 @@ relations:
 - to: aai-gateway
   kind: routes-llm-via
   via: VINYL_TRANSLATE_URL api.automaticai.io/v1 (live translation)
-  evidence: ~/HeyMa/components/vinyl/vinyl/live/translate.py:32
+  evidence: ~/HeyMa/components/vinyl/vinyl/live/translate.py:33
   anchor: DEFAULT_BASE_URL = os.environ.get("VINYL_TRANSLATE_URL", "https://api.automaticai.io/v1")
 - to: jev-litellm
   kind: calls

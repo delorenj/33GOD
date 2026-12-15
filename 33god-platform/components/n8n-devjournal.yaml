@@ -39,7 +39,7 @@ relations:
 - to: aai-gateway
   kind: routes-llm-via
   via: POST api.automaticai.io/v1/chat/completions
-  evidence: bloodbank/integrations/n8n-workflows/dev-journal/processor.workflow.json:104
+  evidence: bloodbank/integrations/n8n-workflows/dev-journal/processor.workflow.json:203
   anchor: '"url": "https://api.automaticai.io/v1/chat/completions",'
 - to: n8n-nodes-bb
   kind: calls
