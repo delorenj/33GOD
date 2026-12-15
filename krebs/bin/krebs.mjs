@@ -562,8 +562,11 @@ Exit 0: ingested/replay/read/schema-valid; 2: invalid input; 3: busy/missing/cor
     try {
       return await watch(flags);
     } catch (err) {
+      // Exit outright: watch() starts its heartbeat interval before it connects, so returning 1 here left
+      // the event loop alive. A boot-time "connection refused" (NATS not up yet) then kept a deaf watcher
+      // running for days with a fresh heartbeat and no consumer pulls; systemd never restarted it.
       process.stderr.write(`krebs watch: ${String(err?.message ?? err)}\n`);
-      return 1;
+      process.exit(1);
     }
   }
   try {
