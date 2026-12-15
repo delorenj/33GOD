@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { loadBloodbank } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
 import { runTick } from "../run.mjs";
-import { classifyScope } from "../status.mjs";
+import { buildStatus, classifyScope, collectBusy, ticketsInPool } from "../status.mjs";
 import { MemoryJournal } from "../journal.mjs";
-import { FakePlane, SOLO, TOLT, NOW, issue, registryFixture, fakePublisher } from "./helpers.mjs";
+import { FakePlane, SOLO, TOLT, OTHER, NOW, issue, registryFixture, fakePublisher } from "./helpers.mjs";
 
 const { fleet, nats, registry: bbRegistry } = loadBloodbank();
 const old = "2026-11-14T10:00:00Z";
@@ -62,4 +62,85 @@ test("tick-wide cap chooses clear work across scopes; shared board read budget i
   assert.deepEqual(all.filter((x) => x.result === "planned").map((x) => x.key), ["TOLT-2"]);
   assert.deepEqual(p.report.scopes.flatMap((s) => s.triageCapped).map((x) => x.key), ["TOLT-1"]);
   assert.equal(p.plane.calls.filter((c) => c.method === "relations").length, 2);
+});
+
+const status = (p, busyByScope = new Map()) => buildStatus({ inspected: p.inspected, journalEntries: [], nowMs: NOW.getTime(), turnsByScope: new Map(), candystore: { ok: true }, lastBoardTurn: new Map(), reviewsSent: new Map(), busyByScope });
+
+test("dispatch re-reads relations after a wake write introduces an open blocker", async () => {
+  const issues = [issue({ seq: 1, labels: ["lifecycle:blocked", "lifecycle:triaged"] }), issue({ seq: 90, state: "done" }), issue({ seq: 91, state: "ip", labels: ["lifecycle:human"] })];
+  const p = await plan({ [SOLO]: { issues, relations: { "i-1": { blocked_by: ["i-90"] } } } }, "SOLO", (plane) => {
+    const edit = plane.editIssue.bind(plane);
+    plane.editIssue = async (id, body, ...args) => {
+      const result = await edit(id, body, ...args);
+      if (id === "i-1" && body.removeLabels?.includes("l-lifecycle:blocked")) plane.boards[SOLO].relations[id] = { blocked_by: ["i-91"] };
+      return result;
+    };
+  }, { dryRun: false });
+  assert.equal(p.report.scopes[0].dispatches.length, 0);
+  assert.match(p.report.scopes[0].blocked[0].why, /SOLO-91/);
+  assert.equal(p.plane.calls.filter((c) => c.method === "relations" && c.id === "i-1").length, 2);
+});
+
+test("status uses tick liveness for a newer high-ranked candidate", async () => {
+  const issues = Array.from({ length: 12 }, (_, i) => issue({ seq: i + 1, sort: 100 + i, updated: old }));
+  issues.push(issue({ seq: 13, sort: 0, updated: newer }));
+  const liveness = async ({ ticketId }) => ticketId === "i-13" ? { live: true, unknown: false, busyUntil: NOW.getTime() + 1800000, why: "active" } : { live: false, unknown: false };
+  const p = await plan({ [SOLO]: { issues } }, "SOLO", () => {}, { liveness });
+  const item = p.inspected[0];
+  const pool = ticketsInPool(item.tickets, item.out, new Map(), NOW.getTime());
+  const busy = await collectBusy({ liveness, boardId: SOLO, tickets: pool, sentByTicket: new Map(), nowMs: NOW.getTime() });
+  assert.ok(busy.has("SOLO-13"));
+  const rows = status(p, new Map([[`${SOLO}|${item.scope.agentId}`, busy]])).scopes[0].tickets;
+  assert.equal(p.report.scopes[0].triage.find((x) => x.result === "planned").key, "SOLO-1");
+  assert.equal(rows.find((r) => r.key === "SOLO-1").stage, "triage-next");
+  assert.equal(rows.find((r) => r.key === "SOLO-13").stage, "quiet-window");
+});
+
+test("status reports tick-wide cap and sized epic planning consistently", async () => {
+  const p = await plan({ [SOLO]: { issues: [issue({ seq: 1, sort: 2 })] }, [OTHER]: { issues: [issue({ seq: 2, sort: 1 })] }, [TOLT]: { issues: [] } }, null, () => {}, { triageTickCap: 1 });
+  const scopes = status(p).scopes;
+  assert.equal(scopes.find((s) => s.board === "SOLO").tickets[0].stageLabel, "triage capped this run");
+  assert.equal(scopes.find((s) => s.board === "OTH").tickets[0].stage, "triage-next");
+  const epic = await plan({ [SOLO]: { issues: [issue({ seq: 1, labels: ["epic"], sort: 1 }), issue({ seq: 2, sort: 2 })] } }, "SOLO", () => {}, { triageEpics: true });
+  const rows = status(epic).scopes[0].tickets;
+  assert.equal(epic.report.scopes[0].triage[0].key, "SOLO-1");
+  assert.equal(rows.find((r) => r.key === "SOLO-1").stage, "triage-next");
+  assert.equal(rows.find((r) => r.key === "SOLO-2").queuePosition, 2);
+});
+
+test("numeric ranking relation and external blocker budgets limit actual calls", async () => {
+  const issues = Array.from({ length: 120 }, (_, i) => issue({ seq: i + 1, sort: i + 1 }));
+  const p = await plan({ [SOLO]: { issues } });
+  assert.equal(p.plane.calls.filter((c) => c.method === "relations").length, 100);
+  assert.equal(p.report.scopes[0].warnings.filter((w) => /budget exhausted/.test(w)).length, 20);
+  assert.equal(p.report.scopes[0].triageCapped.length + p.report.scopes[0].triage.length, 120);
+  const refs = Array.from({ length: 120 }, (_, i) => ({ issue_id: `ext-${i}`, project_id: "external" }));
+  const q = await plan({ [SOLO]: { issues: [issue({ seq: 1 })], relations: { "i-1": { blocked_by: refs } } }, external: { issues: [] } });
+  assert.equal(q.plane.calls.filter((c) => c.method === "issue" && c.board === "external").length, 100);
+  assert.match(q.report.scopes[0].warnings.join(" "), /budget exhausted/);
+  assert.equal(q.report.scopes[0].triage[0].key, "SOLO-1");
+});
+
+test("exhausted ranking budget does not suppress the live dispatch guard", async () => {
+  const issues = Array.from({ length: 105 }, (_, i) => issue({ seq: i + 1 }));
+  issues.push(issue({ seq: 500, labels: ["lifecycle:triaged"] }));
+  const p = await plan({ [SOLO]: { issues } });
+  assert.equal(p.plane.calls.filter((c) => c.method === "relations").length, 101);
+  assert.equal(p.report.scopes[0].dispatches[0].key, "SOLO-500");
+  assert.equal(p.report.scopes[0].dispatches[0].result, "planned");
+});
+
+test("review ordering remains oldest first despite Todo rank", async () => {
+  const issues = [issue({ seq: 1, state: "ip", labels: ["lifecycle:review"], sort: 100, updated: old }), issue({ seq: 2, state: "ip", labels: ["lifecycle:review"], sort: 1, updated: newer })];
+  const p = await plan({ [SOLO]: { issues } });
+  assert.equal(p.report.scopes[0].reviews[0].key, "SOLO-1");
+  const rows = status(p).scopes[0].tickets;
+  assert.ok(rows.find((r) => r.key === "SOLO-1").queuePosition < rows.find((r) => r.key === "SOLO-2").queuePosition);
+});
+
+test("ranking shares a failed external blocker lookup across candidates", async () => {
+  const relations = Object.fromEntries([1, 2].map((i) => [`i-${i}`, { blocked_by: [{ issue_id: "missing", project_id: "external" }] }]));
+  const p = await plan({ [SOLO]: { issues: [issue({ seq: 1 }), issue({ seq: 2 })], relations }, external: { issues: [] } });
+  assert.equal(p.plane.calls.filter((c) => c.method === "issue" && c.id === "missing").length, 1);
+  assert.equal(p.report.scopes[0].warnings.filter((w) => /blocker state unreadable/.test(w)).length, 2);
 });

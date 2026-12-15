@@ -208,7 +208,7 @@ export function ticketsInPool(tickets, out, turns, nowMs) {
   return tickets.filter(
     (t) =>
       !(turns?.get(t.id)?.turns ?? []).length &&
-      ((triageGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !triageSeen.has(t.key)) || reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null),
+      ((triageGuard(t, nowMs, Number.NEGATIVE_INFINITY, { epics: Boolean(out.triageEpics) }) === null && !triageSeen.has(t.key)) || reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null),
   );
 }
 
@@ -218,7 +218,10 @@ export function ticketsInPool(tickets, out, turns, nowMs) {
  */
 export async function collectBusy({ liveness, boardId, tickets, sentByTicket, nowMs, limit = 12 }) {
   const busy = new Map();
-  const pool = [...tickets].sort(compareAge).slice(0, limit);
+  const pool = [...tickets].sort((a, b) => {
+    const ar = a.lane === "started", br = b.lane === "started";
+    return ar !== br ? (ar ? 1 : -1) : ar ? compareAge(a, b) : compareTriage(a, b);
+  }).slice(0, limit);
   await mapLimit(pool, 4, async (t) => {
     const v = await liveness({ boardId, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
     if (v && !v.unknown && v.live && Number.isFinite(v.busyUntil) && v.busyUntil > nowMs) busy.set(t.key, v.busyUntil);
@@ -325,9 +328,12 @@ function fmtMin(n) {
  *
  * Returns {rows: [...], inFlight: [...], projection} where rows cover every ticket (the caller filters).
  */
-export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {}, busyUntil = null, watch = false }) {
+export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {}, busyUntil = null, watch = false, triageEpics = false }) {
   const nextTickMs = nextTickAfter(nowMs);
   const plannedTriage = new Set(out.triage.filter((x) => x.result === "planned" || x.result === "published").map((x) => x.key));
+  const tickCapped = new Set((out.triageCapped ?? []).filter((x) => x.why?.startsWith("tick cap")).map((x) => x.key));
+  const tickSkipped = new Map(out.triage.filter((x) => x.result === "skipped").map((x) => [x.key, x]));
+  const tickBusy = new Map(out.triage.filter((x) => x.result === "skipped" && x.why?.startsWith("turn live") && x.busyUntil).map((x) => [x.key, Date.parse(x.busyUntil)]));
   const triageSeen = new Set(out.triageSeen);
   const reviewsSeen = new Map((out.reviewsSeen ?? []).map((x) => [x.key, x.why]));
   const dispatchPlanned = new Set(out.dispatches.filter((d) => d.result === "planned" || d.result === "dispatched").map((d) => d.key));
@@ -342,7 +348,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   const items = [];
   for (const t of tickets) {
     if (liveTurns(t).length) continue;
-    if (triageGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !triageSeen.has(t.key)) {
+    if (triageGuard(t, nowMs, Number.NEGATIVE_INFINITY, { epics: triageEpics }) === null && !triageSeen.has(t.key)) {
       items.push({ ticket: t, kind: "triage", eligibleMs: ms(t.updatedAt) + TRIAGE_MIN_AGE_MS });
     } else if (reviewGuard(t, nowMs, Number.NEGATIVE_INFINITY) === null && !reviewsSeen.has(t.key)) {
       items.push({ ticket: t, kind: "review", eligibleMs: ms(t.updatedAt) + REVIEW_MIN_AGE_MS });
@@ -359,7 +365,7 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
   // have passed since that activity, so its window ends at the later of the two.
   const busyOf = new Map();
   for (const i of items) {
-    const b = busyUntil?.get(i.ticket.key);
+    const b = Math.max(busyUntil?.get(i.ticket.key) ?? 0, tickBusy.get(i.ticket.key) ?? 0);
     if (b !== undefined && b > i.eligibleMs) {
       i.eligibleMs = b;
       busyOf.set(i.ticket.key, b);
@@ -420,8 +426,8 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
     } else if (holds.length) {
       set("held", `held: ${holds.join(", ")}`, holds.map((h) => HOLD_WHY[h]).join("; "));
       if (live.length) row.reason += ` (a ${live[0].kind} turn is still running on it)`;
-    } else if (isContainer(t.labels)) {
-      set("epic", "epic: never dispatched", "an epic label marks a container; krebs never triages, dispatches or reviews it (its children carry the work)");
+    } else if (isContainer(t.labels) && !(triageEpics && t.lane === "todo" && !t.labels.includes(LABEL.triaged))) {
+      set("epic", "epic: never dispatched", "an epic container is never dispatched; its children carry the work");
     } else if (t.lane === "todo") {
       const turn = turnOfKind(t, "triage");
       if (turn) {
@@ -457,6 +463,12 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
           set("ready", "triaged", watch ? "triaged and waiting for the next krebs run's dispatch pass" : "triaged and waiting for the next tick's dispatch pass");
           eta(runMs);
         }
+      } else if (tickSkipped.has(t.key) && !tickBusy.has(t.key)) {
+        set("triage-queued", "triage skipped this run", tickSkipped.get(t.key).why ?? "the tick skipped this candidate");
+        row.etaNote = "depends on the next run's checks";
+      } else if (tickCapped.has(t.key)) {
+        set("triage-queued", "triage capped this run", "the tick-wide board-turn cap was reached; this scope's candidate waits for a later run");
+        row.etaNote = "a later run; cross-scope demand can change";
       } else if (triageSeen.has(t.key)) {
         const heldWhy = (out.triageHeld ?? []).find((x) => x.key === t.key)?.why;
         set(
@@ -657,7 +669,7 @@ export function buildStatus({ inspected, journalEntries, nowMs, turnsByScope, ca
   const nextTickMs = nextTickAfter(nowMs);
   const overdue = lastTick ? nowMs - Date.parse(lastTick.at) > 2.5 * TICK_MS : true;
   const scopes = [];
-  for (const { scope, out, tickets } of inspected) {
+  for (const { scope, out, tickets, triageEpics = false } of inspected) {
     const scopeKey = `${scope.boardId}|${scope.agentId}`;
     const turns = turnsByScope.get(scopeKey);
     const { rows, inFlight } = classifyScope({
@@ -668,6 +680,7 @@ export function buildStatus({ inspected, journalEntries, nowMs, turnsByScope, ca
       turns: turns?.ok ? turns.byTicket : null,
       journal: { lastBoardTurn: lastBoardTurn.get(`${scope.agentId}|${scope.boardId}`), reviewsSent },
       busyUntil: busyByScope.get(scopeKey) ?? null,
+      triageEpics,
       watch: watching,
     });
     const listed = rows.filter(include).sort((a, b) => stageRank(a.stage) - stageRank(b.stage) || (a.eta ?? "~").localeCompare(b.eta ?? "~") || a.key.localeCompare(b.key, undefined, { numeric: true }));

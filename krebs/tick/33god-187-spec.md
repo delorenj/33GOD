@@ -21,4 +21,5 @@ context: []
 ## Implementation Notes
 
 - One neighboring level: every Krebs board and scope. Existing relation provider remains authoritative. Independent review and landing belong to supervising PM.
-- Relation classification requires inspecting every eligible candidate for exact global ordering; a fixed numeric cap cannot establish exact order for arbitrary input without deferring some candidates. Bound relation requests by unique candidates instead and report this distinction to the reviewer.
+- Relation classification requires inspecting every eligible candidate for exact global ordering; budget exhaustion is explicitly unknown rather than clear.
+- Review corrections: ranking has separate numeric relation and external issue budgets; wake and dispatch retain fresh reads. Status consumes skipped/capped decisions, ranked liveness and sized-executor epic eligibility. Independent review remains pending.

@@ -34,6 +34,7 @@ import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTu
 import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
+import { triageExecutor } from "./triage-launch.mjs";
 
 /** spec orphans: caps on what one tick does, so a backlog of orphans drains over a few ticks. */
 export const ORPHAN_RELEASE_SCOPE_CAP = 2;
@@ -50,6 +51,9 @@ const LIVENESS_CONCURRENCY = 8;
  */
 export const HOLD_CHECK_SCOPE_CAP = 6;
 export const HOLD_WAKE_TICK_CAP = 12;
+/** Additional ranking reads per run; dispatch and hold checks retain their own budgets. */
+export const TRIAGE_RELATION_READ_CAP = 100;
+export const TRIAGE_BLOCKER_ISSUE_READ_CAP = 100;
 /** A ticket Krebs woke is not woken again inside this window: re-blocked on finished blockers, it is reported instead. */
 export const HOLD_WAKE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** A lifecycle:blocked ticket with no blocked_by relation, unchanged this long, has its hold lifted (spec holds.wake.unnamed). */
@@ -367,10 +371,10 @@ export async function runTick({
   // Bloodbank publish, as before (tests, KREBS_TRIAGE_EXECUTOR=bloodbank).
   launchTriage = null,
   // Epic containers are triage candidates (their planning pass) when the sized executor runs them.
-  // Defaults to "a launcher is set"; a dry run passes it explicitly so it shows what a real tick would take.
+  // When unspecified, match the configured executor in dry-run/status; live ticks require a launcher.
   triageEpics = null,
 }) {
-  const epics = triageEpics ?? Boolean(launchTriage);
+  const epics = triageEpics ?? (Boolean(launchTriage) || (dryRun && triageExecutor() === "sized-cli"));
   const started = now();
   const tickId = `tick:${started.toISOString()}`;
   const ts = () => now().toISOString();
@@ -409,9 +413,16 @@ export async function runTick({
   const boards = new Map(); // `${ws}:${board}` -> snapshot | {error}
   const statesCache = new Map();
   const relationCache = new Map();
+  let rankingRelationReads = 0;
+  let rankingIssueReads = 0;
+  const rankingIssues = new Map();
   const relationsOf = (ws, board, id) => {
     const key = JSON.stringify([ws, board, id]);
-    if (!relationCache.has(key)) relationCache.set(key, Promise.resolve().then(() => plane.relations(id, ws, board)));
+    if (!relationCache.has(key)) {
+      if (rankingRelationReads >= TRIAGE_RELATION_READ_CAP) throw new Error("triage relation read budget exhausted");
+      rankingRelationReads++;
+      relationCache.set(key, Promise.resolve().then(() => plane.relations(id, ws, board)));
+    }
     return relationCache.get(key);
   };
 
@@ -469,6 +480,18 @@ export async function runTick({
     }
   };
 
+  const rankingGroupOfIssue = async (ws, homeBoard, issueId, projectId) => {
+    const board = projectId || homeBoard;
+    if (boards.get(`${ws}:${board}`)?.byId?.has(issueId)) return groupOfIssue(ws, homeBoard, issueId, projectId);
+    const key = JSON.stringify([ws, board, issueId]);
+    if (!rankingIssues.has(key)) {
+      if (rankingIssueReads >= TRIAGE_BLOCKER_ISSUE_READ_CAP) throw new Error("triage blocker issue read budget exhausted");
+      rankingIssueReads++;
+      rankingIssues.set(key, groupOfIssue(ws, homeBoard, issueId, projectId));
+    }
+    return rankingIssues.get(key);
+  };
+
   const report = {
     ok: true,
     dryRun,
@@ -504,6 +527,7 @@ export async function runTick({
       dispatches: [],
       blocked: [],
       triage: [],
+      triageEpics: epics,
       triageCapped: [],
       triageSeen: [],
       triageHeld: [],
@@ -804,7 +828,7 @@ export async function runTick({
       for (const t of holdWindow(held, nowMs, HOLD_CHECK_SCOPE_CAP)) {
         let rel;
         try {
-          rel = await relationsOf(ws, board, t.id);
+          rel = await plane.relations(t.id, ws, board);
         } catch (err) {
           out.warnings.push(`${t.key}: blocked, relations unreadable (${message(err)}); left alone`);
           continue;
@@ -899,7 +923,7 @@ export async function runTick({
             const id = typeof raw === "string" ? raw : raw?.issue_id ?? raw?.id;
             const project = typeof raw === "string" ? null : raw?.project_id ?? null;
             if (!id) { uncertain = true; continue; }
-            const b = await groupOfIssue(ws, board, id, project);
+            const b = await rankingGroupOfIssue(ws, board, id, project);
             if (b.group === null) uncertain = true;
             else if (b.group !== "completed" && b.group !== "cancelled") open = true;
           }
@@ -1036,7 +1060,7 @@ export async function runTick({
     const blockerOf = async (t) => {
       let rel;
       try {
-        rel = await relationsOf(ws, board, t.id);
+        rel = await plane.relations(t.id, ws, board);
       } catch (err) {
         return `relations unreadable (${message(err)}); not dispatching blind`;
       }
@@ -1355,7 +1379,7 @@ export async function runTick({
 
   report.ok = report.errors.length === 0 && report.scopes.every((s) => s.errors.length === 0);
   // The finished plan, for read-only callers (`krebs status`). It changes nothing in the report.
-  if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, tickets: i.tickets() })));
+  if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, tickets: i.tickets(), triageEpics: epics })));
   record({
     action: "tick",
     ok: report.ok,
