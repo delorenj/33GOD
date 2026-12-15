@@ -59,7 +59,7 @@ Changes to these boundaries require an explicit product decision. Routine implem
 
 ## Delivery
 
-1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Coordinate before taking over another agent's live or abandoned work. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
+1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Coordinate before taking over another agent's live or abandoned work. If a component requires an In Progress ticket, claim it through `px` before dispatching edits; do not park owned work in Backlog to deter duplicate dispatch. Give workers explicit edit, test, and landing ownership within their tool limits. An authorized integrator may land an edit-only handoff, but never bypass a worker's permission denial. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
 2. Define the smallest outcome and select the checks in [references/gates.md](references/gates.md).
 3. Implement only the owning component and its immediate interface changes.
 4. Run checks sufficient to prove the changed behavior; verify the selected
@@ -71,8 +71,9 @@ Changes to these boundaries require an explicit product decision. Routine implem
    health probes and stop dependent work rather than polling for hours. After
    recovery or a delayed wakeup, read the latest task and verifier outputs and
    resume only unfinished work; check affected services when recovering.
-   A workflow completion notice is neither
-   user approval nor an acceptance result. Read requested or already-running
+   A workflow completion notice or successful watcher exit is neither user
+   approval nor an acceptance result; read the underlying result for the exact
+   target commit. Read requested or already-running
    review outputs before final closeout: fix confirmed in-scope findings, rerun
    their focused checks, and name any deferred finding and why. Land a verified
    slice without waiting for unrelated broad suites; review may continue in
@@ -85,7 +86,10 @@ Changes to these boundaries require an explicit product decision. Routine implem
 5. Reconstruct inherited work as a coherent unit and stage explicit paths, or
    only your hunks when a peer session shares the checkout or file; do not
    sweep unrelated WIP. Commit and push the component, then advance and push
-   the root pin. Do not treat a dirty nested checkout as canonical source for an
+   the root pin. Check task-owned unpushed work in every touched repo; distinguish
+   read-only remotes or protected-branch delivery from unrelated global sweep
+   findings, and report any unlanded task changes explicitly.
+   Do not treat a dirty nested checkout as canonical source for an
    acceptance gate. Before retiring a branch after a squash or rebase merge,
    check provider merge state and unpushed content, because local ancestry may
    be absent even though the work landed.

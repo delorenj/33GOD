@@ -17,7 +17,11 @@ Select checks that demonstrate the slice's actual behavior:
   result. A separate `n8n execute` process or native Data Table node does not
   prove Code or custom node table access.
 - Parity/reconciliation changes: a failed source read must fail the check, not
-  become an empty clean source. For tool-call pairing, classify abandoned calls
+  become an empty clean source. Retiring project lifecycle status means removing
+  its writers, projections, and consumer gates, not replacing `active` with a
+  different status exemption. Test legacy manifests and missing-field defaults;
+  preserve unrelated registry-health, ticket, identity, and operation statuses.
+  For tool-call pairing, classify abandoned calls
   from explicit failure/refusal receipts, not current file absence or mtime:
   both misclassified landed writes. Test the changed classifier against known
   landed and failed calls. If a tolerance budget changes, check it per producer
@@ -63,7 +67,9 @@ Select checks that demonstrate the slice's actual behavior:
   NewAPI model OAuth is not a substitute for Plane attribution. PM dispatch
   eligibility is separate: a missing `bloodbank.enabled` means enabled, while
   explicit `false` opts out. Verify provisioning preserves existing routing
-  fields rather than writing empty values.
+  fields rather than writing empty values. For default-on enrollment, check
+  inherited `px` environment switches as well as the `pj` setting; do not claim
+  one off switch while an intentional lower-layer identity opt-out still applies.
 - Cross-host or cross-repository distribution: check source provenance and
   authorized destination before copying private files or committing them into
   a public component. A curated bundle, not the full upstream catalog, is the
@@ -173,6 +179,12 @@ Select checks that demonstrate the slice's actual behavior:
 - Workflow changes: inspect `paths`/`paths-ignore`, required checks, and jobs
   with deployment or restart side effects before merge. If the change triggers
   one, verify its completion and the running commit separately from the merge.
+- CI-backed package delivery: read the run's terminal conclusion for the exact
+  target SHA; a watcher exiting zero can still mean failure or cancellation.
+  A superseding push requires following the replacement run, not relaunching
+  the old watcher. When publication is claimed, verify the published version
+  is registry-visible with bounded retries; use the actual release commit for
+  the parent pin, and prove the installed version when installation is in scope.
 
 Run the affected tests and direct boundary checks, not a fixed suite by habit. A
 config file, selected handler, board status, or zero exit status alone is not
