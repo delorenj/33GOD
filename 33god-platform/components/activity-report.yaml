@@ -26,7 +26,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bb-emit --strict bloodbank.project.activity.recorded
-  evidence: ~/code/skillex/all-skills/activity-report/scripts/run.sh:392
+  evidence: ~/code/skillex/all-skills/activity-report/scripts/run.sh:397
   anchor: step emit "$cli" emit --project "$slug" "$event" --out "$emit_json" || return $?
 - to: candystore
   kind: reads
