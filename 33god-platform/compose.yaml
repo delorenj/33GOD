@@ -206,6 +206,10 @@ services:
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
       HOLOCENE_API_INTERNAL_URL: http://host.docker.internal:4000
+      # Operator Google sign-in (HOLOC-106/112); must match holocene-api's 50-operator-signin.conf.
+      HOLOCENE_AUTO_GOOGLE_AUDIENCE: 944149814998-ca5htqbuqtd96nu5tuqp8ajbd5fagne7.apps.googleusercontent.com
+      HOLOCENE_AUTO_OPERATOR_ORIGIN: https://holocene.delo.sh
+      HOLOCENE_AUTO_OPERATOR_EMAIL: jaradd@gmail.com
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - type: bind
