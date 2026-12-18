@@ -1201,3 +1201,59 @@ project_home: bloodbank
 integrations: [bloodbank:artifact-service, skillex:artifacts, skillex:artifact-service, 33god-platform:atlas, 33god-platform:factory]
 depends_on: []
 ```
+
+## I-17 Seats — one agent per project across every harness
+
+**Outcome.** A project's PM is one person, and every session in that project is the
+same person working from a different seat: Claude Code or Codex in the repo, the
+Hermes CLI, Telegram, the car desk. Each seat keeps its own context window, but all
+of them share one name, one voice, one Hindsight bank and one CandyStore timeline,
+and every seat reads that timeline on every turn in the first person ("we were
+refactoring the README; I'm still on it"). A Claude session in a PM-owned repo
+speaks each final reply you prompted in that PM's voice through Earshot. Belsky
+level: every project with a `role: pm` registry row, every CLI the hook hub serves.
+Flume is the first project switched on.
+
+Design (2026-12-18, proposal, decisions pending):
+https://s3.delo.sh/projects/33god/2026-12-18/seats-unified-agent/index.html
+
+**Pieces.** All are hook-hub rows that generalize `desk_context.py` (HOLOC-80):
+- A, `seat-identity`: session_start; the project resolves to its PM (name, voice, tone), and a seat marker is written.
+- B, `seat-sync`: prompt_submit on every CLI, Hermes `pre_llm_call` included; a hash-gated snapshot of open turns plus a cursor delta of the operator's own exchanges.
+- C, `seat-voice`: turn_completed; a detached worker with a trailing debounce and latest-wins per PM, speaking through one earshot speak-as entry.
+- D: a Telegram "done" line when an open turn finishes.
+
+**Seam acceptance.** The operator's script:
+1. Claude in flume: "let's refactor the README". The reply is spoken in Daddy Pig's voice.
+2. While that turn is open, Telegram `@flume_pm_bot`: "what was the last thing I asked?" The answer is first person and says the turn is still in progress.
+3. Claude answers what was asked on Telegram from its own context.
+4. A Hermes CLI launched from `$HOME` sees the same.
+
+The open-turn status comes from Claude's session file (pid + procStart, busy/idle), never from a missing `turn.completed`. Prompts are classified once at publish time (`data.origin_kind`); task-notification, crank and reconstitute prompts are never presented as the operator's.
+
+**Phase 0 (independent fixes):**
+- `candystore-context --since 14d`.
+- Hermes publisher sets `data.project` from the registry row when the cwd is under no registered project.
+- `normalized()` lifts Hermes `extra.*` into new keys only, so `hindsight-recall` and `codegraph-prompt` are not switched on for Hermes.
+- CandyStore `/events` field projection.
+
+```yaml
+owner_project: 33god
+project_home: bloodbank
+delegations:
+  - owner_project: bb
+    owner_component: hook-hub
+    request: Phase 0 hub fixes; seat-identity, seat-sync and seat-voice rows; publisher origin_kind and Hermes project fallback
+    ticket_ref: pending
+  - owner_project: candystore
+    request: /events field projection for per-turn reads
+    ticket_ref: pending
+  - owner_project: earshot
+    request: one speak-as-employee entry (slug and tail parameters, CLI-platform branch) replacing the Telegram-only earshot-say.py gates
+    ticket_ref: pending
+  - owner_project: flume
+    request: fast project-to-PM and voice resolution (`flume identity voice --cwd --json`) as the single voice resolver
+    ticket_ref: pending
+depends_on: []
+related_to: [HOLOC-80, I-2.2]
+```
