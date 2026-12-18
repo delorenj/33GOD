@@ -376,12 +376,12 @@ def test_template_tokens():
             continue
         assert s.count("{") == s.count("}"), f"{path}: unbalanced braces"
         for tok in re.findall(r"\{[^}]*\}", s):
-            assert re.fullmatch(r"\{(p:[^}]+|w:[^}]+|n|total|label|date|name|site\.(viewSimulationHref|viewFilm|viewSimulation))\}", tok), f"{path}: unknown token {tok}"
+            assert re.fullmatch(r"\{(p:[^}]+|w:[^}]+|n|total|label|date|name|lit|of|site\.(viewSimulationHref|viewFilm|viewSimulation))\}", tok), f"{path}: unknown token {tok}"
 
 
 # ---------------------------------------------------------------- the front page (index.html)
 
-FRONT_FILES = ("index.html", "front.js", "front.css", "tour.html", "sky.js")
+FRONT_FILES = ("index.html", "front.js", "front.css", "tour.html", "sky.js", "tower.js")
 
 # Budgets for the front record, measured at 360x780: the binding viewport now, because the phone is a first-class target.
 # slot: (max chars, why). 328px is the text column at 360 (16px gutters); the measurements are in the README.
@@ -492,6 +492,15 @@ FRONT_BUDGETS = {
     "video.tag": (16, "mono 14px pill over the top-left corner of the picture"),
     "video.open": (24, "14px text link under the picture, one line with two icons"),
     "video.button": (24, "the play/pause button's accessible name"),
+    "companion.nav": (40, "the nav's accessible name, read aloud and never drawn"),
+    "companion.open": (48, "the tower button's accessible name, read aloud and never drawn: the action, then the count"),
+    "companion.hint": (24, "12px chip in the gutter above the tower: two short lines in 66px, never wider than 184px"),
+    "companion.tip": (48, "the same chip, shown once on the first landing: five or six short lines in 66px, two in 184px"),
+    "companion.dock": (76, "the closing building's visible caption: 15px under a 280px picture, up to three lines"),
+    "companion.list": (24, "the floor list's accessible name"),
+    "companion.state": (8, "mono 11px caps at the right of a floor row: 'NOT YET' is the longest"),
+    "companion.floor": (24, "14px floor row beside a 10px dot: one line in 220px"),
+    "companion.summary": (120, "the closing building's sr-only description: read aloud, one breath"),
 }
 
 
@@ -608,6 +617,19 @@ def _front_items(M):
     add("delight.crank", "front.delights.crank.line", dl["crank"]["line"])
     add("delight.crankGo", "front.delights.crank.go", dl["crank"]["go"])
     add("delight.crankX", "front.delights.crank.dismiss", dl["crank"]["dismiss"])
+    co = F["companion"]
+    add("companion.nav", "front.companion.nav", co["nav"])
+    add("companion.open", "front.companion.open (with the worst numbers)", co["open"].replace("{lit}", "12").replace("{of}", "12"))
+    add("companion.hint", "front.companion.hint (with the worst numbers)", co["hint"].replace("{lit}", "12").replace("{of}", "12"))
+    add("companion.tip", "front.companion.tip", co["tip"])
+    add("companion.dock", "front.companion.dock (with the worst numbers)", co["dock"].replace("{lit}", "12").replace("{of}", "12"))
+    add("companion.list", "front.companion.list", co["list"])
+    add("companion.state", "front.companion.lit", co["lit"])
+    add("companion.state", "front.companion.notYet", co["notYet"])
+    add("companion.summary", "front.companion.summary (with the worst numbers)", co["summary"].replace("{lit}", "12").replace("{of}", "12"))
+    add("companion.summary", "front.companion.summaryLit (with the worst numbers)", co["summaryLit"].replace("{lit}", "12").replace("{of}", "12"))
+    for i, fl in enumerate(co["floors"]):
+        add("companion.floor", f"front.companion.floors[{i}].label", fl["label"])
     return out
 
 
@@ -628,7 +650,7 @@ def test_front_copy_budgets(slot, where, text):
 def test_front_record_has_every_slot():
     F = manifest().get("front")
     assert isinstance(F, dict), "manifest.json: missing the top-level `front` record (the front page's words)"
-    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "videoJump", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "notices", "well", "ask", "delights", "footer"):
+    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "videoJump", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "notices", "well", "ask", "delights", "companion", "footer"):
         assert k in F, f"front.{k} is missing"
     for k in ("flagships", "progress", "skip", "home", "counts", "org", "more"):
         assert F["aria"].get(k), f"front.aria.{k}"
@@ -1058,6 +1080,95 @@ def test_front_sky_is_live_and_tokens_only():
     assert not re.search(r"\[\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\]", sky), "sky.js: a raw [r, g, b] colour (use tokens)"
     assert "prefers-reduced-motion" in sky and "IntersectionObserver" in sky and "document.hidden" in sky
 
+
+COMPANION_KINDS = {"crane", "power", "wave", "shop", "spark", "dawn", "fill", "lift"}
+
+
+def _css_tokens():
+    out = set()
+    for f in SITE.rglob("*.css"):
+        out |= set(re.findall(r"(--[a-z0-9-]+)\s*:", f.read_text(encoding="utf-8")))
+    return out
+
+
+def test_front_companion_schema():
+    """The building companion's floors are data. Each is a front section, one authored effect, and one of the page's own colour tokens;
+    the flagship floors read exactly as the header does. Nothing about the sections lives in tower.js."""
+    M = manifest()
+    F = M["front"]
+    C = F["companion"]
+    for k in ("nav", "open", "hint", "tip", "list", "lit", "notYet", "summary", "summaryLit", "dock", "floors"):
+        assert C.get(k), f"front.companion.{k}"
+    for k in ("open", "hint", "summary", "summaryLit", "dock"):
+        assert "{lit}" in C[k] and "{of}" in C[k], f"front.companion.{k} says how many floors are lit: {{lit}} of {{of}}"
+    assert C["open"].lower().startswith("open"), "the button's name is the action (it opens the floor list), then the count"
+    for k in ("nav", "open", "hint", "tip", "list", "lit", "notYet", "summary", "summaryLit", "dock"):
+        assert "\u2014" not in C[k] and "\u2013" not in C[k], f"front.companion.{k}: no dashes"
+        assert not re.search(r"\b(night|fleet|stealth|midnight|overnight)\b", C[k], re.I), f"front.companion.{k}: a banned word"
+    anchors = {"top", "flagships", "shelf", "org-band", "notices", "end", "counts", "briefing"} | {f"f-{f['id']}" for f in F["flagships"]}
+    toks = _css_tokens()
+    floors = C["floors"]
+    assert 6 <= len(floors) <= 12, "a small tower: six to twelve floors"
+    assert len({f["id"] for f in floors}) == len(floors), "one row per floor"
+    assert [f["kind"] for f in floors if f["kind"] in COMPANION_KINDS] == [f["kind"] for f in floors] and len({f["kind"] for f in floors}) == len(floors), \
+        f"each floor has its own effect, one of {sorted(COMPANION_KINDS)}"
+    flagship = {f["id"]: f for f in F["flagships"]}
+    last = -1
+    for f in floors:
+        assert set(f) == {"id", "to", "kind", "accent", "label"}, f"front.companion.floors[{f['id']}]: unexpected or missing keys {sorted(f)}"
+        assert f["to"] in anchors, f"{f['id']}: points at {f['to']!r}, not a front anchor"
+        assert f["accent"] in toks, f"{f['id']}: {f['accent']} is not a token (accents.css, ds/tokens.css)"
+        if f["id"] in flagship:
+            assert f["to"] == f"f-{f['id']}" and f["label"] == flagship[f["id"]]["name"], f"{f['id']}: a flagship floor is the flagship's own anchor and name"
+            i = list(flagship).index(f["id"])
+            assert i > last, "the flagship floors keep the page's order"
+            last = i
+    assert {f["id"] for f in floors} >= set(flagship), "every flagship has a floor"
+
+
+def test_tower_is_a_module_that_knows_no_section():
+    """tower.js is G33Tower, the way sky.js is G33Sky: it loads between sky.js and front.js, it draws in tokens, every storage call is in a try,
+    and it knows none of this page's ids or words (front.js hands it the floors)."""
+    idx = (SITE / "index.html").read_text(encoding="utf-8")
+    assert idx.index('src="sky.js"') < idx.index('src="tower.js"') < idx.index('src="front.js"'), "script order: sky.js, tower.js, front.js"
+    tw = (SITE / "tower.js").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b", tw), "tower.js: a raw hex colour (use tokens)"
+    assert not re.search(r"\b(rgba?|hsla?|oklch|oklab)\(", tw), "tower.js: a colour function (use tokens; its number triples are floor coordinates, so sky.js's [r, g, b] scan does not apply)"
+    assert "prefers-reduced-motion" in tw and "IntersectionObserver" in tw and "document.hidden" in tw
+    assert "window.G33Tower" in tw and "innerHTML" not in tw, "tower.js builds DOM nodes: it never parses markup"
+    for m in re.finditer(r"sessionStorage\.(getItem|setItem)", tw):
+        assert "try {" in tw[max(0, m.start() - 60):m.start()], f"tower.js: a storage call outside a try near offset {m.start()}"
+    M = manifest()
+    ids = {"hero-bldg", "end-bldg", "briefing", "org-band", "scene", "notices", "shelf", "hdr"} | {f"f-{f['id']}" for f in M["front"]["flagships"]}
+    for sid in sorted(ids):
+        assert not re.search(r"""(['"])""" + re.escape(sid) + r"""\1|#""" + re.escape(sid) + r"\b", tw), f"tower.js names the page's own id {sid!r}: pass it in through create()"
+    front = (SITE / "front.js").read_text(encoding="utf-8")
+    assert "window.G33Tower" in front and "F.companion" in front and "tower.measure(" in front, "front.js hands tower.js the floors"
+    assert "sessionStorage.getItem('front.tower')" not in front, "the tower owns its own memory"
+
+
+def test_tower_css_moves_only_transforms_and_opacity_and_is_never_hover_only():
+    """The companion's keyframes change transform and opacity only (the compositor never lays out), its colours are tokens, and a :hover
+    on it only recolours or nudges: what a hover shows is also shown on :focus-visible."""
+    css = (SITE / "front.css").read_text(encoding="utf-8")
+    block = css.split("/* ---------- the building companion", 1)[1].split("/* ---------- forced colours ---------- */", 1)[0]
+    kfs = re.findall(r"@keyframes (tw-[a-z]+) \{(.*)\}", block)
+    assert len(kfs) >= 6, "the companion's effects are keyframes"
+    for name, body in kfs:
+        props = {d.split(":")[0].strip() for d in re.findall(r"[{;]\s*([a-z-]+\s*:[^;}]*)", body)}
+        assert props <= {"opacity", "transform"}, f"{name} animates {props}: transform and opacity only"
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", block), "the companion's CSS has a raw colour"
+    for sel, decl in re.findall(r"([^{}]*:hover[^{}]*)\{([^{}]*)\}", block):
+        assert re.search(r"(:focus-visible|:focus-within)", sel) or {d.split(":")[0].strip() for d in decl.split(";") if ":" in d} <= {"opacity", "transform", "color", "background", "border-color", "stroke"}, \
+            f"front.css: {sel.strip()!r} shows something on hover alone"
+    acc = (SITE / "accents.css").read_text(encoding="utf-8")
+    for name in ("--tower-sky", "--tower-ring", "--tower-star", "--tower-earth", "--tower-road"):
+        # the tower is a child of body, outside every [data-theme] band: a morning value could never apply, so there is none
+        assert len(re.findall(re.escape(name) + r"\s*:", acc)) == 1, f"{name}: one value, theme-fixed (the plate is the same window of sky on every section)"
+    assert "--tower-sky" not in acc.split('[data-theme="morning"] {', 1)[1].split("}", 1)[0], "a morning --tower-* value would be dead: the tower is outside the band"
+    assert "tw-ping" in block and "will-change" in block, "every effect rings once; a flight is promoted to its own layer"
+    assert "--tw-aux" not in block and "--tw-aux" not in (SITE / "tower.js").read_text(encoding="utf-8"), "no custom property is rewritten per flight frame"
+
 # ---------------------------------------------------------------- the shelf (front.shelf[]): products that ship on their own in the store
 
 STORE = "https://store.automaticai.io"
@@ -1389,6 +1500,34 @@ class TestLayout(_Browser):
 FRONT_VIEWPORTS = [(360, 780), (412, 915), (820, 1180), (1024, 768), (1280, 720), (1440, 900), (1920, 1080)]
 
 
+# Everything on the page the building companion must leave alone, measured against its rect: any visible text, any control, any picture.
+_TOWER_HITS = """() => {
+  const tw = G33Tower.list[0], me = tw.rect(), st = tw.stats();
+  if (!me) return { state: st.state, size: st.size, me: null, hits: [] };
+  const root = document.getElementById('tower');
+  const hit = b => b.width > 1 && b.height > 1 && b.left < me.right && b.right > me.left && b.top < me.bottom && b.bottom > me.top;
+  const vis = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const hits = [], rg = document.createRange(), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    if (!/\\S/.test(n.nodeValue)) continue;
+    const el = n.parentElement;
+    if (!el || root.contains(el) || el.closest('script,style,noscript,.sr')) continue;
+    if (!vis(el)) continue;
+    rg.selectNodeContents(n);
+    for (const b of rg.getClientRects()) if (hit(b)) { hits.push('text: ' + n.nodeValue.trim().slice(0, 32)); break; }
+  }
+  for (const el of document.querySelectorAll('a, button, input, textarea, select, form, video, img, svg')) {
+    if (root.contains(el) || el.closest('.sr, .ex__sky') || !vis(el)) continue;  // the skyline along a section's foot is backdrop the tower stands in front of
+    const b = el.getBoundingClientRect();
+    if (hit(b)) hits.push(el.tagName.toLowerCase() + '.' + String(el.getAttribute('class') || el.id).slice(0, 24));
+  }
+  return { state: st.state, size: st.size, me: [me.left, me.top, me.right, me.bottom].map(Math.round), hits };
+}"""
+
+# A frame loop that remembers whether the tower was ever in flight.
+_FLIGHT_WATCH = """() => { window.__flew = false; (function loop() { const t = G33Tower.list[0]; if (t && t.stats().flying) window.__flew = true; requestAnimationFrame(loop); })(); }"""
+
+
 @pytest.mark.skipif(not LAYOUT, reason="set OVERNIGHT_LAYOUT=1 (needs playwright + chromium)")
 class TestFront(_Browser):
     """Phone first: nothing under the fixed header, no sideways scroll, a pinned exhibit only if its whole stage fits."""
@@ -1683,7 +1822,7 @@ class TestFront(_Browser):
         assert a["you"] == "none" and a["sway"] == "none" and a["lift"] in ("0s",), f"the closing scene is still under reduced motion: {a}"
         pg.close()
 
-    def test_closing_scene_has_one_dark_window_and_the_count_is_one_numeral(self, server, pw):
+    def test_closing_scene_keeps_one_dark_window_and_the_count_is_one_numeral(self, server, pw):
         F = manifest()["front"]
         A = F["ask"]
         for w, h in ((360, 780), (412, 915), (820, 1180), (1440, 900)):
@@ -1692,17 +1831,16 @@ class TestFront(_Browser):
             pg.wait_for_timeout(300)
             r = pg.evaluate("""() => { const probe = c => { const d = document.createElement('div'); d.style.color = c; document.body.appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; };
               const dark = probe('var(--window-dark)'), you = probe('var(--window-you)');
-              const wins = [...document.querySelectorAll('#end-bldg rect.w, #end-bldg #end-win')];
-              const darkOnes = wins.filter(r => getComputedStyle(r).fill === dark);
+              const panes = [...document.querySelectorAll('#end-bldg rect.d')];
               const win = document.getElementById('end-win'), sc = document.getElementById('scene').getBoundingClientRect(), form = document.querySelector('#briefing .ask__in').getBoundingClientRect();
               const n = document.querySelector('.fig--you .fig__n'), ncs = getComputedStyle(n);
               const others = [...document.querySelectorAll('.fig:not(.fig--you)')].map(f => { const b = f.getBoundingClientRect(); return [getComputedStyle(f).display, Math.round(b.top), parseFloat(getComputedStyle(f.querySelector('.fig__n')).fontSize)]; });
-              return { wins: wins.length, dark: darkOnes.length, darkId: darkOnes[0] && darkOnes[0].id, outlined: getComputedStyle(win).stroke === you,
+              return { panes: panes.length, endDark: getComputedStyle(win).fill === dark, outlined: getComputedStyle(win).stroke === you,
                 cap: document.getElementById('scene-cap').textContent, aria: document.getElementById('end-bldg').getAttribute('aria-label'),
                 role: document.getElementById('end-bldg').getAttribute('role'), sc: [sc.left, sc.right, sc.top, sc.bottom], form: [form.left, form.right, form.top, form.bottom],
                 numeral: { size: parseFloat(ncs.fontSize), color: ncs.color, text: n.textContent }, you, others, sx: document.documentElement.scrollWidth - innerWidth }; }""")
             tag = f"{w}x{h}"
-            assert r["wins"] >= 100 and r["dark"] == 1 and r["darkId"] == "end-win" and r["outlined"], f"{tag}: every window lit but one, and that one dark and outlined in ochre: {r['wins']} windows, {r['dark']} dark"
+            assert r["panes"] >= 96 and r["endDark"] and r["outlined"], f"{tag}: ninety-six panes under the lit ones, and the new floor's window dark and outlined in ochre: {r['panes']} panes, dark {r['endDark']}"
             assert r["cap"] == A["sceneCaption"] and r["aria"] == A["sceneAria"] and r["role"] == "img", f"{tag}: the scene says what the manifest says"
             assert r["numeral"]["text"] == "1" and r["numeral"]["size"] >= 150 and r["numeral"]["color"] == r["you"], f"{tag}: '1 human' is one oversized ochre numeral: {r['numeral']}"
             assert r["sx"] <= 0, f"{tag}: scrolls sideways by {r['sx']}px"
@@ -1751,6 +1889,372 @@ class TestFront(_Browser):
         pg.wait_for_selector("#scene.is-lit", timeout=500)
         assert pg.evaluate("document.querySelectorAll('canvas.g33-sky--sparks').length") == 0, "no sparks under reduced motion"
         pg.close()
+
+    # ---- the building companion (tower.js) ----
+
+    def _read_all(self, pg, step=0.4):
+        """Read the page the way a person does: down in steps, a beat in each, then let the last of the lights play. Returns the tower's
+        state at every step."""
+        total = pg.evaluate("document.documentElement.scrollHeight - innerHeight")
+        h = pg.evaluate("innerHeight")
+        states, y = [], 0
+        while y < total:
+            pg.evaluate(f"window.scrollTo(0, {y})")
+            pg.wait_for_timeout(90)
+            states.append(pg.evaluate("G33Tower.list[0].stats().state"))
+            y += int(h * step)
+        pg.evaluate(f"window.scrollTo(0, {total})")
+        pg.wait_for_function("(() => { const s = G33Tower.list[0].stats(); return s.queued === 0 && !s.flying; })()", timeout=9000)
+        pg.wait_for_timeout(300)
+        states.append(pg.evaluate("G33Tower.list[0].stats().state"))
+        return states
+
+    def test_tower_floats_in_the_free_gutter_and_never_covers_anything(self, server, pw):
+        """At twelve scroll stops on a wide screen the little tower is there once the hero has gone, it never touches a word, a control, a
+        picture or the form, and the ending hands it over to the closing building."""
+        problems = []
+        for w, h, size in ((1440, 900, 56), (1920, 1080, 112)):
+            pg = self._open(pw, server, w, h)
+            total = pg.evaluate("document.documentElement.scrollHeight - innerHeight")
+            seen = []
+            for i in range(12):
+                pg.evaluate(f"window.scrollTo(0, {round(total * i / 11)})")
+                pg.wait_for_timeout(1000)
+                r = pg.evaluate(_TOWER_HITS)
+                seen.append(r["state"])
+                if r["hits"]:
+                    problems.append(f"{w}x{h} stop {i}: the tower {r['me']} covers {r['hits'][:4]}")
+                if r["me"]:
+                    assert r["size"] == size, f"{w}x{h}: the tower is {size}px wide here, not {r['size']}"
+                    edge = {56: 10, 84: 16, 112: 24}[size]
+                    assert r["me"][0] >= edge - 1 and r["me"][2] <= w and r["me"][3] <= h - 16 + 1, f"{w}x{h} stop {i}: the tower is on screen with its margin ({edge}px at the left, 16px below) {r['me']}"
+            assert seen[0] == "hero" and seen[1] == "corner", f"{w}x{h}: the tower is the hero's own building at the top and a corner companion once the hero has gone: {seen}"
+            assert seen[-1] == "dock", f"{w}x{h}: at the very end it has docked into the closing building: {seen}"
+            assert "corner" in seen[1:-1], f"{w}x{h}: it rides along through the middle of the page: {seen}"
+            assert not pg.errs, f"{w}x{h}: console errors {pg.errs[:3]}"
+            pg.close()
+        assert not problems, "\n".join(problems)
+
+    def test_tower_never_floats_on_a_phone_or_tablet_but_the_closing_building_carries_the_state(self, server, pw):
+        C = manifest()["front"]["companion"]
+        for w, h in ((360, 780), (412, 915), (820, 1180), (1024, 768)):
+            pg = self._open(pw, server, w, h)
+            states = self._read_all(pg)
+            r = pg.evaluate("""() => { const tw = G33Tower.list[0], st = tw.stats(), root = document.getElementById('tower');
+              const lit = [...document.querySelectorAll('#end-bldg rect.w[data-f]')].filter(r => +getComputedStyle(r).opacity > .5).length;
+              return { st, shown: getComputedStyle(root).visibility, rect: tw.rect(), lit, sum: document.getElementById('scene-sum').textContent,
+                focusable: [...root.querySelectorAll('button, a')].filter(e => e.checkVisibility({ checkVisibilityCSS: true })).length }; }""")
+            tag = f"{w}x{h}"
+            assert not ({"corner", "fly"} & set(states)), f"{tag}: the tower never floats here: {states}"
+            assert r["shown"] == "hidden" and r["rect"] is None and r["focusable"] == 0, f"{tag}: nothing of it is on screen or in the tab order: {r}"
+            assert r["st"]["lit"] == r["st"]["of"] == len(C["floors"]), f"{tag}: it still keeps count: {r['st']}"
+            assert r["lit"] >= 60, f"{tag}: the closing building carries every floor you read ({r['lit']} lit windows)"
+            assert r["sum"] == C["summary"].replace("{lit}", str(r["st"]["lit"])).replace("{of}", str(r["st"]["of"])), f"{tag}: and says so aloud: {r['sum']!r}"
+            assert not pg.errs, f"{tag}: console errors {pg.errs[:3]}"
+            pg.close()
+
+    def test_floors_light_cumulatively_and_a_reload_remembers_them_but_a_new_tab_does_not(self, server, pw):
+        C = manifest()["front"]["companion"]
+        ctx = pw.new_context(viewport={"width": 1440, "height": 900})  # one browser, two tabs: sessionStorage is the tab's own
+        pg = ctx.new_page()
+        pg.goto(server)
+        pg.wait_for_selector("html.ready")
+        assert pg.evaluate("G33Tower.list[0].stats().lit") == 0, "a fresh visit starts with only the lobby lit"
+        seq, y = [], 0
+        total = pg.evaluate("document.documentElement.scrollHeight - innerHeight")
+        while y < total:
+            pg.evaluate(f"window.scrollTo(0, {y})")
+            pg.wait_for_timeout(120)
+            seq.append(pg.evaluate("G33Tower.list[0].stats().lit"))
+            y += 360
+        pg.wait_for_function("G33Tower.list[0].stats().queued === 0", timeout=9000)
+        seq.append(pg.evaluate("G33Tower.list[0].stats().lit"))
+        assert seq == sorted(seq) and seq[0] <= 1 and seq[-1] == len(C["floors"]), f"floors light as you read and never go dark: {seq}"
+        assert len({v for v in seq}) >= 5, f"they light one section at a time, not all at once: {seq}"
+        kept = json.loads(pg.evaluate("sessionStorage.getItem('front.tower')"))
+        assert set(kept["r"]) | set(kept["u"]) >= {f["id"] for f in C["floors"]}, f"the tab remembers what was read: {kept}"
+        pg.reload()
+        pg.wait_for_selector("html.ready")
+        r = pg.evaluate("(() => { const s = G33Tower.list[0].stats(); return [s.lit, s.queued, document.querySelectorAll('#tower .tw-l.is-on').length]; })()")
+        assert r[0] == len(C["floors"]) and r[1] == 0 and r[2] > 40, f"a reload brings the lit floors straight back, nothing replays: {r}"
+        pg2 = ctx.new_page()
+        pg2.goto(server)
+        pg2.wait_for_selector("html.ready")
+        assert pg2.evaluate("G33Tower.list[0].stats().lit") == 0, "a new tab starts fresh: the memory is the tab's, not the browser's"
+        ctx.close()
+
+    def test_each_floor_lights_its_one_effect_in_its_own_colour(self, server, pw):
+        """One authored effect a section, each in the colour of its floor, and the one dark window of the thirteenth floor stays dark."""
+        C = manifest()["front"]["companion"]
+        pg = self._open(pw, server, 1440, 900)
+        self._read_all(pg)
+        r = pg.evaluate("""() => { const tw = G33Tower.list[0], s = tw.snapshot(), root = document.getElementById('tower'), probe = c => { const d = document.createElement('div'); d.style.color = c; document.body.appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; };
+          const by = {}; for (const c of Object.values(s.cells)) (by[c.t] = by[c.t] || []).push([c.f, c.c]);
+          return { by: Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.length])), landed: s.landed, power: s.power, awning: s.awning, you: s.you, reached: s.reached, acc: s.acc,
+            cls: [...root.classList], youFill: getComputedStyle(root.querySelector('.tw-you')).fill, dark: probe('var(--window-dark)'), wave: s.cells ? Object.values(s.cells).filter(c => c.t === '--acc-heyma').map(c => c.f) : [] }; }""")
+        acc = r["acc"]
+        for f in C["floors"]:
+            if f["kind"] in acc:  # the crane's seam, the power room and the shop awning are drawn outside the window grid, in the floor's colour
+                assert acc[f["kind"]] == f["accent"], f"{f['id']}: its {f['kind']} lights in {f['accent']}: {acc}"
+            else:
+                assert r["by"].get(f["accent"], 0) >= 1, f"{f['id']}: lit windows in {f['accent']}: {r['by']}"
+        assert r["landed"] and r["power"] and r["awning"], f"the crane set the floor down, the power room is on, the shop has its awning: {r}"
+        assert len(set(r["wave"])) == 1, f"HeyMa's waveform is one row of windows: rows {r['wave']}"
+        assert not r["you"] and r["youFill"] == r["dark"], "the visitor's window is still dark until they sign up"
+        pg.close()
+
+    def test_tower_docks_into_the_closing_building_and_both_show_the_same_windows(self, server, pw):
+        C = manifest()["front"]["companion"]
+        for w, h in ((1440, 900), (1920, 1080)):
+            pg = self._open(pw, server, w, h)
+            pg.evaluate(_FLIGHT_WATCH)
+            self._read_all(pg)
+            pg.wait_for_function("G33Tower.list[0].stats().state === 'dock'", timeout=4000)
+            pg.wait_for_timeout(900)
+            r = pg.evaluate("""() => { const tw = G33Tower.list[0], s = tw.snapshot(), root = document.getElementById('tower');
+              const want = new Set(); for (const c of Object.values(s.cells)) { want.add(c.f + ',' + 2 * c.c); want.add(c.f + ',' + (2 * c.c + 1)); }
+              const got = new Set([...document.querySelectorAll('#end-bldg rect.w[data-f]')].filter(r => +getComputedStyle(r).opacity > .5).map(r => r.dataset.f + ',' + r.dataset.c));
+              return { flew: window.__flew, cells: Object.keys(s.cells).length, on: document.querySelectorAll('#tower .tw-l.is-on').length, lit: s.lit, of: s.of,
+                missing: [...want].filter(k => !got.has(k)), extra: [...got].filter(k => !want.has(k)), shown: getComputedStyle(root).visibility, rect: tw.rect(), state: tw.stats().state,
+                you: getComputedStyle(document.getElementById('end-win')).fill }; }""")
+            tag = f"{w}x{h}"
+            assert r["flew"], f"{tag}: it flew (lift-off and docking are real flights)"
+            assert r["state"] == "dock" and r["shown"] == "hidden" and r["rect"] is None, f"{tag}: docked means the companion is gone: {r}"
+            assert r["lit"] == r["of"] == len(C["floors"]) and r["on"] == r["cells"] > 40, f"{tag}: the companion's own windows match its state: {r}"
+            assert not r["missing"] and not r["extra"], f"{tag}: the closing building shows the same lit state, two panes to a window: missing {r['missing'][:5]}, extra {r['extra'][:5]}"
+            # up again: it undocks and is the companion again
+            pg.evaluate("document.getElementById('notices').scrollIntoView()")
+            pg.wait_for_function("G33Tower.list[0].stats().state === 'corner'", timeout=4000)
+            pg.wait_for_timeout(900)
+            assert pg.evaluate("document.getElementById('tower').getBoundingClientRect().width") > 40, f"{tag}: scrolling up undocks it"
+            # the visitor's window lights in both
+            self._stub_briefing(pg)
+            pg.evaluate("document.getElementById('briefing').scrollIntoView()")
+            pg.fill("#briefing input[type=email]", "someone@example.com")
+            pg.click("#briefing button[type=submit]")
+            pg.wait_for_selector("#scene.is-lit", timeout=4000)
+            r = pg.evaluate("""() => { const d = document.createElement('div'); d.style.color = 'var(--window-you)'; document.body.appendChild(d); const you = getComputedStyle(d).color; d.remove();
+              return { you, end: getComputedStyle(document.getElementById('end-win')).fill, tw: G33Tower.list[0].snapshot().you, cls: document.getElementById('tower').classList.contains('is-you'),
+                sum: document.getElementById('scene-sum').textContent }; }""")
+            assert r["end"] == r["you"] and r["tw"] and r["cls"], f"{tag}: lightYou() lights your window in the closing building and in the tower: {r}"
+            assert r["sum"] == C["summaryLit"].replace("{lit}", "8").replace("{of}", "8"), f"{tag}: and the description follows: {r['sum']!r}"
+            assert not pg.errs, f"{tag}: console errors {pg.errs[:3]}"
+            pg.close()
+
+    def test_tower_is_still_under_reduced_motion(self, server, pw):
+        """No flight, no running animation, every state simply there: it appears, lights, docks and undocks without moving."""
+        C = manifest()["front"]["companion"]
+        pg = self._open(pw, server, 1440, 900, reduced_motion="reduce")
+        pg.evaluate(_FLIGHT_WATCH)
+        pg.evaluate("window.scrollTo(0, 2800)")
+        pg.wait_for_timeout(150)
+        assert pg.evaluate("G33Tower.list[0].stats().state") == "corner", "past the hero it is simply there, within a frame or two"
+        states = self._read_all(pg)
+        r = pg.evaluate("""() => { const root = document.getElementById('tower'), tw = G33Tower.list[0];
+          const run = [...root.getAnimations({ subtree: true }), ...document.getElementById('end-bldg').getAnimations({ subtree: true })].filter(a => a.playState === 'running');
+          return { flew: window.__flew, running: run.map(a => a.animationName || a.constructor.name), st: tw.stats(), td: getComputedStyle(root.querySelector('.tw-l')).transitionDuration,
+            landed: root.classList.contains('is-landed'), dawn: root.classList.contains('is-dawn'), flat: document.documentElement.classList.contains('flat'),
+            lit: document.querySelectorAll('#end-bldg rect.w[data-f]').length && [...document.querySelectorAll('#end-bldg rect.w[data-f]')].filter(r => +getComputedStyle(r).opacity > .5).length }; }""")
+        assert r["flat"] and not r["flew"] and "fly" not in states, f"no flight under reduced motion: {states}"
+        assert r["running"] == [] and r["td"] == "0s", f"nothing of the tower's is moving: {r}"
+        assert r["st"]["lit"] == len(C["floors"]) and r["st"]["queued"] == 0 and r["st"]["state"] == "dock" and r["landed"] and not r["dawn"], f"every state is just shown: {r}"
+        assert r["lit"] >= 60, f"the closing building carries them: {r['lit']}"
+        pg.evaluate("document.getElementById('notices').scrollIntoView()")
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("G33Tower.list[0].stats().state") == "corner", "and it undocks without a flight"
+        assert not pg.errs, f"console errors {pg.errs[:3]}"
+        pg.close()
+
+    def test_keyboard_reaches_the_tower_after_the_header_and_a_floor_jumps_to_its_section(self, server, pw):
+        C = manifest()["front"]["companion"]
+        pg = self._open(pw, server, 1440, 900)
+        pg.evaluate("window.scrollTo(0, 3000)")
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'corner' && !G33Tower.list[0].stats().flying", timeout=4000)
+        pg.wait_for_timeout(400)
+        r = pg.evaluate("""() => { const nav = document.getElementById('tower'), hdr = document.querySelector('.hdr'), last = [...hdr.querySelectorAll('a, button')].pop(),
+          btn = nav.querySelector('.tw-btn'), b = btn.getBoundingClientRect();
+          return { tag: nav.tagName, name: nav.getAttribute('aria-label'), after: !!(last.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING), btn: [b.width, b.height],
+            expanded: btn.getAttribute('aria-expanded'), label: btn.getAttribute('aria-label') }; }""")
+        assert r["tag"] == "NAV" and r["name"] == C["nav"], f"it is a nav with a name: {r}"
+        assert r["after"], "it comes after the header's controls in the tab order"
+        assert r["btn"][0] >= 44 and r["btn"][1] >= 44 and r["expanded"] == "false", f"a 44px target: {r}"
+        # Tab from the last header control lands on it, and the label is shown, not just hovered
+        assert r["label"] == C["open"].replace("{lit}", str(pg.evaluate("G33Tower.list[0].stats().lit"))).replace("{of}", str(len(C["floors"]))), f"the button is named for what it does, then the count: {r['label']!r}"
+        pg.wait_for_function("!document.getElementById('tower').classList.contains('is-tip')", timeout=6000)  # the first-landing tip has had its say
+        pg.focus(".hdr .cta")
+        pg.keyboard.press("Tab")
+        assert pg.evaluate("document.activeElement.classList.contains('tw-btn')"), "Tab from the header lands on the tower"
+        pg.wait_for_timeout(400)  # the chip fades in
+        hint = pg.evaluate("""() => { const h = document.querySelector('#tower .tw-hint'), cs = getComputedStyle(h);
+          const probe = c => { const d = document.createElement('div'); d.style.color = c; document.body.appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; };
+          const lum = c => { const m = c.match(/[\\d.]+/g).map(Number).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * m[0] + .7152 * m[1] + .0722 * m[2]; };
+          const fg = probe('var(--tower-label-ink)'), bg = probe('var(--tower-label-bg)'), a = lum(fg), b = lum(bg);
+          return { op: cs.opacity, vis: cs.visibility, text: h.textContent, ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05) }; }""")
+        assert hint["op"] == "1" and hint["vis"] == "visible", f"focus shows the label: {hint}"
+        assert hint["text"] == C["hint"].replace("{lit}", str(pg.evaluate("G33Tower.list[0].stats().lit"))).replace("{of}", str(len(C["floors"]))) and hint["ratio"] >= 4.5, f"and it reads: {hint}"
+        # arrows open the list and move between floors
+        pg.keyboard.press("ArrowDown")
+        rows = pg.evaluate("""() => [...document.querySelectorAll('#tower .tw-row')].map(a => ({ id: a.dataset.floor, st: a.querySelector('.tw-st').textContent, h: a.getBoundingClientRect().height, name: a.querySelector('.tw-name').textContent, vis: a.checkVisibility() }))""")
+        assert [x["id"] for x in rows] == [f["id"] for f in C["floors"]] and all(x["vis"] and x["h"] >= 44 for x in rows), f"every floor is a 44px row: {rows}"
+        assert {x["st"] for x in rows} <= {C["lit"], C["notYet"]} and C["notYet"] in {x["st"] for x in rows}, f"unvisited floors say {C['notYet']!r}: {rows}"
+        assert pg.evaluate("document.activeElement.dataset.floor") == C["floors"][0]["id"]
+        pg.keyboard.press("ArrowDown")
+        assert pg.evaluate("document.activeElement.dataset.floor") == C["floors"][1]["id"], "the arrows move between floors"
+        pg.keyboard.press("ArrowUp")
+        assert pg.evaluate("document.activeElement.dataset.floor") == C["floors"][0]["id"]
+        pg.keyboard.press("Escape")
+        assert pg.evaluate("document.activeElement.classList.contains('tw-btn') && document.querySelector('#tower .tw-list').hidden"), "Escape closes the list and gives the focus back"
+        # Enter on a floor jumps to its section
+        want = next(f for f in C["floors"] if f["id"] == "heyma")
+        pg.keyboard.press("ArrowDown")
+        for _ in range([f["id"] for f in C["floors"]].index("heyma")):
+            pg.keyboard.press("ArrowDown")
+        assert pg.evaluate("document.activeElement.dataset.floor") == "heyma"
+        pg.keyboard.press("Enter")
+        pg.wait_for_function(f"(() => {{ const t = document.getElementById({json.dumps(want['to'])}).getBoundingClientRect().top; return t > -40 && t < innerHeight * .4; }})()", timeout=5000)
+        assert pg.evaluate("document.querySelector('#tower .tw-list').hidden"), "the list closes behind you"
+        assert not pg.errs, f"console errors {pg.errs[:3]}"
+        pg.close()
+
+    def test_tower_lifts_off_early_lands_without_a_jump_and_says_what_it_is(self, server, pw):
+        """The lift-off starts while the hero's building is still mostly in view (under 55%, not 12%), lands exactly where it rests (no pop, no
+        layout shift from the tower), stands one gutter from the column, and tells a first-time visitor once what it is for, inside the gutter."""
+        C = manifest()["front"]["companion"]
+        pg = self._open(pw, server, 1440, 900)
+        pg.evaluate("""() => { window.__ls = []; new PerformanceObserver(l => l.getEntries().forEach(e => window.__ls.push((e.sources || []).map(s => s.node && s.node.className)))).observe({ type: 'layout-shift', buffered: true });
+          window.__rects = []; (function loop() { const r = document.getElementById('tower').getBoundingClientRect(); window.__rects.push([G33Tower.list[0].stats().state, r.left, r.top, r.width]); requestAnimationFrame(loop); })(); }""")
+        pg.mouse.move(700, 500)
+        for _ in range(90):
+            if pg.evaluate("G33Tower.list[0].stats().flying"):
+                break
+            pg.mouse.wheel(0, 30)
+            pg.wait_for_timeout(16)
+        vis = pg.evaluate("""() => { const r = document.getElementById('hero-bldg').getBoundingClientRect(), h = document.querySelector('.hdr').offsetHeight;
+          return Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, h)) / r.height; }""")
+        assert pg.evaluate("G33Tower.list[0].stats().flying") and vis >= 0.35, f"it lifts off while the hero's building is still mostly there ({vis:.2f} in view), not behind the header"
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'corner'", timeout=4000)
+        pg.wait_for_timeout(300)
+        rs = pg.evaluate("window.__rects")
+        i = max(k for k, r in enumerate(rs) if r[0] == "fly")
+        last, rest = rs[i], rs[i + 2]
+        assert abs(last[1] - rest[1]) < 1.5 and abs(last[2] - rest[2]) < 1.5 and abs(last[3] - rest[3]) < 1.5, f"the last frame of the flight is where it rests: {last} then {rest}"
+        assert rest[1] == 10 and rest[3] == 56, f"56px wide, 10px from the edge at 1440: {rest}"
+        assert not any("tw" in (c or "").split() for shifts in pg.evaluate("window.__ls") for c in shifts), "landing shifts no layout"
+        # the tip: said once, inside the gutter, on no word
+        chip = pg.evaluate("""() => { const root = document.getElementById('tower'), h = root.querySelector('.tw-hint'), b = h.getBoundingClientRect(), rg = document.createRange(), over = [];
+          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n; (n = w.nextNode());) { const el = n.parentElement; if (!/\\S/.test(n.nodeValue) || root.contains(el) || el.closest('script,style,.sr') || !el.checkVisibility()) continue;
+            rg.selectNodeContents(n); for (const q of rg.getClientRects()) if (q.width && q.height && q.left < b.right && q.right > b.left && q.top < b.bottom && q.bottom > b.top) over.push(n.nodeValue.trim().slice(0, 24)); }
+          return { text: h.textContent, tip: root.classList.contains('is-tip'), op: getComputedStyle(h).opacity, box: [b.left, b.top, b.right, b.bottom].map(Math.round), over }; }""")
+        assert chip["tip"] and chip["text"] == C["tip"] and chip["op"] == "1", f"the first landing says what it is: {chip}"
+        assert chip["box"][0] >= 0 and not chip["over"], f"and says it in the gutter, on no word: {chip}"
+        pg.wait_for_function("!document.getElementById('tower').classList.contains('is-tip')", timeout=6000)
+        assert pg.evaluate("document.querySelector('#tower .tw-hint').textContent") != C["tip"], "the tip goes away"
+        pg.reload()
+        pg.wait_for_selector("html.ready")
+        pg.evaluate("window.scrollTo(0, 3000)")
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'corner'", timeout=4000)
+        pg.wait_for_timeout(400)
+        assert not pg.evaluate("document.getElementById('tower').classList.contains('is-tip')"), "once a visit"
+        assert not pg.errs, f"console errors {pg.errs[:3]}"
+        pg.close()
+        pg = self._open(pw, server, 1440, 900, reduced_motion="reduce")
+        pg.evaluate("window.scrollTo(0, 3000)")
+        pg.wait_for_timeout(500)
+        assert not pg.evaluate("document.getElementById('tower').classList.contains('is-tip')"), "no tip under reduced motion"
+        pg.close()
+        # a wide screen: the tower stands by the column, not at the far edge
+        pg = self._open(pw, server, 1920, 1080)
+        pg.evaluate("window.scrollTo(0, 3000)")
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'corner'", timeout=4000)
+        pg.wait_for_timeout(400)
+        r = pg.evaluate("""() => { const t = G33Tower.list[0].rect(); let col = Infinity;
+          for (const el of document.querySelectorAll('.hero__in, .ex__in, .shelf__in, .orgband__in, .board__in, .well')) col = Math.min(col, el.getBoundingClientRect().left + (parseFloat(getComputedStyle(el).paddingLeft) || 0));
+          return { right: t.right, left: t.left, col, size: G33Tower.list[0].stats().size }; }""")
+        assert r["size"] == 112 and 12 <= r["col"] - r["right"] <= 40, f"at 1920 it is 112px wide and a gutter from the column, not stranded at the edge: {r}"
+        pg.close()
+
+    def test_org_floors_light_one_beat_apart_and_the_caption_says_whose_building_it_is(self, server, pw):
+        C = manifest()["front"]["companion"]
+        A = manifest()["front"]["ask"]
+        pg = self._open(pw, server, 1440, 900)
+        assert pg.evaluate("document.getElementById('scene-cap').textContent") == A["sceneCaption"], "read nothing: the caption is the old one, and true"
+        pg.evaluate("window.scrollTo(0, 1500)")
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'corner' && !G33Tower.list[0].stats().flying", timeout=4000)
+        pg.wait_for_timeout(2500)
+        pg.evaluate("""() => { window.__on = []; const t0 = performance.now(), els = [...document.querySelectorAll('#tower .tw-l[data-kind="fill"]')], seen = new Set();
+          (function loop() { els.forEach((e, i) => { if (!seen.has(i) && +getComputedStyle(e).opacity > 0.3) { seen.add(i); window.__on.push(Math.round(performance.now() - t0)); } }); requestAnimationFrame(loop); })(); }""")
+        pg.evaluate("window.scrollTo(0, document.getElementById('org-band').getBoundingClientRect().top + scrollY - 60)")
+        pg.wait_for_timeout(2600)
+        on = pg.evaluate("window.__on")
+        ticks = {round(t / 60) for t in on}
+        assert len(on) >= 20 and len(ticks) >= 10 and on[-1] - on[0] >= 700, f"the department floors light one beat apart, not in a burst: {len(on)} windows, {len(ticks)} beats, {on[-1] - on[0]}ms"
+        fills = pg.evaluate("""() => [...new Set([...document.querySelectorAll('#tower .tw-l[data-kind="fill"]')].map(e => e.style.getPropertyValue('--lit')))]""")
+        assert fills == ["var(--window-lit)"], f"the org band is neutral lit, never an accent: {fills}"
+        self._read_all(pg)
+        pg.wait_for_function("G33Tower.list[0].stats().state === 'dock'", timeout=4000)
+        cap = pg.evaluate("document.getElementById('scene-cap').textContent")
+        assert cap == C["dock"].replace("{lit}", str(len(C["floors"]))).replace("{of}", str(len(C["floors"]))), f"after a read the caption says whose building it is: {cap!r}"
+        assert not pg.errs, f"console errors {pg.errs[:3]}"
+        pg.close()
+        # a phone has no tower at all and the closing building still says it
+        pg = self._open(pw, server, 390, 844)
+        self._read_all(pg)
+        cap = pg.evaluate("document.getElementById('scene-cap').textContent")
+        assert cap == C["dock"].replace("{lit}", str(len(C["floors"]))).replace("{of}", str(len(C["floors"]))), f"phone: {cap!r}"
+        pg.close()
+
+    def test_tower_floor_list_clears_the_header_and_closes_on_scroll(self, server, pw):
+        for w, h in ((1600, 600), (1920, 560), (1536, 640), (1920, 800)):
+            pg = self._open(pw, server, w, h)
+            pg.evaluate("window.scrollTo(0, 3000)")
+            pg.wait_for_function("G33Tower.list[0].stats().state === 'corner' && !G33Tower.list[0].stats().flying", timeout=4000)
+            pg.wait_for_timeout(500)
+            pg.click("#tower .tw-btn")
+            pg.wait_for_timeout(250)
+            r = pg.evaluate("""() => { const l = document.querySelector('#tower .tw-list').getBoundingClientRect(), hdr = document.querySelector('.hdr').getBoundingClientRect().bottom;
+              const first = document.querySelector('#tower .tw-row').getBoundingClientRect(), hit = document.elementFromPoint(first.left + 20, first.top + 10);
+              return { top: l.top, hdr, first: !!(hit && hit.closest('.tw-row')), size: G33Tower.list[0].stats().size }; }""")
+            assert r["top"] >= r["hdr"] - 1 and r["first"], f"{w}x{h}: the whole list is below the header and its first row is clickable: {r}"
+            pg.evaluate("window.scrollBy(0, 40)")
+            pg.wait_for_timeout(200)
+            assert pg.evaluate("document.querySelector('#tower .tw-list').hidden"), f"{w}x{h}: a menu does not follow you down the page"
+            assert not pg.errs, f"{w}x{h}: console errors {pg.errs[:3]}"
+            pg.close()
+
+    def test_tower_hides_for_the_footer_on_a_short_window(self, server, pw):
+        for w, h in ((1440, 420), (1920, 400)):
+            pg = self._open(pw, server, w, h)
+            pg.evaluate("window.scrollTo(0, 3000)")
+            pg.wait_for_function("G33Tower.list[0].stats().state === 'corner'", timeout=4000)
+            pg.keyboard.press("End")
+            pg.wait_for_function("G33Tower.list[0].stats().state === 'dock' && !G33Tower.list[0].stats().flying", timeout=4000)
+            assert pg.evaluate("G33Tower.list[0].rect()") is None, f"{w}x{h}: at the very end nothing of it sits on the footer"
+            pg.close()
+
+    def test_crank_idle_line_leaves_the_tower_alone(self, server, pw):
+        """Crank's idle chip treats the tower's rect as occupied: wherever it lands, it never overlaps the tower."""
+        D = manifest()["front"]["delights"]["crank"]
+        spoke = 0
+        for y in (2800, 4200, 5600):
+            pg = pw.new_page(viewport={"width": 1440, "height": 900})
+            pg.clock.install()
+            pg.goto(server)
+            pg.wait_for_selector("html.ready")
+            pg.evaluate(f"window.scrollTo(0, {y})")
+            pg.clock.run_for(1500)
+            pg.clock.fast_forward((D["afterSeconds"] + 2) * 1000)
+            pg.clock.run_for(600)
+            if pg.locator(".crank").is_visible():
+                spoke += 1
+                r = pg.evaluate("""() => { const c = document.querySelector('.crank').getBoundingClientRect(), t = G33Tower.list[0].rect();
+                  return { state: G33Tower.list[0].stats().state, tower: t && [t.left, t.top, t.right, t.bottom], crank: [c.left, c.top, c.right, c.bottom] }; }""")
+                assert r["state"] == "corner" and r["tower"], f"y={y}: the tower is out beside the page: {r}"
+                a, b = r["tower"], r["crank"]
+                assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], f"y={y}: Crank's line sits on the tower: {r}"
+            pg.close()
+        assert spoke >= 1, "Crank spoke at one of the stops, so the check ran"
+
 
     def test_console_greeting_and_tab_titles(self, server, pw):
         F = manifest()["front"]

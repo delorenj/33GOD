@@ -662,10 +662,81 @@
       "sending": "One sec",
       "error": "That didn't go through. Give it a minute and try again.",
       "watchHref": "{site.viewSimulationHref}",
-      "sceneAria": "A tower of lit windows with a crane holding one more floor above it. The one window on that floor is dark, outlined in ochre.",
+      "sceneAria": "A tower with a crane holding one more floor above it. The one window on that floor is dark, outlined in ochre.",
       "sceneLitAria": "The same tower with the new floor set down and its window lit in ochre.",
       "sceneCaption": "One window's still dark. It's yours.",
       "sceneLit": "There it is. Your window's lit."
+    },
+    "companion": {
+      "_readme": "The small building that rides down the page beside the words, on screens wide enough to spare the room (tower.js, README 'The building companion'). Every word it shows or speaks is here. floors[] is its whole map and the page's only link to tower.js: id names the floor, to is the section it lights up for (a front anchor), kind picks the one authored effect (crane, power, wave, shop, spark, dawn, fill, lift), accent is the colour token that effect lights in, label is the row in the floor list. The flagship labels are the header's own names. {lit} and {of} are filled in: floors lit so far, and how many there are.",
+      "nav": "The building, floor by floor",
+      "open": "Open the floor list, {lit} of {of} lit",
+      "hint": "Floors lit: {lit} of {of}",
+      "tip": "Floors light as you read. Click to jump.",
+      "list": "Jump to a floor",
+      "lit": "lit",
+      "notYet": "not yet",
+      "summary": "You've lit {lit} of {of} floors. The window on the new one is still dark.",
+      "summaryLit": "You've lit {lit} of {of} floors, and your window's on.",
+      "dock": "You lit {lit} of {of} floors. One window's still dark. It's yours.",
+      "floors": [
+        {
+          "id": "pjangler",
+          "to": "f-pjangler",
+          "kind": "crane",
+          "accent": "--acc-pjangler",
+          "label": "PJangler"
+        },
+        {
+          "id": "gateway",
+          "to": "f-gateway",
+          "kind": "power",
+          "accent": "--acc-gateway",
+          "label": "Gateway"
+        },
+        {
+          "id": "heyma",
+          "to": "f-heyma",
+          "kind": "wave",
+          "accent": "--acc-heyma",
+          "label": "HeyMa"
+        },
+        {
+          "id": "shelf",
+          "to": "shelf",
+          "kind": "shop",
+          "accent": "--window-shipped",
+          "label": "In the store"
+        },
+        {
+          "id": "flume",
+          "to": "f-flume",
+          "kind": "spark",
+          "accent": "--acc-flume",
+          "label": "Flume"
+        },
+        {
+          "id": "holocene-auto",
+          "to": "f-holocene-auto",
+          "kind": "dawn",
+          "accent": "--acc-holocene-auto",
+          "label": "Holocene Auto"
+        },
+        {
+          "id": "org",
+          "to": "org-band",
+          "kind": "fill",
+          "accent": "--window-lit",
+          "label": "The org chart"
+        },
+        {
+          "id": "notices",
+          "to": "notices",
+          "kind": "lift",
+          "accent": "--paper",
+          "label": "Pinned by the lifts"
+        }
+      ]
     },
     "delights": {
       "console": {

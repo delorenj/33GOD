@@ -578,7 +578,7 @@ a { color: inherit; }
 .ask__grid { max-width: 1060px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; justify-items: center; text-align: center; }
 .scene { width: min(100%, 280px); margin: 0 auto; }
 .scene__art { display: block; width: 100%; height: auto; overflow: visible; }
-.scene figcaption { margin-top: 12px; font: italic 400 21px/1.25 var(--font-display); color: var(--window-you); text-wrap: balance; }
+.scene figcaption { margin-top: 12px; font: italic 400 21px/1.25 var(--font-display); color: var(--window-you); text-wrap: balance; min-height: 2.5em; }   /* two lines held: the caption grows from one to two as you light floors (front.js echo()), and nothing below it moves */
 .scene .lift { transition: transform .85s var(--ease-settle); }
 .scene.is-down .lift { transform: translateY(18px); }
 .scene .sway { transform-origin: 160px 18px; }
@@ -697,10 +697,119 @@ a { color: inherit; }
 .crank button:focus-visible { outline-offset: -3px; }
 @media (min-width: 760px) { .crank { max-width: 480px; } }
 
+/* ---------- the building companion (tower.js; front.js makeTower(); README "The building companion") ----------
+   A small tower beside the words: a button (the whole tower, 56, 84 or 112px wide, so the hit area is the plate) that opens a list of floors.
+   It lives in the left gutter only when the measured room fits it; the page never gives it text to cover. Everything that moves is a
+   transform or an opacity; the lights are a pane (always dark) with a lit pane over it, so lighting a window is opacity alone. */
+.tw { --tw-h: 144px; position: fixed; z-index: 40; left: var(--tw-left, 16px); bottom: calc(16px + env(safe-area-inset-bottom)); margin: 0; visibility: hidden; }
+.tw[data-state="corner"], .tw[data-state="fly"] { visibility: visible; }
+.tw[data-state="fly"] { transform-origin: 0 0; pointer-events: none; will-change: transform, opacity; }   /* the box stays in its corner; a flight is one transform on it */
+.tw-btn { display: block; width: 56px; height: var(--tw-h); padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.tw[data-size="84"] { --tw-h: 216px; }
+.tw[data-size="84"] .tw-btn { width: 84px; }
+.tw[data-size="112"] { --tw-h: 288px; }
+.tw[data-size="112"] .tw-btn { width: 112px; }
+.tw-svg { display: block; width: 100%; height: 100%; overflow: visible; shape-rendering: crispEdges; }
+.tw-sun { shape-rendering: geometricPrecision; }
+.tw[data-state="fly"] .tw-btn:focus-visible { outline: none; }   /* a focus ring would scale with the flight into a giant frame; the focus is dropped when it lands anywhere but the corner */
+.tw.is-still *, .tw.is-still *::before { transition: none !important; animation: none !important; }
+
+/* the windows */
+.tw-l { fill: var(--lit, var(--window-lit)); opacity: 0; transition: opacity var(--dur-window-on) var(--ease-settle) var(--d, 0ms); }
+.tw-l.is-on { opacity: var(--a, .9); }
+.tw-l.tw-in { animation: tw-in .5s var(--ease-settle) var(--d, 0ms) backwards; }
+.tw-l.tw-wv { transform-box: fill-box; transform-origin: 50% 50%; animation: tw-wv .7s var(--ease-settle) var(--d, 0ms) backwards; }
+@keyframes tw-in { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: var(--a, .9); } }
+@keyframes tw-wv { 0% { opacity: 0; transform: scaleY(.3); } 45% { opacity: 1; transform: scaleY(1.2); } 100% { opacity: var(--a, .9); transform: scaleY(1); } }
+/* lifting off the hero: the windows are half lit (the hero's lit building dimming into the one that is found) until it is clear of it */
+.tw.is-lift .tw-l:not(.is-on) { opacity: .5; transition: none; }
+.tw .is-hot { stroke: var(--tower-star); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+/* crane: the thirteenth floor comes down onto the roof, the building takes the weight, a seam of its colour shows */
+.tw-hang { transition: transform .8s var(--ease-settle); }
+.tw.is-landed .tw-hang { transform: translateY(6px); }
+.tw-seam { fill: var(--seam, var(--window-lit)); opacity: 0; transition: opacity .6s var(--ease-settle) .7s; }
+.tw.is-landed .tw-seam { opacity: .9; }
+.tw.is-jud .tw-body, .tw.is-jud .tw-deck { animation: tw-jud .36s ease-out; }
+@keyframes tw-jud { 0%, 100% { transform: none; } 22% { transform: translateY(1px); } 50% { transform: translateY(-.5px); } 76% { transform: translateY(.5px); } }
+
+/* power: the room under the street lights with one quick breaker-throw */
+.tw-pl { fill: var(--lit, var(--window-lit)); opacity: 0; }
+.tw.is-power .tw-pl { opacity: .95; }
+.tw-pl.tw-flick { animation: tw-flick .64s step-end; }
+@keyframes tw-flick { 0% { opacity: 0; } 8% { opacity: .95; } 18% { opacity: .1; } 32% { opacity: .95; } 44% { opacity: .3; } 58% { opacity: .95; } }
+
+/* shop: the awning unfurls from the left */
+.tw-awn { transform-box: fill-box; transform-origin: 0 50%; transform: scaleX(0); transition: transform .7s var(--ease-settle) .15s; }
+.tw.is-awn .tw-awn { transform: none; }
+
+/* spark: one window, one spark */
+.tw-sp, .tw-glint { opacity: 0; }
+.tw-glint { transform-box: fill-box; transform-origin: 50% 50%; }
+.tw-spark.tw-go .tw-sp { animation: tw-sp .7s var(--ease-settle) both; animation-delay: calc(var(--n) * 30ms); }
+.tw-spark.tw-go .tw-glint { animation: tw-glint .6s var(--ease-settle) both; }
+@keyframes tw-sp { 0% { opacity: 1; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+@keyframes tw-glint { 0% { opacity: 1; transform: scale(.2); } 40% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.3); } }
+
+/* dawn: while Holocene Auto is on screen the plate's sky warms, the sun comes up behind the crane and a car rolls in with its lights on */
+.tw-dawn { opacity: 0; transition: opacity 1.4s var(--ease-settle); }
+.tw.is-dawn .tw-dawn { opacity: .92; }
+.tw-stars { transition: opacity 1.2s var(--ease-settle); }
+.tw.is-dawn .tw-stars { opacity: .12; }
+.tw-sun { transform: translateY(16px); transition: transform 1.8s var(--ease-settle); }
+.tw.is-dawn .tw-sun { transform: none; }
+.tw-car { opacity: 0; transform: translateX(-20px); }
+.tw.is-dawn .tw-car { animation: tw-roll 1.5s var(--ease-settle) both; }
+.tw.is-dusk .tw-car { animation: tw-away 1.3s ease-in both; }
+@keyframes tw-roll { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: translateX(10px); } }
+@keyframes tw-away { from { opacity: 1; transform: translateX(10px); } to { opacity: 0; transform: translateX(62px); } }
+
+/* a ring over what an effect lights, once, in its floor's colour: the effects are small, and this is what tells you one just played */
+.tw-ping { fill: none; stroke: var(--c, var(--window-lit)); opacity: 0; transform-box: fill-box; transform-origin: 50% 50%; }
+.tw-ping.is-go { animation: tw-ping .6s var(--ease-settle) both; }
+@keyframes tw-ping { from { opacity: .85; transform: scale(1, 1); } to { opacity: 0; transform: scale(var(--px, 1.6), var(--py, 1.6)); } }
+
+/* yours: the one window that no floor lights */
+.tw-halo { opacity: 0; transition: opacity .7s var(--ease-settle); }
+.tw.is-you .tw-halo { opacity: .26; }
+.tw.is-you .tw-you { fill: var(--window-you); }
+
+/* the chip that names it, shown on hover and on keyboard focus alike. It stays inside the gutter (tower.js sizes it), so it never lands on a word. */
+.tw-hint { position: absolute; left: var(--tw-chip-x, 0px); bottom: calc(100% + 8px); width: max-content; max-width: var(--tw-chip-w, 184px); padding: 6px 8px; border-radius: 8px; text-wrap: balance;
+  background: var(--tower-label-bg); color: var(--tower-label-ink); box-shadow: inset 0 0 0 1px var(--panel-edge);
+  font: 500 12px/1.3 var(--font-sans); opacity: 0; transform: translateY(4px); pointer-events: none; transition: opacity .2s ease-out, transform .2s var(--ease-settle); }
+.tw-btn:hover ~ .tw-hint, .tw-btn:focus-visible ~ .tw-hint { opacity: 1; transform: none; }
+.tw.is-open .tw-hint, .tw[data-state="fly"] .tw-hint { opacity: 0; }
+/* the first landing of a visit: the chip says what the tower is for, a few seconds, then it is only there on hover and focus */
+.tw.is-tip:not(.is-open) .tw-hint { opacity: 1; transform: none; }
+
+/* the floor list: one 44px row per floor, a ring that fills when the floor has been lit */
+.tw-list { position: absolute; left: 0; bottom: calc(100% + 8px); width: 268px; max-height: min(420px, calc(100svh - var(--tw-h) - 96px)); overflow-y: auto; margin: 0; padding: 6px; list-style: none;
+  border-radius: 12px; background: var(--tower-label-bg); box-shadow: inset 0 0 0 1px var(--panel-edge), 0 14px 28px -14px var(--paper-shade); }
+.tw-list[hidden] { display: none; }
+.tw-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; column-gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 8px;
+  color: var(--tower-label-ink); text-decoration: none; font: 500 15px/1.2 var(--font-sans); }
+.tw-row:hover { background: color-mix(in srgb, var(--c) 14%, transparent); }
+.tw-row:focus-visible { outline-offset: -2px; background: color-mix(in srgb, var(--c) 14%, transparent); }
+.tw-dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--c); }
+.tw-row[data-lit="1"] .tw-dot { background: var(--c); }
+.tw-row[data-lit="0"] .tw-name { color: var(--tower-label-ink-2); }
+.tw-st { font: 500 12px/1 var(--font-mono); letter-spacing: .04em; color: var(--tower-label-ink-2); }
+
+/* the closing building shows the same lights (front.js echo()): a dark pane under every window, the lit pane over it */
+.scene .w { transition: opacity var(--dur-window-on) var(--ease-settle); }
+.scene .awn, .scene .seam { opacity: 0; transition: opacity .6s var(--ease-settle); }
+.scene.is-awn .awn { opacity: 1; }
+.scene.is-down .seam { opacity: .9; transition-delay: .7s; }
+
 /* ---------- forced colours ---------- */
 /* Windows high-contrast strips shadows and fills and keeps borders and outlines. The buttons, the CTA, the tiles and the nav links carry a
    transparent border above, so each keeps an edge here; these two rules mark what the fills told: where you are, and what is switched on. */
 @media (forced-colors: active) {
+  .tw-list { border: 1px solid CanvasText; }
+  .tw-row:focus-visible { outline: 2px solid Highlight; }
+  .tw-dot { box-sizing: border-box; border: 2px solid CanvasText; }
+  .tw-row[data-lit="1"] .tw-dot { background: Highlight; forced-color-adjust: none; border-color: Highlight; }
   .nav a[aria-current] { border: 2px solid Highlight; }
   .pool.on, .ex[data-step="2"] .pool--new, .ex[data-step="0"] .part[data-p="vinyl"], .ex[data-step="1"] .part[data-p="phono"], .ex[data-step="2"] .part[data-p="short"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

@@ -271,7 +271,7 @@
     var a = F.ask;
     return '<section class="ask" id="briefing" aria-labelledby="ask-h"><div class="ask__grid">' +
       '<figure class="scene" id="scene">' +
-      '<svg class="scene__art" id="end-bldg" viewBox="0 0 320 358" role="img" aria-label="' + esc(a.sceneAria) + '"></svg>' +
+      '<svg class="scene__art" id="end-bldg" viewBox="0 0 320 378" role="img" aria-label="' + esc(a.sceneAria) + '" aria-describedby="scene-sum"></svg><span class="sr" id="scene-sum"></span>' +
       '<figcaption id="scene-cap">' + esc(a.sceneCaption) + '</figcaption></figure>' +
       '<div class="ask__in">' +
       '<p class="kicker">' + esc(a.kicker) + '</p><h2 id="ask-h">' + esc(a.title) + '</h2><p class="ask__line">' + esc(a.line) + '</p>' +
@@ -326,13 +326,15 @@
     svgEl('path', { d: 'M0 282H360', stroke: 'var(--stage-rule)', 'stroke-width': 2, 'data-sky-horizon': '' }, hb);
   }
 
-  /* The ending's building: the hero's twelve floors of eight windows, every one of them lit, and on the crane's hook a thirteenth floor
-     with one dark window outlined in ochre (#end-win). It is yours. lightYou() (below) lowers the floor and lights the window when the
-     sign-up goes through. Colours are tokens; the ground line (data-sky-horizon) is the horizon of the sky behind the whole ending. */
+  /* The ending's building: the hero's twelve floors of eight windows, and on the crane's hook a thirteenth floor with one dark window
+     outlined in ochre (#end-win). It is yours. Every window is a dark pane with a lit pane over it, and echo() (below) lights the lit
+     panes from what the visitor has read: the same floors the little tower beside the page has lit (tower.js), two windows to its one.
+     lightYou() lowers the floor and lights the window when the sign-up goes through. Colours are tokens; the ground line
+     (data-sky-horizon) is the horizon of the sky behind the whole ending. */
+  var endWins = [], endPower = null, endAwn = null, endSeam = null;
   function closingArt() {
     var a = document.getElementById('end-bldg'); if (!a) return;
     var r = rng(77), BX = 66, BW = 188, BY = 84, GY = 350;
-    var accs = [FLAG_COLOUR.pjangler, FLAG_COLOUR.gateway, FLAG_COLOUR.heyma, FLAG_COLOUR.flume, FLAG_COLOUR['holocene-auto']];
     var defs = svgEl('defs', {}, a), cp = svgEl('clipPath', { id: 'end-clip' }, defs);
     svgEl('rect', { x: 0, y: 18, width: 320, height: 340 }, cp);
     /* a block of the old city on the left, then the crane's mast on the right */
@@ -349,16 +351,26 @@
     svgEl('path', { d: 'M64 12H296M64 20H262M268 12l6-12 6 12', 'stroke-width': 1.5 }, crane);
     svgEl('rect', { x: 284, y: 12, width: 12, height: 10, fill: 'var(--g33-line-strong)', stroke: 'none' }, crane);
     svgEl('rect', { x: 154, y: 12, width: 12, height: 6, fill: 'var(--g33-line-strong)', stroke: 'none' }, crane);
-    /* the twelve floors: every window lit, no two quite alike */
+    /* the twelve floors, dark until they are read; no two lit quite alike (the jitter is the old building's, seeded) */
     svgEl('rect', { x: BX, y: BY, width: BW, height: GY - BY, fill: 'var(--facade)', stroke: 'var(--facade-edge)' }, a);
-    for (var f = 0; f < 12; f++) for (var c = 0; c < 8; c++) {
-      var v = r(), x = 77 + c * 21.5, y = 94 + f * 20;
-      var fill = v < 0.5 ? 'var(--window-lit)' : v < 0.68 ? 'var(--window-working)' : v < 0.8 ? 'var(--window-shipped)' : accs[Math.floor(r() * accs.length)];
-      var lw = { 'class': 'w', x: x, y: y, width: 14, height: 10, rx: 1, fill: fill, opacity: (0.62 + r() * 0.34).toFixed(2) };
-      if ((f * 8 + c) % 7 === 3) lw['data-sky-emit'] = '.35';
-      svgEl('rect', lw, a);
+    for (var f = 0; f < 12; f++) {
+      endWins[f] = [];
+      for (var c = 0; c < 8; c++) {
+        var x = 77 + c * 21.5, y = 94 + f * 20, jit = 0.62 + r() * 0.34;
+        svgEl('rect', { 'class': 'd', x: x, y: y, width: 14, height: 10, rx: 1, fill: 'var(--window-dark)' }, a);
+        var lw = svgEl('rect', { 'class': 'w', 'data-f': f, 'data-c': c, x: x, y: y, width: 14, height: 10, rx: 1, fill: 'var(--window-lit)', opacity: '0' }, a);
+        lw._jit = jit; endWins[f][c] = lw;
+      }
     }
     svgEl('rect', { 'class': 'door', x: 150, y: 328, width: 20, height: 22, rx: 1, fill: 'var(--window-lit)', opacity: '.42' }, a);
+    /* the shopfront's awning above the ground floor, the weld line where the thirteenth floor lands, the power room under the street */
+    endAwn = svgEl('g', { 'class': 'awn' }, a);
+    for (var i = 0; i < 6; i++) svgEl('rect', { x: 72 + i * 14, y: 308, width: 14, height: 4, fill: i % 2 ? 'var(--window-lit)' : 'var(--window-shipped)' }, endAwn);
+    endSeam = svgEl('rect', { 'class': 'seam', x: BX, y: BY, width: BW, height: 3, fill: 'var(--window-you)' }, a);
+    svgEl('rect', { x: BX, y: GY + 2, width: BW, height: 22, fill: 'var(--facade)', stroke: 'var(--facade-edge)' }, a);
+    svgEl('rect', { 'class': 'd', x: BX + 14, y: GY + 9, width: 66, height: 8, rx: 1, fill: 'var(--window-dark)' }, a);
+    [100, 112, 124].forEach(function (dx) { svgEl('rect', { x: BX + dx, y: GY + 9, width: 6, height: 8, fill: 'var(--facade-edge)' }, a); });
+    endPower = svgEl('rect', { 'class': 'w', 'data-p': 'power', x: BX + 14, y: GY + 9, width: 66, height: 8, rx: 1, fill: 'var(--window-lit)', opacity: '0' }, a);
     /* the thirteenth floor, hanging from the crane: the clip stops the cable at the jib, so it can be as long as the floor is low */
     var clip = svgEl('g', { 'clip-path': 'url(#end-clip)' }, a);
     var lift = svgEl('g', { 'class': 'lift' }, clip), sway = svgEl('g', { 'class': 'sway' }, lift);
@@ -372,6 +384,33 @@
     svgEl('rect', { 'class': 'scene__halo', x: 144, y: 45, width: 32, height: 20, rx: 3, fill: 'var(--window-you)' }, sway);
     svgEl('rect', { 'class': 'scene__you', id: 'end-win', x: 147, y: 48, width: 26, height: 14, rx: 1.5, fill: 'var(--window-dark)', stroke: 'var(--window-you)', 'stroke-width': 1.5 }, sway);
     svgEl('path', { d: 'M0 350H320', stroke: 'var(--stage-rule)', 'stroke-width': 2, 'data-sky-horizon': '' }, a);
+  }
+
+  /* What the visitor has read, drawn in the closing building. The tower (tower.js) keeps the state and calls this on every change,
+     with a snapshot; the little tower's window (f, c) is this building's pair (f, 2c) and (f, 2c + 1). It draws what is lit, never an
+     effect: the tower plays those. Without the tower (no script, no room) it is the same drawing, lit by what the page has seen. */
+  function echo(s) {
+    var sc = document.getElementById('scene'), moved = false, C = F.companion;
+    if (!sc || !endWins.length) return;
+    for (var f = 0; f < 12; f++) for (var c = 0; c < 8; c++) {
+      var q = s.cells[f + ',' + (c >> 1)], w = endWins[f][c], on = !!q, emit = on && (f * 8 + c) % 7 === 3;
+      if (on) {
+        w.setAttribute('fill', 'var(' + q.t + ')');
+        w.setAttribute('opacity', Math.min(1, q.a * (0.85 + 0.15 * (w._jit - 0.62) / 0.34)).toFixed(2));
+      } else w.setAttribute('opacity', '0');
+      if (emit !== w.hasAttribute('data-sky-emit')) { moved = true; if (emit) w.setAttribute('data-sky-emit', '.35'); else w.removeAttribute('data-sky-emit'); }
+    }
+    endPower.setAttribute('opacity', s.power ? '.95' : '0');
+    if (s.acc.power) endPower.setAttribute('fill', 'var(' + s.acc.power + ')');
+    if (s.acc.crane) endSeam.setAttribute('fill', 'var(' + s.acc.crane + ')');
+    if (s.acc.shop) [].forEach.call(endAwn.children, function (b, i) { if (!(i % 2)) b.setAttribute('fill', 'var(' + s.acc.shop + ')'); });
+    sc.classList.toggle('is-awn', s.awning);
+    if (s.landed) sc.classList.add('is-down');          /* never lifts again: lightYou() may have set it first */
+    var sum = document.getElementById('scene-sum'), cap = document.getElementById('scene-cap');
+    if (sum && C) sum.textContent = t(s.you ? C.summaryLit : C.summary, { lit: s.lit, of: s.of });
+    /* the caption says whose the lit building is: what you read, then the one window still dark (lightYou() writes its own once you sign up) */
+    if (cap && C && C.dock && !s.you && !sc.classList.contains('is-lit')) cap.textContent = s.lit > 0 ? t(C.dock, { lit: s.lit, of: s.of }) : F.ask.sceneCaption;
+    if (moved && endField) { try { endField.layout(); } catch (e) { /* the sky is optional */ } }
   }
 
   /* PJangler: twelve floors, a crane, and the thirteenth floor on its sling. */
@@ -470,6 +509,37 @@
     });
   }
 
+  /* ---------- the building companion: tower.js, handed this page's floors ---------- */
+  var tower = null;
+
+  /* The room the tower may use: how far the left edge of the real content column sits from the viewport's edge, the smallest of the
+     sections' (the column is centred and capped, so this is large on a wide screen and nothing on a phone). Read in geom(), never per frame. */
+  function colLeft() {
+    var left = Infinity;
+    [].forEach.call(document.querySelectorAll('.hero__in, .ex__in, .shelf__in, .orgband__in, .board__in, .well'), function (el) {
+      left = Math.min(left, el.getBoundingClientRect().left + (parseFloat(getComputedStyle(el).paddingLeft) || 0));
+    });
+    return left === Infinity ? 0 : left;
+  }
+
+  /* The floors are the manifest's (front.companion.floors): which section lights what, in which of its colours. The module never sees
+     an id of ours. The tower lifts off the hero's building body and hands over to the closing building's body (viewBox units). */
+  function makeTower() {
+    var T = window.G33Tower, C = F.companion;
+    if (!T || !C || !C.floors) return null;
+    var floors = C.floors.map(function (f) {
+      var o = { id: f.id, target: f.to, label: f.label, accent: f.accent, kind: f.kind };
+      if (f.kind === 'fill') o.units = [].slice.call(document.querySelectorAll('#' + f.to + ' .dept'));
+      return o;
+    });
+    return T.create({
+      floors: floors, labels: { nav: C.nav, open: C.open, hint: C.hint, tip: C.tip, list: C.list, lit: C.lit, notYet: C.notYet },
+      key: 'front.tower', after: hdrEl, end: document.querySelector('.foot'), header: hdrH, onState: echo,
+      origin: { el: document.getElementById('hero-bldg'), box: [100, 30, 160, 252], view: [360, 300] },
+      dock: { el: document.getElementById('end-bldg'), box: [66, 84, 188, 266], view: [320, 378] }
+    });
+  }
+
   /* ---------- the sky field behind the five exhibits, then the drivers ---------- */
   var exs = [], navs = [], bars = [], pieces = [], tickLis = [], geo = [], hdrEl, navEl, probe, lastKey = '', hdrNow = 56;
 
@@ -487,6 +557,7 @@
       geo[i] = { top: r.top + sy, h: r.height, run: ex.offsetHeight - ex.firstElementChild.offsetHeight, pc: pr.top + sy + pr.height / 2 };
     });
     if (window.G33Sky) window.G33Sky.place();
+    if (tower) tower.measure({ free: colLeft() - 12 });
     navFade();
     dirty = true;
     req();
@@ -663,8 +734,10 @@
         setTimeout(function () { f.o.motes = calm; }, 1500);
       }
     };
+    var down = sc.classList.contains('is-down');          /* the crane already set the floor down if you had read PJangler */
     sc.classList.add('is-down');
-    if (flat) land(); else setTimeout(land, 860);
+    if (tower) tower.lightYou();
+    if (flat) land(); else setTimeout(land, down ? 320 : 860);
   }
 
   /* the tab title: the exhibit you are reading, or the crane holding your floor while you are away */
@@ -708,6 +781,8 @@
        line by line (a Range over each text node), not by its block: a short line leaves the rest of its row free. */
     var covers = function (box) {
       var hit = function (b) { return b.width > 0 && b.height > 0 && b.bottom > box.top && b.top < box.bottom && b.right > box.left && b.left < box.right; };
+      var tr = tower && tower.rect();
+      if (tr && hit(tr)) return true;                       /* the little tower is content too */
       var m = document.querySelector('main'), tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT, null), rg = document.createRange(), tn, i, rs;
       while ((tn = tw.nextNode())) {
         if (!/\S/.test(tn.nodeValue) || (tn.parentNode.closest && tn.parentNode.closest('script, style, .sr'))) continue;
@@ -850,6 +925,12 @@
     tickLis = exs.map(function (ex) { return ex.dataset.tickSel ? [].slice.call(ex.querySelectorAll(ex.dataset.tickSel)) : []; });
     hdrEl = document.getElementById('hdr'); navEl = document.getElementById('nav');
     nightSky();
+    tower = makeTower();
+    if (!tower) {
+      /* no tower.js: the closing building is lit as it always was */
+      var all = {}; for (var qf = 0; qf < 12; qf++) for (var qc = 0; qc < 4; qc++) all[qf + ',' + qc] = { f: qf, c: qc, t: '--window-lit', a: 0.82 };
+      echo({ cells: all, lit: 0, of: 0, landed: false, power: false, awning: false, you: false, acc: {} });
+    }
     probe = document.createElement('div');
     probe.setAttribute('aria-hidden', 'true');
     probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100svh;visibility:hidden;pointer-events:none';

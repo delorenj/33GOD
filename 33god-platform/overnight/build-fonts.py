@@ -66,7 +66,7 @@ BASE = (
 def site_codepoints():
     """Every non-ASCII character in what the pages ship, JSON escapes decoded."""
     cps = set()
-    for name in ("manifest.json", "score.json", "index.html", "tour.html", "404.html", "flow.js", "overnight.js", "front.js", "sky.js", "forms.js", "dolly.js", "score.js"):
+    for name in ("manifest.json", "score.json", "index.html", "tour.html", "404.html", "flow.js", "overnight.js", "front.js", "sky.js", "tower.js", "forms.js", "dolly.js", "score.js"):
         p = SITE / name
         if not p.exists():
             continue

@@ -31,6 +31,15 @@
   --paper: #ece3cd;     --paper-edge: #cfc3a6;   --paper-fold: #f5eedb;
   --paper-ink: #2a251c; --paper-ink-2: #554b38;  --paper-rule: #7a4a0c;
   --paper-tape: #d9cfae; --paper-shade: #05060599;
+
+  /* The building companion (tower.js): a small plate of sky the little tower stands on, and the chip that names its floors.
+     The plate is the same on every section on purpose: it is a window of night that rides down the page, so it has no morning value
+     (the tower is a child of body, outside any [data-theme] band, so one would never apply). On the morning band it reads as a dark
+     window on a pale wall, and the dawn it plays there is its own sky. The label pair is the panel's, so the chip and the list follow
+     the page's night. */
+  --tower-sky: #0a0d0c;   --tower-ring: #3a423c;   --tower-star: #b4bdb6;
+  --tower-earth: #0d100e; --tower-road: #1d221e;
+  --tower-label-bg: var(--panel); --tower-label-ink: var(--stage-ink); --tower-label-ink-2: var(--stage-ink-2);
 }
 /* Every morning accent is text-safe: 4.5:1 or better on the morning ground (#ebefec), the panel and its own soft tint.
    (Holocene Auto was #0b7aa0, 4.2:1, and F-05 and "Jump to demo video" failed AA on it.) */
