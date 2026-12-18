@@ -1214,8 +1214,23 @@ speaks each final reply you prompted in that PM's voice through Earshot. Belsky
 level: every project with a `role: pm` registry row, every CLI the hook hub serves.
 Flume is the first project switched on.
 
-Design (2026-12-18, proposal, decisions pending):
+Design (2026-12-18):
 https://s3.delo.sh/projects/33god/2026-12-18/seats-unified-agent/index.html
+
+**Decisions (Jarad, 2026-12-18).**
+1. Speech is a one or two sentence summary in the PM's voice from a cheap model. If that call fails, it falls back to truncation.
+2. Speech plays at one seat only, the operator's **activeSeat**. That is a live `mode/machine` state machine (home/office, home|remote|car × macbook|framework|ipad|android) owned by Earshot. Atom `operator.seat`, spec `earshot/_bmad-output/specs/spec-active-seat/SPEC.md`, skill `earshot-seat`.
+3. Automated PM traffic is shown as a one-line count with ticket refs.
+4. A project resolves anywhere in its repo or worktrees, the same way CandyStore resolves projects.
+
+**Phase 1 shipped (2026-12-18).**
+- activeSeat: `earshot seat [--poll|--explain|set|clear|history|watch|sink|signal|serve]`. The API is on :8687 from `earshot-seat.service`. It is the statekit library `earshot_seat`, and transitions publish as `bloodbank.audio.earshot.routed`. Commit earshot 8ea0d32.
+- Office input: the Rust daemon `earshot-presenced` reads physical input only (earshot b865403).
+- `earshot say --seat auto --summarize`: summaries use the OpenRouter key `op://DeLoSecrets/huypilo3jbdnfatkubgyi1zlw0/credential` ($1/day).
+- C `seat-voice` hook-hub row (bloodbank 678cbbf). Kill switch: `~/.config/earshot/seat-voice.json`, set to `projects: ["flume"]`.
+- `flume identity voice project-pm --cwd --json` (flume d02c08a, 5a48975).
+- The Hermes hook speaks through the same seat route, on telegram and cli (earshot 9f3cd07).
+- Not built yet: location and motion (no phone location source exists, so `car/*` is detected only from Orca activity off-LAN), A, B and D.
 
 **Pieces.** All are hook-hub rows that generalize `desk_context.py` (HOLOC-80):
 - A, `seat-identity`: session_start; the project resolves to its PM (name, voice, tone), and a seat marker is written.
@@ -1249,11 +1264,11 @@ delegations:
     request: /events field projection for per-turn reads
     ticket_ref: pending
   - owner_project: earshot
-    request: one speak-as-employee entry (slug and tail parameters, CLI-platform branch) replacing the Telegram-only earshot-say.py gates
-    ticket_ref: pending
+    request: one speak-as-employee entry (slug and tail parameters, CLI-platform branch) replacing the Telegram-only earshot-say.py gates; the activeSeat state machine (operator.seat)
+    ticket_ref: "shipped: earshot 8ea0d32, b865403, 9f3cd07"
   - owner_project: flume
     request: fast project-to-PM and voice resolution (`flume identity voice --cwd --json`) as the single voice resolver
-    ticket_ref: pending
+    ticket_ref: "shipped: flume d02c08a, 5a48975"
 depends_on: []
 related_to: [HOLOC-80, I-2.2]
 ```

@@ -46,6 +46,7 @@ schema = 1
 "clock"            = { owner = "candybar", state = "owned", interface = ".candybars/*.candybar.toml" }
 "dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
 "crank.binding"    = { owner = "crank", state = "approved", provisional = "pjangler: src/crank/binding.ts (pj crank attach|detach|reap; Candybar rows tagged crank-session)", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
+"operator.seat"    = { owner = "earshot", state = "owned", interface = "earshot seat --json; GET 127.0.0.1:8687/seat; statekit lib earshot_seat (earshot:seat*); bloodbank.audio.earshot.routed", note = "the operator's one activeSeat (mode/machine); anything that speaks to Jarad routes through `earshot say --seat auto`, never its own device pick (I-17, 2026-12-18)" }
 "visual.evidence"  = { owner = "open-capture", state = "owned", interface = "open-capture assess-pr --json; oc-evidence --publish --json", note = "headless capture of a user-visible change for a ticket handback (Krebs spec 2.10.0, skill krebs/skills/ticket-capture); publishing stays with the artifacts skill (33GOD-182)" }
 
 # --- Features ------------------------------------------------------------------
@@ -89,6 +90,16 @@ status = "embedded"
 today = ["bloodbank hook-hub hindsight-* handlers", "candybar manifests hindsight-*"]
 requires = ["agent.hooks", "project.identity", "agent.session", "clock"]
 initiatives = ["I-9"]
+
+[candidate.seats]
+summary = "One PM per project across every harness: same voice at the operator's activeSeat, shared timeline (I-17)"
+repo = "delorenj/seats"                    # hypothetical; parts stay in their owners
+status = "embedded"
+today = ["earshot host/seat.py, seat.lua, presenced/ (operator.seat), earshot.py say --seat --summarize, host/hermes/earshot-say.py",
+         "bloodbank hook-hub seat_voice.py (seat-voice row)", "flume-hr identity voice project-pm --cwd"]
+requires = ["operator.seat", "project.identity", "agent.hooks", "agent.session"]
+platforms = ["linux"]
+initiatives = ["I-17"]
 
 [candidate.candystore-handoff]
 summary = "Inject a handoff from the last sessions across CLIs at SessionStart"
