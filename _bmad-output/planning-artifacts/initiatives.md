@@ -1257,3 +1257,79 @@ delegations:
 depends_on: []
 related_to: [HOLOC-80, I-2.2]
 ```
+
+## I-18 Registered domains and specialists
+
+**Outcome.** A repo is either a registered **project** (a bound PM, a board, a finish line) or a
+registered **domain** (a standing area with no done state, bound to a portable specialist). Domains
+relate many-to-many to projects: greeninbetween is served by the product (steve-jobs), marketing
+(peggy-olson) and 3d-art (bluey) domains, and 3d-art also serves tolt. A transcript, a doc or a
+request can be tagged with the domains it is about, the same way it is tagged with projects, so work
+reaches the right specialist and a project knows which specialists serve it. Belsky level: every
+standing area of Jarad's life, not only music (the first ask was `~/code/MIDI`). Jarad decided the
+model on 2026-12-18 and reversed his earlier "domains are not repos" call the same day.
+
+**Owner:** `33god` (Grolf) for integrated acceptance. Children own the pieces: pjangler (identity),
+flume (specialist binding), heyma/wax (classifier), and the consumers below.
+
+**The model (shipped 2026-12-18).**
+- Manifest: `.project.json` with `"kind": "domain"` (absent kind means project) and a `domain` block
+  `{specialist, about, aliases, projects}`. `projects` holds the **declared edges**, by pjangler
+  `project_id`, and is the source of truth for the many-to-many. Domain ids share the project_id
+  namespace. A domain needs no `ticket_provider` and no `agents`.
+- Registry (`GET :8764/v1/registry`): `projects` stays kind=project only (back-compat); a new top-level
+  `domains` map holds the domain records; each project record gains a derived, sorted `domains: [...]`
+  computed at load time. Nothing derived is stored, and a dangling edge is a `pj doctor` warning.
+- `pj domain list|show|link|unlink|init`, `pj list --kind project|domain|all`, domain-aware
+  `pj info|reindex|doctor`. Dry-run by default, `--apply` to write.
+- Atom: pjangler owns `domain.identity` (`features.toml [atoms]`, next to `project.identity`). Flume owns
+  the specialist binding semantics. HeyMa/Wax owns the classifier.
+- Wax pass `domain-extraction` (sibling of `project-extraction`): candidates are the registry's domains
+  (id, name, about, aliases), the same Jev noul scoring and thresholds, output frontmatter `domain-ids`
+  and `domains`, evidence `classifier: domain-extraction:v1` plus `declared_for_projects`. Migration 0006
+  and `wax transcripts search --domain`. Never a bare `domain` key.
+- First domains, each a private repo with AGENTS.md: `midi` (`~/code/MIDI`, `midi-specialist`, drafted
+  and not hired; soundjangler, gruvato, lasertoast-studios), `product` (`~/code/Product`, steve-jobs),
+  `marketing` (`~/code/Marketing`, peggy-olson), `3d-art` (`~/code/3D-Art`, bluey). The convention is
+  the `domain-home` skill.
+
+**Not done, follow-ups (filed 2026-12-18):**
+- flume: optional named-agent `domains` back-pointer, and `flume onboard` derives a specialist's project
+  workspaces and recall banks from the registry edges (capped at maxItems 12 and the ~7-bank recall
+  floor); a generated "Domain specialists for this project" block in PM SOULs and a domains column in
+  `flume roster`.
+- holocene: domain chips on project cards, and a domain facet in the Transcripts tab.
+- candystore: a `project_domain` join synced from the registry.
+- pilot: the harvest classifier takes domain candidates (a second classify call).
+- wax/heyma: observed edges, proposing new declared edges from co-occurring project-ids and domain-ids
+  as `pj domain link` suggestions.
+- Not started: hiring midi-specialist (operator step), and using `declared_for_projects` to boost the
+  classifier (informational only in v1).
+
+```yaml
+owner_project: 33god
+delegations:
+  - owner_project: pjangler
+    request: registered domains (kind domain manifest, registry domains map, derived project.domains, pj domain, domain.identity atom)
+    ticket_ref: shipped 87842c7
+  - owner_project: transcription-queue
+    owner_component: wax
+    target_agent_id: heyma-pm
+    request: domain-extraction pass and store columns; observed-edge suggestions
+    ticket_ref: HEYMA-55
+  - owner_project: flume
+    target_agent_id: flume-pm
+    request: named-agent domains back-pointer, onboard derives workspaces and banks from edges, PM SOUL block, roster column
+    ticket_ref: FLUME-146, FLUME-147
+  - owner_project: holocene
+    request: domain chips on project cards, domain facet in the Transcripts tab
+    ticket_ref: HOLOC-128
+  - owner_project: candystore
+    request: project_domain join synced from the registry
+    ticket_ref: CANDYS-90
+  - owner_project: px
+    request: harvest classifier takes domain candidates
+    ticket_ref: PX-52
+depends_on: []
+related_to: [I-1, I-9, I-11, I-17]
+```
