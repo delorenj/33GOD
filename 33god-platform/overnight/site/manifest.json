@@ -27,9 +27,9 @@
         "beat": "ask"
       }
     ],
-    "cta": "Request a briefing",
+    "cta": "Join the briefing list",
     "viewLog": "Read as list",
-    "viewSimulation": "View as 3D simulation",
+    "viewSimulation": "Visit the 3D Factory",
     "viewFilm": "Take the tour",
     "scrollHint": "Press the down arrow or scroll to tour the building",
     "next": "Next section",
@@ -38,12 +38,12 @@
     "crank": "Still there? Crank keeps things moving.",
     "logLead": "The same tour as a list. One entry per section, with real event subjects and no camera.",
     "footer": {
-      "byline": "Built by Jarad DeLorenzo",
+      "byline": "Built by Jarad DeLorenzo, with a lot of help",
       "link": {
         "label": "delorenj.com",
         "href": "https://delorenj.com"
       },
-      "colophon": "© 2026 · Architecture inspired by a hundred years of companies."
+      "colophon": "© 2026 · Borrowed, with thanks, from a hundred years of companies."
     },
     "countedOn": "21 Nov 2026",
     "viewSimulationHref": "https://manual.delo.sh/sandbox/?waybill=https%3A%2F%2Fs3.delo.sh%2Fprojects%2F33god%2F2026-11-21%2Fwaybill-wb-01m7xk3zj0fkdb7frge9ds2r4r%2Fwb_01M7XK3ZJ0FKDB7FRGE9DS2R4R.waybill.json.gz",
@@ -60,12 +60,13 @@
     }
   },
   "front": {
-    "_readme": "The front page (index.html). Every word on it is here; the tour's own copy is beats[] above. Slots are budgeted in tests/test_overnight_site.py at 360x780, the binding viewport (a phone). Figures are counted and dated 21 Nov 2026; staged pieces say so. Tokens {site.x} and {total} are filled in by front.js. Icon names are sprite ids in index.html.",
-    "title": "33GOD · A company, staffed by agents",
+    "_readme": "The front page (index.html). Every word on it is here; the tour's own copy is beats[] above. Slots are budgeted in tests/test_overnight_site.py at 360x780, the binding viewport (a phone). Figures are counted and dated front.countedOn, and _counts holds the command that counted each one, so the next recount is mechanical; staged pieces say so. Tokens {site.x} and {total} are filled in by front.js. Icon names are sprite ids in index.html.",
+    "title": "33GOD · A company built out of agents",
+    "countedOn": "18 Dec 2026",
     "aria": {
-      "flagships": "The five flagships",
-      "progress": "Progress through the flagships",
-      "skip": "Skip to the flagships",
+      "flagships": "The five departments",
+      "progress": "Progress through the five departments",
+      "skip": "Skip to the departments",
       "home": "33GOD, top of page",
       "counts": "The building, counted",
       "org": "The org chart, as icons",
@@ -79,16 +80,16 @@
       "kicker": "Codename 33GOD · In Development",
       "title": "A company built",
       "titleTurn": "out of agents.",
-      "line": "Agents are hired, seated and reviewed like staff. Here are five of its twelve departments, up close.",
-      "primary": "See the flagships",
+      "line": "Agents get hired, seated and reviewed, like staff. I'm the one human in the building. Here are five departments.",
+      "primary": "Meet the departments",
       "tour": "{site.viewFilm}",
-      "tourNote": "The whole building, in {total} sections.",
-      "statsStamp": "Counted 21 Nov 2026"
+      "tourNote": "The whole building, {total} sections, about two and a half minutes.",
+      "statsStamp": "Counted 18 Dec 2026"
     },
     "stats": [
       {
         "icon": "cube",
-        "n": "80",
+        "n": "82",
         "short": "components",
         "label": "first-party components",
         "hero": true
@@ -102,14 +103,14 @@
       },
       {
         "icon": "schema",
-        "n": "226",
+        "n": "229",
         "short": "event schemas",
         "label": "event schemas in one rulebook",
         "hero": true
       },
       {
         "icon": "link",
-        "n": "300",
+        "n": "305",
         "short": "connections",
         "label": "wired connections",
         "hero": true
@@ -118,7 +119,7 @@
         "icon": "user",
         "n": "1",
         "short": "human",
-        "label": "human",
+        "label": "human, running the place",
         "you": true
       }
     ],
@@ -133,15 +134,15 @@
         "kicker": "Day one of every project",
         "headline": "PJangler.",
         "headlineTurn": "The project factory.",
-        "line": "One command builds a project from a shared template: board, repo and project manager, ready on day one.",
+        "line": "One command gives a new project a ticket board, a repo and a project manager. Day one is already done.",
         "chips": [
           {
             "icon": "board",
-            "text": "Ticket board, created and bound"
+            "text": "A ticket board, already wired up"
           },
           {
             "icon": "user",
-            "text": "A project manager, via Flume"
+            "text": "A project manager, hired by Flume"
           },
           {
             "icon": "rocket",
@@ -156,7 +157,7 @@
           "title": "A new project, day one",
           "note": "from the CommonProject template",
           "floor": "13F",
-          "floorNote": "The building grows a floor.",
+          "floorNote": "Thirteenth floor. Built anyway.",
           "steps": [
             {
               "icon": "template",
@@ -196,7 +197,7 @@
         "kicker": "The power company",
         "headline": "The Gateway.",
         "headlineTurn": "Every model, under one name.",
-        "line": "Employees ask for a role, never a model. The router decides which provider answers.",
+        "line": "Agents ask for a role, never a model. The router picks who answers and wastes as little quota as it can.",
         "chips": [
           {
             "icon": "tag",
@@ -249,20 +250,20 @@
             },
             {
               "route": "orchestrator → pool 02 · most room",
-              "line": "01 is out until it resets. 02 is furthest ahead of schedule, so it takes the work."
+              "line": "01 is tapped out till it resets. 02 has the most room, so it takes the job."
             },
             {
               "route": "scout · scheduled → automaticai/free",
-              "line": "A scout looks for one more free provider, tests it and deploys it."
+              "line": "A scout goes looking for one more free provider, tests it, and puts it to work."
             }
           ],
           "stats": [
             {
-              "n": "112",
+              "n": "82",
               "label": "routes"
             },
             {
-              "n": "43",
+              "n": "31",
               "label": "free models"
             },
             {
@@ -274,7 +275,7 @@
               "label": "rungs, 3 roles"
             }
           ],
-          "stamp": "Counted from the route catalog, 21 Nov 2026. The dry pool and the new pool are an illustration.",
+          "stamp": "Counted from the route catalog, 18 Dec 2026. The drama, a dry pool and a new one, is an illustration.",
           "aria": "The router moves work from a spent subscription pool to the next one, then a scout adds a free pool."
         }
       },
@@ -287,8 +288,8 @@
         "tag": "The audio department",
         "kicker": "The audio department",
         "headline": "HeyMa.",
-        "headlineTurn": "Transcription, translation and dictation.",
-        "line": "The voice system: sound goes in, work comes out, and in our own setup replies are spoken back.",
+        "headlineTurn": "It listens, translates and takes dictation.",
+        "line": "The voice system. Sound goes in, work comes out, and in my own setup the replies talk back.",
         "chips": [
           {
             "icon": "wave",
@@ -344,7 +345,7 @@
             "replyLabel": "You dictate",
             "reply": "Tell the PM Friday works."
           },
-          "stamp": "Wax finished 108 transcriptions in the 7 days to 21 Nov 2026. The call is an illustration."
+          "stamp": "Wax finished 52 transcriptions in the 7 days to 18 Dec 2026. The call is an illustration."
         }
       },
       {
@@ -369,7 +370,7 @@
           },
           {
             "icon": "review",
-            "text": "Reviews with three verdicts"
+            "text": "Good, on notice, or can't tell"
           }
         ],
         "next": {
@@ -417,7 +418,7 @@
               "text": "Reviewed"
             }
           ],
-          "stamp": "On the roster today: 51 agents, 32 of them project managers (21 Nov 2026). The hire is an illustration."
+          "stamp": "The roster on 18 Dec 2026: 67 agents, 48 of them project managers. The new hire is an illustration."
         }
       },
       {
@@ -430,7 +431,7 @@
         "kicker": "The control room, in the car",
         "headline": "Holocene Auto.",
         "headlineTurn": "One sentence on screen, the rest spoken.",
-        "line": "An Android Automotive app, now in internal testing: who is working, what is stuck, what needs you.",
+        "line": "An Android Automotive app, in internal testing. It tells you who's working, what's stuck and what needs you.",
         "chips": [
           {
             "icon": "car",
@@ -464,7 +465,7 @@
             "The reply is voiced and plays back.",
             "The first real drive test is still ahead."
           ],
-          "stamp": "The memo pipeline under it replied to 87 voice memos in the 7 days to 21 Nov 2026. The video is the app itself, on a real dash.",
+          "stamp": "The memo pipeline under it replied to 16 voice memos in the 7 days to 18 Dec 2026. The video is the app itself, on a real dash.",
           "aria": "A car windshield at sunrise over a dashboard screen that reads: two things need you.",
           "video": {
             "_readme": "A real demo video on a flagship (any flagship may have one; on Holocene Auto it replaces the drawn car screen). Only v.delo.sh is ever drawn: publish with the artifacts skill (video.py) and copy the share page, the mp4 and the poster from its receipt. size is the file's [width, height]; crop is the [x, y, w, h] of the source that holds the picture (footage inside black bars), and the poster crops the same way. It plays muted and looped while on screen; open is the link to the full player, with sound.",
@@ -487,7 +488,7 @@
       "after": "heyma",
       "kicker": "In the store",
       "title": "A few pieces already ship on their own.",
-      "line": "They live in the AutomaticAI store, apart from the platform in development.",
+      "line": "They live in the AutomaticAI store. The platform itself is still in development.",
       "asOf": "Offer as of {date}",
       "noOffer": "Nothing is for sale yet",
       "newTab": "Opens in a new tab",
@@ -546,9 +547,9 @@
       }
     ],
     "org": {
-      "kicker": "Article one",
+      "kicker": "Bylaws, article one",
       "title": "Every agent is an employee.",
-      "line": "Every agent has a title, a desk and a record, and the org chart is the registry of them.",
+      "line": "Every agent has a title, a desk and a record. The org chart is the registry, with nicer icons.",
       "icons": {
         "FLUME": "hire",
         "KREBS": "lanes",
@@ -564,28 +565,214 @@
         "HOLOCENE": "monitor"
       }
     },
+    "notices": {
+      "kicker": "Pinned by the lifts",
+      "title": "What the building learned the hard way.",
+      "line": "Nothing here is a brag. Each one cost something, so each one became a house rule.",
+      "ruleLabel": "House rule since {date}:",
+      "aria": "Seven notes pinned to the wall by the lifts",
+      "items": [
+        {
+          "id": "heartbeat",
+          "on": "2026-09-17",
+          "stamp": "Found 17 Sep 2026",
+          "since": "17 Sep",
+          "title": "The heartbeat that never beat",
+          "body": "Every agent had a heartbeat that fired once a minute, about 20,000 runs a day. It never did any work. They are all switched off now.",
+          "rule": "A green light can't mean nobody checked.",
+          "pin": "pjangler"
+        },
+        {
+          "id": "name",
+          "on": "2026-10-01",
+          "stamp": "23 Sep to 1 Oct 2026",
+          "since": "1 Oct",
+          "title": "Eight days without a name",
+          "body": "23 of 31 agent desks ran with a blank charter. One sentence in a template tripped the building's own injection scanner, which drops the whole file, and every turn still said success.",
+          "rule": "Load it the way the agent does. Grep is not proof.",
+          "pin": "flume"
+        },
+        {
+          "id": "ok",
+          "on": "2026-11-12",
+          "stamp": "Measured 12 Nov 2026",
+          "since": "12 Nov",
+          "title": "Saying OK cost 236,000 tokens",
+          "body": "A bare “reply OK” ran 236,000 tokens with the default toolsets, and 12,000 with two. Now if nothing changed since the last look, the agent never wakes. Zero tokens.",
+          "rule": "If nothing changed, don't wake anyone.",
+          "pin": "gateway"
+        },
+        {
+          "id": "reviews",
+          "on": "2026-11-20",
+          "stamp": "Capped 20 Nov 2026",
+          "since": "20 Nov",
+          "title": "Fifty reviews, nothing changed",
+          "body": "Krebs asked one project manager agent to review the same ticket 50 times in 42 hours. Picking the ticket up reset the retry counter, so every try looked like the first.",
+          "rule": "Three tries, then park it and say who was asked what.",
+          "pin": "heyma"
+        },
+        {
+          "id": "restarts",
+          "on": "2026-11-21",
+          "stamp": "Killed 21 Nov 2026",
+          "since": "21 Nov",
+          "title": "144,934 restarts",
+          "body": "A records service restarted itself 144,934 times, looking for a folder that had been deleted. It was nothing if not committed.",
+          "rule": "Count what the archive should have seen.",
+          "pin": "holocene-auto"
+        },
+        {
+          "id": "crank",
+          "on": "2026-12-18",
+          "stamp": "Counted 18 Dec 2026",
+          "since": "12 Nov",
+          "title": "Crank, counted",
+          "body": "Since 12 Nov, Crank has typed 3,215 nudges into stalled agents' terminals. It refused 547 times, because its screen check saw a shell prompt, a menu, or a sentence I hadn't sent yet.",
+          "rule": "Look at the screen before you type on it.",
+          "pin": "flume"
+        },
+        {
+          "id": "form",
+          "on": "2026-11-21",
+          "stamp": "Fixed 21 Nov 2026",
+          "since": "21 Nov",
+          "title": "The form that saved nothing",
+          "body": "This page's own sign-up once said “You are on the list” and stored nothing. Now it writes your address to a database first and tells the rest of the building second.",
+          "rule": "If the bus is down, you're still on the list.",
+          "pin": "gateway"
+        }
+      ]
+    },
     "well": {
-      "kicker": "Counted 21 Nov 2026",
+      "kicker": "Counted 18 Dec 2026",
       "title": "The building, counted.",
-      "stamp": "From the component registry and schema tree, 21 Nov 2026."
+      "stamp": "From the component registry and schema tree, 18 Dec 2026."
     },
     "ask": {
       "kicker": "In Development",
-      "title": "33GOD is in development.",
-      "line": "Leave an address and you will hear first.",
+      "title": "Briefings aren't open yet.",
+      "line": "Leave an address and you'll hear first.",
       "label": "Work email",
       "placeholder": "you@company.com",
-      "button": "Request a briefing",
-      "note": "We use this address for one thing: telling you when briefings open.",
-      "done": "Thanks. You are on the list, and you will hear from us when briefings open. Until then, the 3D Factory is the way in.",
+      "button": "Tell me when it opens",
+      "note": "I use this address for one thing: telling you when briefings open.",
+      "done": "Got it, you're on the list. Sign-ups ping my phone, so a human has seen yours. I'll write when briefings open.",
       "watch": "Watch it work in the 3D Factory",
-      "sending": "Sending",
-      "error": "That did not go through. Try again in a minute.",
-      "watchHref": "{site.viewSimulationHref}"
+      "sending": "One sec",
+      "error": "That didn't go through. Give it a minute and try again.",
+      "watchHref": "{site.viewSimulationHref}",
+      "sceneAria": "A tower of lit windows with a crane holding one more floor above it. The one window on that floor is dark, outlined in ochre.",
+      "sceneLitAria": "The same tower with the new floor set down and its window lit in ochre.",
+      "sceneCaption": "One window's still dark. It's yours.",
+      "sceneLit": "There it is. Your window's lit."
+    },
+    "delights": {
+      "console": {
+        "hi": "Hi.",
+        "line": "Every word on this page is in /manifest.json. No build step, no framework, just one file and some plain JS. Go ahead and read it."
+      },
+      "away": "The crane is holding the 13th floor for you",
+      "titles": {
+        "pjangler": "PJangler, the project factory · 33GOD",
+        "gateway": "The Gateway, every model under one name · 33GOD",
+        "heyma": "HeyMa, the audio department · 33GOD",
+        "flume": "Flume, HR for agents · 33GOD",
+        "holocene-auto": "Holocene Auto, your control room in the car · 33GOD"
+      },
+      "crank": {
+        "line": "Still there? Crank keeps things moving.",
+        "go": "Scroll to the next section",
+        "dismiss": "Dismiss",
+        "afterSeconds": 25
+      }
     },
     "footer": {
       "tour": "{site.viewFilm}",
       "simulation": "{site.viewSimulation}"
+    },
+    "_counts": {
+      "_readme": "How each figure on the front page was counted, so the next recount is mechanical. Run each command from ~/code/33GOD, put the printed value in the page, then set front.countedOn and the dates in the stamps (hero.statsStamp, well.kicker, well.stamp and each flagship piece.stamp). The event windows are the 7 days to the count date. A figure that cannot be recounted with the same measure keeps its old value and its old date in its own stamp. The 1 human is a fact, not a count. Method check, 18 Dec 2026: run for the 7 days to 21 Nov 2026, the Wax and memo commands give the old 108 and 87, and run at the commits of 21 Nov, the atlas, schema and gateway commands give the old 80, 300, 226, 112 and 43. Never drawn: front.js ignores this record, and the tests skip it.",
+      "components": {
+        "command": "python3 33god-platform/scripts/atlas.py check && python3 -c \"import json;a=json.load(open('33god-platform/atlas/atlas.json'));print(a['counts']['first_party'])\"",
+        "value": "82",
+        "was": "80 on 21 Nov 2026"
+      },
+      "domains": {
+        "command": "python3 -c \"import json;a=json.load(open('33god-platform/atlas/atlas.json'));print(len(a['domains']))\"",
+        "value": "13",
+        "was": "13 on 21 Nov 2026"
+      },
+      "eventSchemas": {
+        "command": "find bloodbank/schemas/bloodbank -name '*.json' | wc -l",
+        "value": "229",
+        "was": "226 on 21 Nov 2026"
+      },
+      "connections": {
+        "command": "python3 -c \"import json;a=json.load(open('33god-platform/atlas/atlas.json'));print(a['counts']['edges'])\"",
+        "value": "305",
+        "was": "300 on 21 Nov 2026"
+      },
+      "gatewayRoutes": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(len(d['routes']))\"",
+        "value": "82",
+        "was": "112 on 21 Nov 2026"
+      },
+      "gatewayFreeModels": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(len(d['free']['members']))\"",
+        "value": "31",
+        "was": "43 on 21 Nov 2026"
+      },
+      "gatewayFreePools": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(len(d['free']['pools']))\"",
+        "value": "13",
+        "was": "13 on 21 Nov 2026"
+      },
+      "gatewayRungs": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(len(d['auto']['rungs']))\"",
+        "value": "7",
+        "was": "7 on 21 Nov 2026"
+      },
+      "gatewayRoles": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(len(d['auto']['roles']))\"",
+        "value": "3",
+        "was": "3 on 21 Nov 2026"
+      },
+      "gatewayFreeHeadroom": {
+        "command": "python3 -c \"import json,os;d=json.load(open(os.path.expanduser('~/code/client-portal/gateway/ops/routes.json')));print(d['free']['headroom'])\"",
+        "value": "0.9",
+        "was": "0.9 on 21 Nov 2026"
+      },
+      "waxTranscriptions": {
+        "command": "FROM=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ); TO=$(date -u +%Y-%m-%dT%H:%M:%SZ); curl -s \"http://127.0.0.1:8683/events?type=bloodbank.audio.transcription.completed&from=$FROM&to=$TO&limit=1000\" | python3 -c \"import sys,json;print(len(json.load(sys.stdin)['rows']))\"",
+        "value": "52",
+        "was": "108 in the 7 days to 21 Nov 2026"
+      },
+      "voiceMemosReplied": {
+        "command": "FROM=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ); TO=$(date -u +%Y-%m-%dT%H:%M:%SZ); curl -s \"http://127.0.0.1:8683/events?type=bloodbank.audio.memo.replied&from=$FROM&to=$TO&limit=1000\" | python3 -c \"import sys,json;print(len(json.load(sys.stdin)['rows']))\"",
+        "value": "16",
+        "was": "87 in the 7 days to 21 Nov 2026"
+      },
+      "rosterAgents": {
+        "command": "flume roster --json | python3 -c \"import sys,json;d=json.load(sys.stdin)['data'];print(d['totals']['registered_agents'])\"",
+        "value": "67",
+        "was": "51 on 21 Nov 2026"
+      },
+      "rosterProjectManagers": {
+        "command": "flume roster --json | python3 -c \"import sys,json;d=json.load(sys.stdin)['data'];print(sum(1 for r in d['rows'] if r['role']['value']=='pm'))\"",
+        "value": "48",
+        "was": "32 on 21 Nov 2026"
+      },
+      "crankNudges": {
+        "command": "python3 -c \"import json,os;r=[json.loads(l) for l in open(os.path.expanduser('~/.local/state/zcrank/sends.jsonl')) if l.strip()];print(sum(x['outcome']=='submitted' for x in r))\"",
+        "value": "3215",
+        "was": "3,212 in the first draft of the note, counted earlier on 18 Dec 2026 (the log only grows)"
+      },
+      "crankRefused": {
+        "command": "python3 -c \"import json,os;r=[json.loads(l) for l in open(os.path.expanduser('~/.local/state/zcrank/sends.jsonl')) if l.strip()];print(sum(x['outcome']=='refused' and x.get('stage')=='reading' for x in r))\"",
+        "value": "547",
+        "was": "546 in the first draft of the note, counted earlier on 18 Dec 2026 (the log only grows)"
+      }
     }
   },
   "acts": {
@@ -1648,14 +1835,14 @@
           "href": "{site.viewSimulationHref}",
           "note": "Opens in a new tab."
         },
-        "briefing": "33GOD is in development. Leave an address and you will hear first.",
+        "briefing": "Briefings aren't open yet. Leave an address and you'll hear first.",
         "label": "Work email",
         "placeholder": "you@company.com",
-        "button": "Request a briefing",
-        "done": "Thanks. You are on the list, and you will hear from us when briefings open. Until then, the 3D Factory is the way in.",
-        "previewNote": "We use this address for one thing: telling you when briefings open.",
-        "sending": "Sending",
-        "error": "That did not go through. Try again in a minute."
+        "button": "Tell me when it opens",
+        "done": "Got it, you're on the list. Sign-ups ping my phone, so a human has seen yours. I'll write when briefings open.",
+        "previewNote": "I use this address for one thing: telling you when briefings open.",
+        "sending": "One sec",
+        "error": "That didn't go through. Give it a minute and try again."
       },
       "log": [
         {

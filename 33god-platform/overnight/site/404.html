@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>No such floor · 33GOD</title>
+<meta name="description" content="That address isn't in the building.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141714">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- Served by nginx for any address that is not a file, at whatever depth: so every link in this page starts with a slash.
+     Self-contained on purpose (its own tokens, its own styles): nothing else on the site has to load for it to draw.
+     The token values are the ones in ds/tokens.css; the fonts are the site's own (fonts/fonts.css, optional: fallbacks hold). -->
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root {
+  --stage-ground: #141714;
+  --stage-ink: #e3e8e3;
+  --stage-ink-2: #b6bcb7;
+  --stage-ink-3: #909590;
+  --facade: #0e110e;
+  --facade-edge: #282d29;
+  --window-dark: #1b1e1b;
+  --window-you: #d8b36e;
+  --g33-line-strong: #676e68;
+  --g33-ochre-ink: #d8b36e;
+  --font-display: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gut: 20px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; background: var(--stage-ground); }
+body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; background: var(--stage-ground); color: var(--stage-ink);
+  font: 400 17px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+h1, p { margin: 0; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--g33-ochre-ink); outline-offset: 3px; border-radius: 6px; }
+
+.top { padding: 10px var(--gut); }
+.brand { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; text-decoration: none; }
+.brand svg { width: 22px; height: 22px; }
+.brand b { font: 400 21px/1 var(--font-display); letter-spacing: -.01em; }
+.mark__ink { fill: var(--stage-ink); }
+.mark__you { fill: var(--window-you); }
+
+.lost { flex: 1; display: grid; align-content: center; justify-items: start; gap: 26px; width: 100%; max-width: 1100px; margin: 0 auto; padding: 8px var(--gut) 40px; }
+.words { max-width: 31rem; }
+.kick { font: 600 12px/1.3 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--stage-ink-3); }
+h1 { font: 400 clamp(46px, 13vw, 96px)/1 var(--font-display); letter-spacing: -.02em; margin: 12px 0 16px; text-wrap: balance; }
+.line { font: 400 18px/1.5 var(--font-sans); color: var(--stage-ink-2); text-wrap: pretty; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: 26px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 19px; border-radius: 10px;
+  font: 600 16px/1 var(--font-sans); text-decoration: none; background: var(--stage-ink); color: var(--stage-ground); border: 1px solid transparent; }
+.btn:hover { background: var(--stage-ink-2); }
+.textlink { display: inline-flex; align-items: center; min-height: 44px; font: 600 15px/1.2 var(--font-sans); color: var(--stage-ink-2); text-decoration: none; }
+.textlink:hover { color: var(--stage-ink); text-decoration: underline; text-underline-offset: 4px; }
+
+/* the building: twelve floors that exist, a thirteenth on the crane's hook, and one window already lit in it */
+.tower { display: block; width: min(70vw, 236px); height: auto; overflow: visible; }
+.tower .facade { fill: var(--facade); stroke: var(--facade-edge); stroke-width: 1; }
+.tower .ground { stroke: var(--facade-edge); stroke-width: 1; }
+.tower .crane { fill: none; stroke: var(--g33-line-strong); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+.tower .cable { stroke: var(--g33-line-strong); stroke-width: .75; }
+.tower .floor13 { fill: none; stroke: var(--g33-line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+.tower .slot { fill: none; stroke: var(--facade-edge); stroke-width: 1; }
+.tower .pane { fill: var(--window-dark); }
+.tower .lit { fill: var(--window-you); }
+.tower .halo { fill: var(--window-you); filter: url(#soft); opacity: .8; }
+/* one slow blink: the window stays lit for most of the cycle, dims, and comes back */
+.tower .lit, .tower .halo { animation: blink 6s ease-in-out infinite; }
+.tower .halo { animation-name: blink-halo; }
+@keyframes blink { 0%, 56% { opacity: 1; } 66%, 78% { opacity: .14; } 90%, 100% { opacity: 1; } }
+@keyframes blink-halo { 0%, 56% { opacity: .8; } 66%, 78% { opacity: .06; } 90%, 100% { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .tower .lit, .tower .halo { animation: none; } }
+
+@media (min-width: 560px) { .lost { gap: 34px; } .tower { width: 260px; } }
+@media (min-width: 860px) {
+  .top { padding: 16px clamp(24px, 3.2vw, 56px); }
+  .lost { grid-template-columns: minmax(0, 31rem) 1fr; align-items: center; justify-items: start; column-gap: clamp(48px, 9vw, 140px); padding-bottom: 56px; }
+  .tower { width: auto; height: min(62svh, 520px); justify-self: center; }
+  .line { font-size: 19px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" aria-label="33GOD, front page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mark__ink" d="M11 1.5A5.25 5.25 0 0 0 11 12ZM11 12a5.25 5.25 0 0 0 0 10.5ZM13 1.5A5.25 5.25 0 0 1 13 12Z"/><path class="mark__you" d="M13 12a5.25 5.25 0 0 1 0 10.5Z"/></svg>
+    <b>33GOD</b>
+  </a>
+</header>
+<main class="lost">
+  <div class="words">
+    <p class="kick">Error 404</p>
+    <h1>No such floor.</h1>
+    <p class="line">That address isn't in the building. It has twelve floors, and PJangler is always building a thirteenth.</p>
+    <p class="actions">
+      <a class="btn" href="/">Back to the lobby</a>
+      <a class="textlink" href="/tour.html">Take the tour</a>
+    </p>
+  </div>
+  <svg class="tower" viewBox="0 0 264 312" role="img" aria-label="A twelve-floor building with a crane lowering a thirteenth floor onto it. One window in the new floor is lit.">
+    <defs>
+      <pattern id="w" width="22" height="18" patternUnits="userSpaceOnUse" x="44" y="82"><rect class="pane" width="14" height="10" rx="1"/></pattern>
+      <filter id="soft" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="6"/></filter>
+    </defs>
+    <!-- the twelve floors: 8 windows across, as in the building on the front page -->
+    <rect class="facade" x="32" y="70" width="192" height="232" rx="1"/>
+    <rect x="44" y="82" width="168" height="208" fill="url(#w)"/>
+    <path class="ground" d="M4 302.5H260"/>
+    <!-- the crane: mast, jib, counter-jib, cable to the new floor -->
+    <path class="crane" d="M246 302V8M246 8H112M246 8h14M120 4v8M112 8l-10 8M232 8l14-8 14 8"/>
+    <path class="cable" d="M132 8 80 34M132 8l52 26"/>
+    <!-- the thirteenth floor, on the hook, not yet set down -->
+    <rect class="floor13" x="32" y="34" width="192" height="26" rx="1"/>
+    <g>
+      <rect class="slot" x="44" y="42" width="14" height="10" rx="1"/><rect class="slot" x="66" y="42" width="14" height="10" rx="1"/>
+      <rect class="slot" x="88" y="42" width="14" height="10" rx="1"/><rect class="slot" x="110" y="42" width="14" height="10" rx="1"/>
+      <rect class="slot" x="154" y="42" width="14" height="10" rx="1"/><rect class="slot" x="176" y="42" width="14" height="10" rx="1"/>
+      <rect class="slot" x="198" y="42" width="14" height="10" rx="1"/>
+      <rect class="halo" x="132" y="42" width="14" height="10" rx="1"/>
+      <rect class="lit" x="132" y="42" width="14" height="10" rx="1"/>
+    </g>
+  </svg>
+</main>
+</body>
+</html>

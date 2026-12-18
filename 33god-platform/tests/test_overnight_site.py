@@ -120,7 +120,8 @@ def test_no_internal_bookkeeping_in_copy():
                 walk(v, f"{path}[{i}]")
         elif isinstance(x, dict):
             for k, v in x.items():
-                if k not in ("viewSimulationHref", "href", "_readme"):
+                # front.delights.console is the greeting a developer sees in the browser console: it names /manifest.json on purpose
+                if k not in ("viewSimulationHref", "href", "_readme", "_counts", "console"):
                     walk(v, f"{path}.{k}")
     walk({k: v for k, v in manifest().items() if k != "transcript"}, "manifest")
 
@@ -454,6 +455,26 @@ FRONT_BUDGETS = {
     "ask.sending": (12, "the button label while the post is in flight"),
     "ask.error": (60, "14px under the form: two lines"),
     "ask.watch": (36, "15px text link, one line in 328px"),
+    "scene.caption": (40, "italic 22px under the closing building: two lines in 280px"),
+    "scene.lit": (40, "the same line once the window is lit: two lines in 280px"),
+    "scene.aria": (200, "the closing building's accessible name (read aloud, never drawn)"),
+    "notice.kicker": (28, "mono 14px caps on a phone, one line in 328px"),
+    "notice.title": (40, "h2 is 31px at 360: two lines at 40"),
+    "notice.line": (100, "17px, 3 lines in 328px"),
+    "notice.ruleLabel": (30, "{date} filled in: 14px above the house rule, one line in 292px"),
+    "notice.aria": (90, "the board's accessible name (read aloud, never drawn)"),
+    "notice.stamp": (24, "mono 14px caps with tracking: one line in a 292px sheet at 24"),
+    "notice.since": (7, "'17 Sep': fills the house-rule label"),
+    "notice.headline": (32, "sheet h3 is 25px at 360: two lines in 292px"),
+    "notice.body": (190, "16px in 292px: five lines at 150, six at 190"),
+    "notice.rule": (56, "italic 19px in 292px: two lines at 56"),
+    "delight.hi": (12, "the first, big word of the console greeting"),
+    "delight.console": (180, "13px mono in the browser console"),
+    "delight.away": (50, "the tab title while you are away: browsers cut a title near 60"),
+    "delight.title": (60, "the tab title for an exhibit: browsers cut a title near 60"),
+    "delight.crank": (44, "mono 14px chip at the bottom of the screen: two lines in 328px with its icon and close button"),
+    "delight.crankGo": (40, "the chip's spoken action (never drawn)"),
+    "delight.crankX": (16, "the chip's close button name (never drawn)"),
     "shelf.kicker": (24, "mono 12px caps, one line"),
     "shelf.title": (44, "h2 is 28px at 360: two lines at 44"),
     "shelf.line": (110, "17px, 3 lines in 328px"),
@@ -570,6 +591,23 @@ def _front_items(M):
         add(f"well.{k}", f"front.well.{k}", F["well"][k])
     for k in ("kicker", "title", "line", "placeholder", "button", "note", "done", "watch", "sending", "error"):
         add(f"ask.{k}", f"front.ask.{k}", F["ask"][k])
+    for k, slot in (("sceneCaption", "scene.caption"), ("sceneLit", "scene.lit"), ("sceneAria", "scene.aria"), ("sceneLitAria", "scene.aria")):
+        add(slot, f"front.ask.{k}", F["ask"][k])
+    nt = F["notices"]
+    for k in ("kicker", "title", "line", "ruleLabel", "aria"):
+        add(f"notice.{k}", f"front.notices.{k}", nt[k])
+    for i, n in enumerate(nt["items"]):
+        for k, slot in (("stamp", "stamp"), ("since", "since"), ("title", "headline"), ("body", "body"), ("rule", "rule")):
+            add(f"notice.{slot}", f"front.notices.items[{i}].{k}", n[k])
+    dl = F["delights"]
+    add("delight.hi", "front.delights.console.hi", dl["console"]["hi"])
+    add("delight.console", "front.delights.console.line", dl["console"]["line"])
+    add("delight.away", "front.delights.away", dl["away"])
+    for k, v in dl["titles"].items():
+        add("delight.title", f"front.delights.titles.{k}", v)
+    add("delight.crank", "front.delights.crank.line", dl["crank"]["line"])
+    add("delight.crankGo", "front.delights.crank.go", dl["crank"]["go"])
+    add("delight.crankX", "front.delights.crank.dismiss", dl["crank"]["dismiss"])
     return out
 
 
@@ -590,7 +628,7 @@ def test_front_copy_budgets(slot, where, text):
 def test_front_record_has_every_slot():
     F = manifest().get("front")
     assert isinstance(F, dict), "manifest.json: missing the top-level `front` record (the front page's words)"
-    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "videoJump", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "well", "ask", "footer"):
+    for k in ("title", "aria", "stagedLabel", "ctaShort", "next", "videoJump", "hero", "stats", "flagships", "shelfHead", "shelf", "org", "notices", "well", "ask", "delights", "footer"):
         assert k in F, f"front.{k} is missing"
     for k in ("flagships", "progress", "skip", "home", "counts", "org", "more"):
         assert F["aria"].get(k), f"front.aria.{k}"
@@ -624,8 +662,12 @@ def test_front_record_has_every_slot():
         assert F["org"]["icons"].get(d["name"]), f"front.org.icons has no icon for {d['name']} (the org band shows every department)"
     for k in ("kicker", "title", "stamp"):
         assert F["well"].get(k)
-    for k in ("kicker", "title", "line", "label", "placeholder", "button", "note", "done", "watch", "watchHref", "sending", "error"):
+    for k in ("kicker", "title", "line", "label", "placeholder", "button", "note", "done", "watch", "watchHref", "sending", "error", "sceneAria", "sceneLitAria", "sceneCaption", "sceneLit"):
         assert F["ask"].get(k), f"front.ask.{k}"
+    for k in ("kicker", "title", "line", "ruleLabel", "aria", "items"):
+        assert F["notices"].get(k), f"front.notices.{k}"
+    for k in ("console", "away", "titles", "crank"):
+        assert F["delights"].get(k), f"front.delights.{k}"
     # the front form is the tour's sign-up (forms.js -> form-intake), so what it promises is what the tour promises
     tour_ask = beat(manifest(), "ask")["copy"]
     for k, tk in (("note", "previewNote"), ("done", "done"), ("sending", "sending"), ("error", "error"), ("label", "label"), ("placeholder", "placeholder"), ("button", "button")):
@@ -634,18 +676,105 @@ def test_front_record_has_every_slot():
     del ids
 
 
+def test_front_notices_schema():
+    """The noticeboard: seven true notes, each dated by the day it is about, each pinned under a flagship's colour, the form note last
+    (it hands off to the form). No ticket ids and no commit hashes: a visitor cannot open either."""
+    F = manifest()["front"]
+    N = F["notices"]
+    items = N["items"]
+    assert len(items) == 7, "the noticeboard has seven notes"
+    ids = [n["id"] for n in items]
+    assert len(set(ids)) == len(ids), "duplicate note ids"
+    assert ids[-1] == "form", "the form note is last: it hands off to the sign-up form"
+    assert "House rule since" in N["ruleLabel"] and "{date}" in N["ruleLabel"], "front.notices.ruleLabel fills the day the rule began"
+    flags = {f["id"] for f in F["flagships"]}
+    today = datetime.date.today()
+    for n in items:
+        for k in ("id", "on", "stamp", "since", "title", "body", "rule", "pin"):
+            assert n.get(k), f"front.notices.{n.get('id')}.{k}"
+        assert n["pin"] in flags, f"{n['id']}: pin {n['pin']!r} is not a flagship id (the pin takes that flagship's colour)"
+        d = datetime.date.fromisoformat(n["on"])
+        assert d <= today, f"{n['id']}: on {n['on']} is in the future"
+        assert f"{d.day} {d.strftime('%b')} {d.year}" in n["stamp"], f"{n['id']}: stamp {n['stamp']!r} must name its own day, {d.day} {d.strftime('%b')} {d.year}"
+        since = datetime.datetime.strptime(f"{n['since']} {d.year}", "%d %b %Y").date()
+        assert since <= d, f"{n['id']}: the house rule began {n['since']}, after the note's own day {n['on']}"
+        for k in ("title", "body", "rule"):
+            s = n[k]
+            assert not re.search(r"\b[A-Z]{2,}-\d+\b", s), f"{n['id']}.{k}: a ticket id ({s[:60]!r}) means nothing to a visitor"
+            assert not re.search(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", s), f"{n['id']}.{k}: a commit hash ({s[:60]!r}) means nothing to a visitor"
+    # the Crank note's numbers are the recounted ones in front._counts, and say so with the day
+    c = F["_counts"]
+    crank = next(n for n in items if n["id"] == "crank")
+    for key in ("crankNudges", "crankRefused"):
+        want = f"{int(str(c[key]['value']).replace(',', '')):,}"
+        assert want in crank["body"], f"notices.crank.body must say {want} (front._counts.{key}); recount it and move the note with it"
+    assert crank["on"] == datetime.datetime.strptime(F["countedOn"], "%d %b %Y").date().isoformat(), "the Crank note is dated the day its figures were counted (front.countedOn)"
+
+
+def test_front_delights_schema():
+    """The small delights are all copy: a console greeting, a tab title for each exhibit, a title for the away tab, Crank's idle line."""
+    F = manifest()["front"]
+    D = F["delights"]
+    assert D["console"]["hi"] and "manifest.json" in D["console"]["line"], "the console greeting points at the manifest"
+    assert D["away"] and D["away"] != F["title"], "front.delights.away is its own title"
+    for f in F["flagships"]:
+        t = D["titles"].get(f["id"])
+        assert t, f"front.delights.titles.{f['id']}"
+        assert f["name"] in t and t.endswith("33GOD"), f"front.delights.titles.{f['id']}: {t!r} names the exhibit and ends with the site"
+    assert set(D["titles"]) == {f["id"] for f in F["flagships"]}, "one title per flagship, no strays"
+    for k in ("line", "go", "dismiss"):
+        assert D["crank"].get(k), f"front.delights.crank.{k}"
+    assert 15 <= D["crank"]["afterSeconds"] <= 60, "Crank speaks after a long quiet stretch: 15 to 60 seconds"
+
+
+def front_words(F):
+    """Every string the front page can draw: the front record without its `_readme` notes and its `_counts` recipe,
+    which are bookkeeping and never drawn."""
+    for p, s in walk(F):
+        if p.endswith("_readme") or p == "_counts" or p.startswith("_counts."):
+            continue
+        yield p, s
+
+
+DATE_RE = re.compile(r"\b\d{1,2} [A-Z][a-z]{2} 20\d\d\b")
+
+# The front page has its own count date, front.countedOn: it is the day its figures were last counted, and the stamps below
+# say it. The tour keeps its own (site.countedOn). A figure that cannot be recounted with the same measure keeps its old
+# value and its old date in its own stamp: list that stamp here as {path in front: (its date, why it was not recounted)}.
+FRONT_STALE_STAMPS: dict[str, tuple[str, str]] = {}
+
+FRONT_STAMPS = ["hero.statsStamp", "well.kicker", "well.stamp"] + [f"flagships[{i}].piece.stamp" for i in range(1, 5)]
+
+
 def test_front_house_rules():
     """The front page keeps the tour's honesty rules."""
     M = manifest()
     F = M["front"]
-    text = {p: s for p, s in walk(F) if not p.endswith("_readme")}
+    text = dict(front_words(F))
     assert F["hero"]["kicker"].endswith("In Development"), "the stage is In Development"
+    h = F["hero"]
+    assert F["title"] == f"33GOD · {h['title']} {h['titleTurn']}".rstrip("."), "front.title says what the h1 says"
     for p, s in text.items():
         assert not re.search(r"stealth|\bfleets?\b", s, re.I), f"front.{p}: no 'stealth', no 'fleet'"
-    # every figure on the page is dated 21 Nov 2026 (the counted-on date), and staged pieces say so
-    assert M["site"]["countedOn"] == "21 Nov 2026"
-    assert "21 Nov 2026" in F["hero"]["statsStamp"] and "21 Nov 2026" in F["well"]["kicker"] and "21 Nov 2026" in F["well"]["stamp"]
-    assert "21 Nov 2026" in F["flagships"][1]["piece"]["stamp"], "the gateway's counts are dated"
+    # every figure on the page is dated front.countedOn (the day the front page was last counted), and staged pieces say so
+    day = F["countedOn"]
+    assert DATE_RE.fullmatch(day), f"front.countedOn is a date like '18 Dec 2026': {day!r}"
+    assert datetime.datetime.strptime(day, "%d %b %Y").date() <= datetime.date.today(), "front.countedOn is in the future"
+    for p in FRONT_STAMPS:
+        want = FRONT_STALE_STAMPS.get(p, (day, ""))[0]
+        assert want in text[p], f"front.{p}: {text[p]!r} must say it was counted {want}: recount the figure (front._counts has the command) and move the date with it"
+    for p, s in text.items():
+        if p.startswith("shelf"):
+            continue  # an offer's date is the store catalog's, and test_front_shelf_agrees_with_the_store_catalog_on_disk holds it
+        for d in DATE_RE.findall(s):
+            if re.fullmatch(r"notices\.items\[\d+\]\.stamp", p):
+                continue  # a note's stamp is the day the thing it tells happened, not a counted figure: test_front_notices_schema holds it to the note's own date
+            want = FRONT_STALE_STAMPS.get(p, (day, ""))[0]
+            assert d == want, f"front.{p}: dated {d}, but the front page was counted {want}: recount it, or list the stamp in FRONT_STALE_STAMPS with the reason"
+    counts = F["_counts"]
+    for k, v in counts.items():
+        if k != "_readme":
+            assert v.get("command") and v.get("value") and v.get("was"), f"front._counts.{k}: a figure needs its command, its value and what it was"
     assert "illustration" in F["flagships"][1]["piece"]["stamp"].lower()
     for f in F["flagships"][2:]:
         if f["piece"].get("video") and f["id"] == "holocene-auto":
@@ -659,12 +788,53 @@ def test_front_house_rules():
     assert "G33Forms.submit('briefing'" in (SITE / "front.js").read_text(encoding="utf-8")
 
 
+def test_front_stamps_match_the_figures_they_stand_under():
+    """The stamp's number and the card's number are one count: the recipe in front._counts says what it is, and the page agrees."""
+    F = manifest()["front"]
+    counts = {k: v["value"] for k, v in F["_counts"].items() if k != "_readme"}
+    by_label = {s["short"]: s["n"] for s in F["stats"]}
+    assert by_label["components"] == counts["components"] and by_label["domains"] == counts["domains"]
+    assert by_label["event schemas"] == counts["eventSchemas"] and by_label["connections"] == counts["connections"]
+    gw = {s["label"]: s["n"] for s in F["flagships"][1]["piece"]["stats"]}
+    assert gw["routes"] == counts["gatewayRoutes"] and gw["free models"] == counts["gatewayFreeModels"] and gw["free pools"] == counts["gatewayFreePools"]
+    assert gw["rungs, 3 roles"] == counts["gatewayRungs"] and counts["gatewayRoles"] == "3"
+    assert f"{counts['waxTranscriptions']} transcriptions" in F["flagships"][2]["piece"]["stamp"]
+    assert f"{counts['rosterAgents']} agents" in F["flagships"][3]["piece"]["stamp"] and f"{counts['rosterProjectManagers']} of them project managers" in F["flagships"][3]["piece"]["stamp"]
+    assert f"{counts['voiceMemosReplied']} voice memos" in F["flagships"][4]["piece"]["stamp"]
+    assert f"{round(float(counts['gatewayFreeHeadroom']) * 100)}% of each daily cap" in F["flagships"][1]["piece"]["chainNote"]
+
+
+def test_tour_figures_are_dated_site_counted_on():
+    """The tour's figures keep the date they were counted (site.countedOn); the front page has its own (front.countedOn)."""
+    M = manifest()
+    day = M["site"]["countedOn"]
+    assert DATE_RE.fullmatch(day), f"site.countedOn is a date like '21 Nov 2026': {day!r}"
+    stamped = [b for b in M["beats"] if b.get("copy", {}).get("stamp")]
+    assert {"numbers", "clock-records", "agents-desk", "gateway"} <= {b["id"] for b in stamped}
+    for b in stamped:
+        assert day in b["copy"]["stamp"], f"{b['id']}: the stamp says {b['copy']['stamp']!r}, not site.countedOn ({day})"
+
+
+# What a brochure reaches for. One person made this page and says so plainly. Em dashes are spelled \u2014 so this file has none.
+VOICE_BANNED = re.compile(r"\u2014|\b(seamless\w*|leverag\w*|powerful|unlock\w*|robust\w*|cutting-edge|revolutionary)\b", re.I)
+
+
+def test_front_voice_has_no_brochure_words():
+    """No em dashes and none of seamless, leverage, powerful, unlock, robust, cutting-edge, revolutionary on the front page,
+    so the words cannot drift back to a brochure. It covers the front record and the site strings the front page draws."""
+    M = manifest()
+    site = {k: M["site"][k] for k in ("cta", "viewFilm", "viewSimulation", "footer")}
+    words = list(front_words(M["front"])) + [(f"site.{p}", s) for p, s in walk(site)]
+    assert len(words) > 150, "the voice guard reached the front record"
+    for p, s in words:
+        m = VOICE_BANNED.search(s)
+        assert not m, f"{p}: {m.group(0)!r} is brochure voice (no em dashes, no seamless/leverage/powerful/unlock/robust/cutting-edge/revolutionary): {s[:90]!r}"
+
+
 def test_front_has_no_night_clock():
     """No night-shaped copy on the front page (the tour's rule): no clock times, no 'tonight', no moon."""
     F = manifest()["front"]
-    for p, s in walk(F):
-        if p.endswith("_readme"):
-            continue
+    for p, s in front_words(F):
         assert not re.search(r"\btonight\b|\bmoon\b|\bnightly\b|\bovernight\b|\bevery night\b|\b\d{1,2}:\d{2}\b", s, re.I), f"front.{p}: {s!r} is night-shaped"
 
 
@@ -673,6 +843,7 @@ def test_front_files_and_links():
         assert (SITE / f).exists(), f"site/{f} is missing"
     idx = (SITE / "index.html").read_text(encoding="utf-8")
     assert 'name="robots" content="noindex, nofollow"' in idx
+    assert f"<title>{manifest()['front']['title']}</title>" in idx, "index.html's static <title> (what a link preview reads before the script runs) is front.title"
     for src in re.findall(r'<script[^>]+src="([^"]+)"', idx):
         assert not src.startswith("http"), f"index.html loads an external script: {src}"
     assert 'href="front.css"' in idx and 'src="front.js"' in idx
@@ -682,7 +853,7 @@ def test_front_files_and_links():
     # a front anchor must never be a tour beat id, or an old tour link could not be told from it
     M = manifest()
     beat_ids = {b["id"] for b in M["beats"]}
-    anchors = {"top", "flagships", "shelf", "org-band", "counts", "briefing"} | {f"f-{f['id']}" for f in M["front"]["flagships"]}
+    anchors = {"top", "flagships", "shelf", "org-band", "notices", "end", "counts", "briefing"} | {f"f-{f['id']}" for f in M["front"]["flagships"]}
     assert not (anchors & beat_ids), f"front anchors collide with tour beats: {anchors & beat_ids}"
     for f in M["front"]["flagships"]:
         assert f["next"]["to"] in anchors, f"{f['id']}: next points at {f['next']['to']!r}, not a front anchor"
@@ -694,6 +865,137 @@ def test_front_files_and_links():
     js = (SITE / "front.js").read_text(encoding="utf-8")
     assert not re.search(r"#[0-9a-fA-F]{6}\b", js), "front.js: a raw colour (use tokens)"
 
+
+def test_front_new_moments_are_never_hover_only_and_never_move_under_reduced_motion():
+    """The noticeboard, the closing scene and Crank's chip: a :hover rule on them may only nudge a transform (the content is always
+    there), and every animation of theirs sits behind the reduced-motion switch (html.flat, and the media query)."""
+    css = (SITE / "front.css").read_text(encoding="utf-8")
+    js = (SITE / "front.js").read_text(encoding="utf-8")
+    for sel, decl in re.findall(r"([^{}]*:hover[^{}]*)\{([^{}]*)\}", css):
+        if re.search(r"\.(sheet|crank|scene|board|wall)\b", sel):
+            props = {d.split(":")[0].strip() for d in decl.split(";") if ":" in d}
+            assert props <= {"transform", "color"}, f"front.css: {sel.strip()!r} reveals something on hover ({props}); a hover may only nudge or recolour, never show content"
+    assert "html.flat *, html.flat *::before, html.flat *::after { animation: none !important; transition: none !important;" in css, "front.css: reduced motion kills every animation and transition"
+    # a note below the fold settles in only where there is motion to show; reduced motion (flat) never gets the .pre state
+    m = re.search(r"function settleNotes\(\) \{(.*?)\n  \}\n", js, re.S)
+    assert m and re.search(r"if \(flat \|\|", m.group(1)), "front.js settleNotes() must return early under reduced motion"
+    # Crank's chip never scrolls by itself: go() is called only from its click handler
+    m = re.search(r"function crank\(\) \{(.*?)\n  \}\n", js, re.S)
+    assert m, "front.js crank()"
+    assert len(re.findall(r"\bgo\(", m.group(1))) == 1 and "addEventListener('click', function () { var to = chip._to; hide(); if (to) go(to, flat); })" in m.group(1), "Crank's line scrolls only when it is pressed"
+    assert "sessionStorage.getItem('front.crank')" in m.group(1), "Crank's line is once a visit"
+
+
+
+def _head(name):
+    html = (SITE / name).read_text(encoding="utf-8")
+    head = html.split("</head>", 1)[0]
+
+    def meta(attr, key):
+        m = re.search(rf'<meta {attr}="{re.escape(key)}" content="([^"]*)"', head)
+        return m.group(1) if m else None
+
+    return html, head, meta
+
+
+def test_head_delivery_front_and_tour():
+    """Delivery (the head of both pages): a share card that agrees with the page, icons that exist as files, a first paint in
+    the page's own ground, no third-party font request, and the manifest asked for before any script has run."""
+    M = manifest()
+    for name, url in (("index.html", "https://33god.delo.sh/"), ("tour.html", "https://33god.delo.sh/tour.html")):
+        html, head, meta = _head(name)
+        title = re.search(r"<title>(.*?)</title>", head).group(1)
+        assert meta("property", "og:title") == title and meta("property", "og:url") == url and f'<link rel="canonical" href="{url}">' in head, name
+        assert meta("property", "og:description") == meta("name", "description") and meta("name", "description"), f"{name}: the card says what the page says"
+        assert len(meta("name", "description")) <= 160, f"{name}: description over 160"
+        assert meta("name", "twitter:card") == "summary_large_image" and meta("property", "og:type") == "website" and meta("property", "og:site_name") == "33GOD"
+        assert meta("property", "og:image") == "https://33god.delo.sh/share.jpg" and meta("property", "og:image:alt"), name
+        assert (meta("property", "og:image:width"), meta("property", "og:image:height")) == ("1200", "630")
+        assert meta("name", "color-scheme") == "dark" and meta("name", "robots") == "noindex, nofollow"
+        # the first paint is the page's own ground, not the browser's white: the one raw colour outside a token block, and it is the token's value
+        ground = re.search(r"--stage-ground:\s*(#[0-9a-fA-F]{6})", (SITE / "ds" / "tokens.css").read_text(encoding="utf-8")).group(1)
+        assert f"<style>html{{background:{ground}}}</style>" in head, f"{name}: the inline first-paint ground must equal --stage-ground ({ground})"
+        assert meta("name", "theme-color") == ground
+        # fonts come from our own origin, once: no Google CSS, no preconnect, no data-URI icon
+        assert not re.search(r"googleapis|gstatic|rel=\"preconnect\"|href=\"data:", head), f"{name}: a third-party font request or data-URI icon is back"
+        assert head.count('href="fonts/fonts.css"') == 1
+        for href in ("/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"):
+            assert f'href="{href}"' in head and (SITE / href.lstrip("/")).is_file(), f"{name}: {href}"
+    # the early fetch: front takes the promise over exactly once, the tour's getJSON does the same for both of its files
+    idx = (SITE / "index.html").read_text(encoding="utf-8")
+    assert "window.__m = fetch('manifest.json', { cache: 'no-cache' })" in idx.split("</head>")[0]
+    assert re.search(r"\(window\.__m \|\| fetch\('manifest\.json', \{ cache: 'no-cache' \}\)\)\.then\(", (SITE / "front.js").read_text(encoding="utf-8"))
+    tour = (SITE / "tour.html").read_text(encoding="utf-8")
+    assert "'manifest.json': fetch(" in tour and "'score.json': fetch(" in tour
+    assert "window.__pre[src]" in (SITE / "overnight.js").read_text(encoding="utf-8")
+    # the front page's title is the manifest's (front.js sets document.title from it on load): the tab never flips
+    assert re.search(r"<title>(.*?)</title>", idx).group(1) == M["front"]["title"]
+    # the share card is a real 1200x630 image that is light enough for a link preview
+    share = SITE / "share.jpg"
+    assert share.is_file() and share.stat().st_size < 120_000, "share.jpg: missing or over 120 KB"
+    from struct import unpack
+    data = share.read_bytes()
+    i = 2
+    while i < len(data):
+        marker, length = data[i + 1], unpack(">H", data[i + 2:i + 4])[0]
+        if marker in (0xC0, 0xC1, 0xC2):
+            h, w = unpack(">HH", data[i + 5:i + 9])
+            break
+        i += 2 + length
+    assert (w, h) == (1200, 630), f"share.jpg is {w}x{h}"
+    assert (SITE / "apple-touch-icon.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and (SITE / "favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+
+
+def test_fonts_are_self_hosted_and_named_like_the_tokens():
+    """fonts/fonts.css declares the three families the tokens name, each file it points at exists, every face swaps, and the
+    page only ever asks for the weights the faces hold (a weight outside a face's range would be faux-bolded)."""
+    css = (SITE / "fonts" / "fonts.css").read_text(encoding="utf-8")
+    tokens = (SITE / "ds" / "tokens.css").read_text(encoding="utf-8")
+    families = set(re.findall(r'font-family:\s*"([^"]+)"', css))
+    named = set(re.findall(r'--font-(?:display|sans|mono):\s*"([^"]+)"', tokens))
+    assert families == named == {"Newsreader", "Atkinson Hyperlegible Next", "Atkinson Hyperlegible Mono"}, (families, named)
+    faces = re.findall(r"@font-face\s*\{[^}]*\}", css)
+    assert len(faces) >= 5
+    for f in faces:
+        assert "font-display: swap" in f and "format(\"woff2\")" in f and "unicode-range:" in f
+        src = re.search(r"url\(([^)]+\.woff2)\)", f).group(1)
+        assert re.search(r"\.[0-9a-f]{8}\.woff2$", src), f"{src}: font files carry a content hash (they are served immutable)"
+        assert (SITE / "fonts" / src).is_file(), f"fonts/{src} is missing"
+    assert (SITE / "fonts" / "LICENSE.txt").is_file(), "the OFL text travels with the fonts"
+    # a CSS weight no face covers would be synthesised: Newsreader holds 300-500, Atkinson Next and Mono 400-700
+    for p in ("front.css", "overnight.css", "flow.css", "ds/bundle.css"):
+        for m in re.finditer(r"font:\s*(?:italic\s+)?(\d{3})\s[^;]*var\(--font-display\)", (SITE / p).read_text(encoding="utf-8")):
+            assert 300 <= int(m.group(1)) <= 500, f"{p}: Newsreader at {m.group(1)} is outside the face's 300-500"
+        for m in re.finditer(r"font:\s*(?:italic\s+)?(\d{3})\s[^;]*var\(--font-(?:sans|mono)\)", (SITE / p).read_text(encoding="utf-8")):
+            assert 400 <= int(m.group(1)) <= 700, f"{p}: a sans or mono weight of {m.group(1)} is outside the face's 400-700"
+
+
+def test_404_page_is_self_contained_and_honest():
+    """nginx serves site/404.html for any address that is not a file, at any depth: it needs nothing relative, carries its own
+    tokens, holds still under reduced motion and is noindex."""
+    html = (SITE / "404.html").read_text(encoding="utf-8")
+    assert html.startswith("<!doctype html>") and 'name="robots" content="noindex, nofollow"' in html and 'name="viewport"' in html
+    assert "<h1>No such floor.</h1>" in html and "Back to the lobby" in html and "Take the tour" in html
+    assert 'href="/"' in html and 'href="/tour.html"' in html
+    for a in re.findall(r'(?:href|src)="([^"#]+)"', html):
+        assert a.startswith("/") or a.startswith("http"), f"404.html: {a!r} is relative, and would break at /a/b/c"
+    assert not re.search(r"stealth|\bfleets?\b|\btonight\b|\bmoon\b|\bnightly\b|\bovernight\b", html, re.I)
+    css = html.split("<style>", 1)[1].split("</style>", 1)[0]
+    body = css.split("*, *::before", 1)[1]
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", body), "404.html: a raw colour outside the :root token block"
+    assert "prefers-reduced-motion: reduce" in css and "animation: none" in css, "the lit window holds still under reduced motion"
+    assert (SITE / "fonts" / "fonts.css").is_file()
+
+
+def test_noscript_says_who_and_where_to_read():
+    """With scripts off the page is not a dead end: the headline, who 33GOD is, a link to the raw manifest and one to the tour.
+    This is the one place copy lives in index.html (and tour.html), so it is checked here."""
+    for name in ("index.html", "tour.html"):
+        ns = (SITE / name).read_text(encoding="utf-8").split("<noscript>", 1)[1].split("</noscript>", 1)[0]
+        assert "<h1>A company built out of agents.</h1>" in ns, name
+        assert "33GOD is a company staffed by AI agents and run by one human." in ns and 'href="manifest.json"' in ns, name
+        assert not re.search(r"stealth|\bfleets?\b", ns, re.I)
+    assert 'href="tour.html"' in (SITE / "index.html").read_text(encoding="utf-8").split("<noscript>", 1)[1]
 
 
 VIDEO_HOST = "https://v.delo.sh/"
@@ -961,6 +1263,21 @@ def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def _rgb(css: str) -> list[float]:
+    """'rgb(236, 227, 205)' or 'rgba(...)' as [r, g, b]."""
+    return [float(x) for x in re.findall(r"[\d.]+", css)[:3]]
+
+
+def _contrast(a: list[float], b: list[float]) -> float:
+    """WCAG contrast ratio of two [r, g, b] colours."""
+    def lum(c):
+        v = [x / 255 for x in c]
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
 
 
 class _Browser:
@@ -1254,6 +1571,276 @@ class TestFront(_Browser):
                 assert A["error"] in text and pg.locator("#ask-form button").is_enabled(), "a failed post says so and lets you retry"
             pg.close()
 
+
+    # ---- the noticeboard, the closing scene and the small delights
+
+    @staticmethod
+    def _stub_briefing(pg, status=201):
+        body = '{"ok": true, "id": "x"}' if status < 300 else '{"ok": false, "error": "no"}'
+        pg.route("**/_forms/briefing", lambda route, request: route.fulfill(status=status, content_type="application/json", body=body))
+
+    @staticmethod
+    def _wall_settled(pg):
+        """Scroll the whole board past once: every sheet lands as it comes into view, and stays landed."""
+        pg.evaluate("document.getElementById('notices').scrollIntoView()")
+        pg.wait_for_timeout(250)  # a frame must be drawn with the sheets in view, or they never see themselves arrive
+        for _ in range(14):
+            pg.evaluate("window.scrollBy(0, innerHeight * 0.5)")
+            pg.wait_for_timeout(250)
+            if pg.evaluate("document.getElementById('notices').getBoundingClientRect().bottom < 0"):
+                break
+        pg.wait_for_timeout(1800)
+        pg.evaluate("document.getElementById('notices').scrollIntoView()")
+        pg.wait_for_timeout(200)
+
+    def test_noticeboard_is_seven_pinned_notes_that_fit_every_viewport(self, server, pw):
+        N = manifest()["front"]["notices"]
+        problems = []
+        for w, h in FRONT_VIEWPORTS:
+            pg = self._open(pw, server, w, h)
+            self._wall_settled(pg)
+            r = pg.evaluate("""() => { const notes = [...document.querySelectorAll('#notices .sheet')];
+              const px = (n, s) => parseFloat(getComputedStyle(n.querySelector(s)).fontSize);
+              return { sx: document.documentElement.scrollWidth - innerWidth,
+                titles: notes.map(n => n.querySelector('h3').textContent),
+                acc: notes.map(n => n.dataset.acc),
+                pins: notes.map(n => !!n.querySelector('.sheet__pin')),
+                rects: notes.map(n => { const b = n.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom]; }),
+                tilt: notes.map(n => { const m = new DOMMatrix(getComputedStyle(n).transform); return Math.atan2(m.b, m.a) * 180 / Math.PI; }),
+                pre: notes.filter(n => n.classList.contains('pre')).length,
+                op: notes.map(n => +getComputedStyle(n).opacity),
+                px: notes.map(n => [px(n, '.sheet__date'), px(n, 'h3'), px(n, '.sheet__body'), px(n, '.sheet__rule'), px(n, '.sheet__rule span')]) }; }""")
+            tag = f"{w}x{h}"
+            if r["titles"] != [n["title"] for n in N["items"]]:
+                problems.append(f"{tag}: the notes are not the manifest's seven, in order: {r['titles']}")
+            if r["acc"] != [n["pin"] for n in N["items"]] or not all(r["pins"]):
+                problems.append(f"{tag}: every note needs a pin in its flagship's colour")
+            if r["sx"] > 0:
+                problems.append(f"{tag}: the wall scrolls sideways by {r['sx']}px")
+            for i, (l, rt, _t, _b) in enumerate(r["rects"]):
+                if l < -0.5 or rt > w + 0.5:
+                    problems.append(f"{tag}: note {i} leaves the screen ({l:.0f}..{rt:.0f})")
+            if r["pre"] or any(o < 0.99 for o in r["op"]):
+                problems.append(f"{tag}: notes that have been scrolled past are still off the wall (pre {r['pre']}, opacity {r['op']})")
+            if w <= 430:
+                if max(abs(t) for t in r["tilt"]) > 0.61:
+                    problems.append(f"{tag}: a phone note leans {max(abs(t) for t in r['tilt']):.2f}deg (limit 0.6)")
+                if min(min(row) for row in r["px"]) < 14:
+                    problems.append(f"{tag}: note text under 14px: {r['px']}")
+                for a, b in zip(r["rects"], r["rects"][1:]):
+                    if b[2] < a[3] - 6:
+                        problems.append(f"{tag}: the phone wall is one column, but a note starts at {b[2]:.0f} above the last one's end {a[3]:.0f}")
+            else:
+                if max(abs(t) for t in r["tilt"]) > 2.05 or max(abs(t) for t in r["tilt"]) < 0.5:
+                    problems.append(f"{tag}: tilts should read as hand-pinned, between 0.5 and 2deg: {r['tilt']}")
+            if w >= 1000:
+                tops = [x[2] for x in r["rects"]]
+                if not (max(tops[:3]) - min(tops[:3]) < 120 and tops[6] > max(tops[:6]) and r["rects"][6][1] - r["rects"][6][0] > r["rects"][0][1] - r["rects"][0][0]):
+                    problems.append(f"{tag}: wide wall should be three across, then the form note alone and wider: {tops}")
+            pg.close()
+        assert not problems, "\n".join(problems)
+
+    def test_noticeboard_ink_is_readable_on_the_paper(self, server, pw):
+        for theme in ("night", "morning"):
+            pg = self._open(pw, server, 360, 780)
+            if theme == "morning":
+                pg.evaluate("document.querySelector('#notices').setAttribute('data-theme', 'morning')")
+            self._wall_settled(pg)
+            rows = pg.evaluate("""() => { const n = document.querySelector('#notices .sheet');
+              const bg = getComputedStyle(n).backgroundColor;
+              return ['.sheet__date', 'h3', '.sheet__body', '.sheet__rule', '.sheet__rule span'].map(s => [s, getComputedStyle(n.querySelector(s)).color, bg]); }""")
+            for sel, fg, bg in rows:
+                c = _contrast(_rgb(fg), _rgb(bg))
+                assert c >= 4.5, f"{theme}: {sel} is {c:.2f}:1 on the paper (needs 4.5)"
+            pg.close()
+
+    def test_notes_settle_onto_the_wall_once(self, server, pw):
+        pg = self._open(pw, server, 390, 844)
+        assert pg.evaluate("document.querySelectorAll('#notices .sheet.pre').length") == 7, "notes below the fold wait off the wall until they come into view"
+        pg.evaluate("document.querySelector('#notices .sheet:last-child').scrollIntoView({block: 'center'})")
+        pg.wait_for_timeout(1900)
+        assert pg.evaluate("(() => { const n = document.querySelector('#notices .sheet:last-child'); return !n.classList.contains('pre') && +getComputedStyle(n).opacity > 0.99; })()"), "the note in view has settled"
+        pg.evaluate("window.scrollTo(0, 0)")
+        pg.wait_for_timeout(300)
+        pg.evaluate("document.querySelector('#notices .sheet:last-child').scrollIntoView({block: 'center'})")
+        pg.wait_for_timeout(300)
+        assert pg.evaluate("document.querySelector('#notices .sheet:last-child').classList.contains('pre')") is False, "a note settles once, never again"
+        pg.close()
+
+    def test_noticeboard_and_scene_are_final_and_still_under_reduced_motion(self, server, pw):
+        pg = self._open(pw, server, 390, 844, reduced_motion="reduce")
+        r = pg.evaluate("""() => ({ flat: document.documentElement.classList.contains('flat'),
+          pre: document.querySelectorAll('.sheet.pre').length,
+          op: [...document.querySelectorAll('.sheet')].map(n => +getComputedStyle(n).opacity),
+          td: [...document.querySelectorAll('.sheet')].map(n => getComputedStyle(n).transitionDuration) })""")
+        assert r["flat"] and r["pre"] == 0 and all(o == 1 for o in r["op"]), f"reduced motion shows every note in its final place: {r}"
+        assert all(t in ("0s", "0s, 0s") for t in r["td"]), f"nothing on a note transitions under reduced motion: {r['td']}"
+        pg.evaluate("document.getElementById('scene').scrollIntoView()")
+        pg.wait_for_timeout(500)
+        a = pg.evaluate("""() => ({ you: getComputedStyle(document.getElementById('end-win')).animationName,
+          sway: getComputedStyle(document.querySelector('#scene .sway')).animationName,
+          lift: getComputedStyle(document.querySelector('#scene .lift')).transitionDuration })""")
+        assert a["you"] == "none" and a["sway"] == "none" and a["lift"] in ("0s",), f"the closing scene is still under reduced motion: {a}"
+        pg.close()
+
+    def test_closing_scene_has_one_dark_window_and_the_count_is_one_numeral(self, server, pw):
+        F = manifest()["front"]
+        A = F["ask"]
+        for w, h in ((360, 780), (412, 915), (820, 1180), (1440, 900)):
+            pg = self._open(pw, server, w, h)
+            pg.evaluate("document.getElementById('briefing').scrollIntoView()")
+            pg.wait_for_timeout(300)
+            r = pg.evaluate("""() => { const probe = c => { const d = document.createElement('div'); d.style.color = c; document.body.appendChild(d); const v = getComputedStyle(d).color; d.remove(); return v; };
+              const dark = probe('var(--window-dark)'), you = probe('var(--window-you)');
+              const wins = [...document.querySelectorAll('#end-bldg rect.w, #end-bldg #end-win')];
+              const darkOnes = wins.filter(r => getComputedStyle(r).fill === dark);
+              const win = document.getElementById('end-win'), sc = document.getElementById('scene').getBoundingClientRect(), form = document.querySelector('#briefing .ask__in').getBoundingClientRect();
+              const n = document.querySelector('.fig--you .fig__n'), ncs = getComputedStyle(n);
+              const others = [...document.querySelectorAll('.fig:not(.fig--you)')].map(f => { const b = f.getBoundingClientRect(); return [getComputedStyle(f).display, Math.round(b.top), parseFloat(getComputedStyle(f.querySelector('.fig__n')).fontSize)]; });
+              return { wins: wins.length, dark: darkOnes.length, darkId: darkOnes[0] && darkOnes[0].id, outlined: getComputedStyle(win).stroke === you,
+                cap: document.getElementById('scene-cap').textContent, aria: document.getElementById('end-bldg').getAttribute('aria-label'),
+                role: document.getElementById('end-bldg').getAttribute('role'), sc: [sc.left, sc.right, sc.top, sc.bottom], form: [form.left, form.right, form.top, form.bottom],
+                numeral: { size: parseFloat(ncs.fontSize), color: ncs.color, text: n.textContent }, you, others, sx: document.documentElement.scrollWidth - innerWidth }; }""")
+            tag = f"{w}x{h}"
+            assert r["wins"] >= 100 and r["dark"] == 1 and r["darkId"] == "end-win" and r["outlined"], f"{tag}: every window lit but one, and that one dark and outlined in ochre: {r['wins']} windows, {r['dark']} dark"
+            assert r["cap"] == A["sceneCaption"] and r["aria"] == A["sceneAria"] and r["role"] == "img", f"{tag}: the scene says what the manifest says"
+            assert r["numeral"]["text"] == "1" and r["numeral"]["size"] >= 150 and r["numeral"]["color"] == r["you"], f"{tag}: '1 human' is one oversized ochre numeral: {r['numeral']}"
+            assert r["sx"] <= 0, f"{tag}: scrolls sideways by {r['sx']}px"
+            if w < 760:
+                assert all(o[0] == "none" for o in r["others"]), f"{tag}: the phone's closing band says only '1 human': {r['others']}"
+                assert r["sc"][3] <= r["form"][2] + 2, f"{tag}: on a phone the building is above the form {r['sc']} {r['form']}"
+            else:
+                assert all(o[0] != "none" for o in r["others"]) and len({o[1] for o in r["others"]}) == 1 and all(o[2] < 20 for o in r["others"]), f"{tag}: the other counts are one quiet row under the numeral: {r['others']}"
+            if w >= 900:
+                assert r["sc"][1] <= r["form"][0] + 2, f"{tag}: on a wide screen the building stands beside the form {r['sc']} {r['form']}"
+            pg.close()
+
+    def test_signup_lights_the_window_and_a_failure_does_not(self, server, pw):
+        A = manifest()["front"]["ask"]
+        for w, h in ((360, 780), (1440, 900)):
+            for status in (201, 500):
+                pg = self._open(pw, server, w, h)
+                self._stub_briefing(pg, status)
+                pg.evaluate("document.getElementById('briefing').scrollIntoView()")
+                pg.fill("#briefing input[type=email]", "someone@example.com")
+                pg.click("#briefing button[type=submit]")
+                if status == 201:
+                    pg.wait_for_selector("#scene.is-lit", timeout=4000)
+                    r = pg.evaluate("""() => { const d = document.createElement('div'); d.style.color = 'var(--window-you)'; document.body.appendChild(d); const you = getComputedStyle(d).color; d.remove();
+                      const st = (window.G33Sky ? G33Sky.stats() : []).filter(s => s.host === 'end')[0];
+                      return { fill: getComputedStyle(document.getElementById('end-win')).fill, you, form: !!document.getElementById('ask-form'),
+                        cap: document.getElementById('scene-cap').textContent, aria: document.getElementById('end-bldg').getAttribute('aria-label'),
+                        emit: st ? st.emitters : -1, down: document.getElementById('scene').classList.contains('is-down') }; }""")
+                    assert r["fill"] == r["you"] and r["down"] and not r["form"], f"{w}: the window lights in your colour and the form is replaced: {r}"
+                    assert r["cap"] == A["sceneLit"] and r["aria"] == A["sceneLitAria"], f"{w}: the scene says it is lit: {r}"
+                    assert r["emit"] >= 1, f"{w}: the lit window is a spark emitter in the ending's sky (stats: {r['emit']})"
+                    assert A["done"] in pg.inner_text("#briefing")
+                else:
+                    pg.wait_for_timeout(1500)
+                    r = pg.evaluate("({ lit: document.getElementById('scene').classList.contains('is-lit'), down: document.getElementById('scene').classList.contains('is-down'), form: !!document.getElementById('ask-form'), on: !document.querySelector('#ask-form button').disabled })")
+                    assert not r["lit"] and not r["down"] and r["form"] and r["on"], f"{w}: a failed post leaves the window dark and the form ready: {r}"
+                    assert A["error"] in pg.inner_text("#briefing") or "no" in pg.inner_text("#briefing")
+                pg.close()
+
+    def test_signup_just_lights_the_window_under_reduced_motion(self, server, pw):
+        pg = self._open(pw, server, 390, 844, reduced_motion="reduce")
+        self._stub_briefing(pg)
+        pg.evaluate("document.getElementById('briefing').scrollIntoView()")
+        pg.fill("#briefing input[type=email]", "someone@example.com")
+        pg.click("#briefing button[type=submit]")
+        pg.wait_for_selector("#scene.is-lit", timeout=500)
+        assert pg.evaluate("document.querySelectorAll('canvas.g33-sky--sparks').length") == 0, "no sparks under reduced motion"
+        pg.close()
+
+    def test_console_greeting_and_tab_titles(self, server, pw):
+        F = manifest()["front"]
+        D = F["delights"]
+        pg = pw.new_page(viewport={"width": 1440, "height": 900})
+        logs = []
+        pg.on("console", lambda m: logs.append(m.text))
+        pg.goto(server)
+        pg.wait_for_selector("html.ready")
+        assert any(D["console"]["hi"] in t and D["console"]["line"] in t for t in logs), f"the console greeting is missing: {logs[:3]}"
+        assert pg.title() == F["title"]
+        for f in F["flagships"][:3]:
+            pg.evaluate(f"document.getElementById('f-{f['id']}').scrollIntoView()")
+            pg.wait_for_function(f"document.title === {json.dumps(D['titles'][f['id']])}", timeout=4000)
+        pg.evaluate("window.scrollTo(0, 0)")
+        pg.wait_for_function(f"document.title === {json.dumps(F['title'])}", timeout=4000)
+        # the tab is hidden: the crane holds your floor; back again: the title comes back (the one for where you are)
+        pg.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }")
+        assert pg.title() == D["away"]
+        pg.evaluate("() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }")
+        assert pg.title() == F["title"]
+        pg.close()
+
+    def _idle_page(self, pw, server, w, h, **kw):
+        """A page on a fake clock, parked at the first scroll position where Crank's line finds a free corner and has spoken."""
+        D = manifest()["front"]["delights"]["crank"]
+        for y in (0, 700, 1400, 2800, 4200, 5600, 7000):
+            pg = pw.new_page(viewport={"width": w, "height": h}, **kw)
+            pg.clock.install()
+            pg.goto(server)
+            pg.wait_for_selector("html.ready")
+            pg.evaluate(f"window.scrollTo(0, {y})")
+            pg.clock.run_for(300)
+            pg.clock.fast_forward((D["afterSeconds"] - 5) * 1000)
+            pg.clock.run_for(300)
+            assert pg.locator(".crank").is_hidden(), "Crank waits out the full quiet stretch"
+            pg.clock.fast_forward(6000)
+            pg.clock.run_for(300)
+            if pg.locator(".crank").is_visible():
+                return pg, y
+            pg.close()
+        pytest.fail("Crank's line found no free corner at any of seven scroll positions")
+
+    def test_crank_idle_line_speaks_once_never_covers_text_and_never_scrolls_by_itself(self, server, pw):
+        D = manifest()["front"]["delights"]["crank"]
+        for w, h in ((412, 915), (1440, 900)):
+            pg, y = self._idle_page(pw, server, w, h)
+            r = pg.evaluate("""() => { const c = document.querySelector('.crank'), b = c.getBoundingClientRect(), tw = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT), rg = document.createRange(); let over = 0, tn;
+              while ((tn = tw.nextNode())) { if (!/\\S/.test(tn.nodeValue)) continue; rg.selectNodeContents(tn); for (const q of rg.getClientRects()) if (q.width && q.height && q.bottom > b.top && q.top < b.bottom && q.right > b.left && q.left < b.right) over++; }
+              return { text: c.textContent, on: c.classList.contains('is-on'), box: [b.left, b.top, b.right, b.bottom], over, y: scrollY, vw: innerWidth, vh: innerHeight, once: sessionStorage.getItem('front.crank') }; }""")
+            assert D["line"] in r["text"] and r["on"], f"{w}: the line is up: {r}"
+            assert r["over"] == 0, f"{w}: Crank's line covers {r['over']} lines of text"
+            assert r["box"][0] >= 0 and r["box"][2] <= w and r["box"][3] <= h and r["box"][1] >= 0, f"{w}: the line is on screen {r['box']}"
+            assert r["y"] == y, f"{w}: it scrolled the page by itself ({y} to {r['y']})"
+            assert r["once"] == "1", f"{w}: once a visit is remembered"
+            y0 = r["y"]
+            pg.click(".crank__go")
+            pg.wait_for_function(f"scrollY > {y0} + 80", timeout=4000)
+            pg.clock.run_for(600)
+            assert pg.locator(".crank").is_hidden(), f"{w}: pressing it scrolls on and puts it away"
+            pg.clock.fast_forward(180000)
+            pg.clock.run_for(300)
+            assert pg.locator(".crank").is_hidden(), f"{w}: it speaks once a visit, never again"
+            pg.close()
+
+    def test_crank_idle_line_can_be_dismissed_and_jumps_at_once_under_reduced_motion(self, server, pw):
+        pg, y = self._idle_page(pw, server, 1440, 900)
+        pg.click(".crank__x")
+        pg.clock.run_for(600)
+        assert pg.locator(".crank").is_hidden() and pg.evaluate("scrollY") == y, "dismissing it puts it away and moves nothing"
+        pg.close()
+        pg, y = self._idle_page(pw, server, 1440, 900, reduced_motion="reduce")
+        assert pg.evaluate("scrollY") == y
+        pg.click(".crank__go")
+        assert pg.evaluate("scrollY") > y + 80, "under reduced motion the jump is instant, not a glide"
+        pg.close()
+
+
+    def test_demo_poster_waits_until_the_frame_is_near(self, server, pw):
+        """The poster is a request of its own, and the frame sits several screens down: at first paint the video has no poster
+        yet (it is parked in data-poster), and scrolling to within a screen of it sets the real one."""
+        v = manifest()["front"]["flagships"][4]["piece"]["video"]
+        pg = self._open(pw, server, 360, 780)
+        r = pg.evaluate("() => { const e = document.querySelector('.demo video'); return { attr: e.getAttribute('poster'), parked: e.dataset.poster || '' }; }")
+        assert r["attr"] is None and r["parked"] == v["poster"], f"the poster is requested at first paint: {r}"
+        pg.evaluate("document.querySelector('.demo').scrollIntoView({block: 'center'})")
+        pg.wait_for_timeout(400)
+        r = pg.evaluate("() => { const e = document.querySelector('.demo video'); return { poster: e.poster, parked: e.dataset.poster || '' }; }")
+        assert r["poster"] == v["poster"] and not r["parked"], f"the poster never arrived near the frame: {r}"
+        pg.close()
 
     # ---- the shelf
 

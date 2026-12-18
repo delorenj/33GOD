@@ -3,15 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>33GOD · A company, staffed by agents</title>
+<title>33GOD · A tour of the building</title>
 <meta name="description" content="33GOD is a building with one window per component. Scroll down it for a tour of the company: the agents, the bus, the clock, the voice. In development.">
 <!-- Preview build: keep it out of search until launch. -->
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#141714">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%23141714'/%3E%3Cpath fill='%23e3e8e3' d='M11 1.5A5.25 5.25 0 0 0 11 12ZM11 12a5.25 5.25 0 0 0 0 10.5ZM13 1.5A5.25 5.25 0 0 1 13 12Z'/%3E%3Cpath fill='%23d8b36e' d='M13 12a5.25 5.25 0 0 1 0 10.5Z'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:ital,wght@0,200..800;1,200..800&family=Atkinson+Hyperlegible+Next:ital,wght@0,200..800;1,200..800&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap">
+<!-- The one raw colour outside a token block: the page's own ground (--stage-ground), so the first paint, before any
+     stylesheet has landed, is the page and not the browser's white. -->
+<style>html{background:#141714}</style>
+<link rel="canonical" href="https://33god.delo.sh/tour.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="33GOD">
+<meta property="og:url" content="https://33god.delo.sh/tour.html">
+<meta property="og:title" content="33GOD · A tour of the building">
+<meta property="og:description" content="33GOD is a building with one window per component. Scroll down it for a tour of the company: the agents, the bus, the clock, the voice. In development.">
+<meta property="og:image" content="https://33god.delo.sh/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A lit office tower against a dark sky, under the headline: A company built out of agents.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+/* Ask for both files now, not when overnight.js has downloaded and run (its getJSON takes these promises over, once each). */
+window.__pre = { 'manifest.json': fetch('manifest.json', { cache: 'no-cache' }), 'score.json': fetch('score.json', { cache: 'no-cache' }) };
+Object.keys(window.__pre).forEach(function (k) { window.__pre[k].catch(function () {}); });
+</script>
+<link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="ds/tokens.css">
 <link rel="stylesheet" href="ds/bundle.css">
 <link rel="stylesheet" href="overnight.css">
@@ -73,8 +93,8 @@
 <div id="root">
   <noscript>
     <div class="noscript">
-      <h1>A company, staffed by agents.</h1>
-      <p>33GOD is a building with one window per component, and this page is a tour of it. The tour needs JavaScript to run.</p>
+      <h1>A company built out of agents.</h1>
+      <p>33GOD is a company staffed by AI agents and run by one human. This tour draws itself with JavaScript, and yours is off. Every word in it lives in <a href="manifest.json">/manifest.json</a> if you'd like to read it raw.</p>
     </div>
   </noscript>
 </div>

@@ -80,7 +80,7 @@
   --stage-ground: #ebefec;
   --stage-ink: #1a201b;
   --stage-ink-2: #454d46;
-  --stage-ink-3: #606761;
+  --stage-ink-3: #555c56;  /* was #606761: 4.4:1 on the tour's tinted morning cards; 4.7:1 or better on every morning surface now */
   --stage-rule: #d1d7d2;
   --facade: #1a201b;
   --facade-edge: #454d46;

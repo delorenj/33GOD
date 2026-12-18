@@ -1119,7 +1119,7 @@
     catch (e) { var p = document.createElement('p'); p.className = 'noscript'; p.textContent = 'The scene manifest did not load (' + err.message + ').'; root.appendChild(p); }
   }
   function getJSON(src) {
-    return fetch(src, { cache: 'no-cache' })
+    return (window.__pre && window.__pre[src] || fetch(src, { cache: 'no-cache' }))  /* tour.html's head starts both fetches before any script has loaded */
       .then(function (r) { if (!r.ok) throw new Error(src + ': ' + r.status); return r.text(); })
       .then(function (text) { try { return JSON.parse(text); } catch (e) { throw parseFailure(src, text, e); } });
   }

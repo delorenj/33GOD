@@ -46,7 +46,7 @@
     var s = M.site;
     var nav = F.flagships.map(function (f) {
       return '<a class="f-' + f.id + '" href="#f-' + f.id + '" title="' + esc(f.num + ' ' + f.name) + '" aria-label="' + esc(f.name) + '">' +
-        ic(f.icon) + '<span class="l">' + esc(f.name) + '</span><span class="s">' + esc(f.short) + '</span></a>';
+        ic(f.icon) + '<span class="l">' + esc(f.name) + '</span><span class="s"><span>' + esc(f.short) + '</span></span></a>';
     }).join('');
     var bars = F.flagships.map(function (f) { return '<i class="f-' + f.id + '"></i>'; }).join('');
     return '<header class="hdr" id="hdr"><div class="hdr__in">' +
@@ -163,7 +163,7 @@
     var pct = function (x) { return (Math.round(x * 10000) / 100) + '%'; };
     var box = '--ar:' + c[2] + ' / ' + c[3] + ';--vw:' + pct(W / c[2]) + ';--vh:' + pct(H / c[3]) + ';--vx:' + pct(-c[0] / c[2]) + ';--vy:' + pct(-c[1] / c[3]);
     return '<figure class="demo" id="video-f-' + esc(id) + '"><div class="demo__frame" style="' + box + '">' +
-      '<video muted loop playsinline preload="none" disablepictureinpicture poster="' + esc(v.poster) + '" aria-label="' + esc(v.label) + '">' +
+      '<video muted loop playsinline preload="none" disablepictureinpicture data-poster="' + esc(v.poster) + '" aria-label="' + esc(v.label) + '">' +
       '<source src="' + esc(v.src) + '" type="video/mp4"></video>' +
       '<span class="demo__tag">' + esc(v.tag) + '</span>' +
       '<button class="demo__play" type="button" aria-label="' + esc(v.play) + '" data-play="' + esc(v.play) + '" data-pause="' + esc(v.pause) + '">' +
@@ -181,7 +181,9 @@
       f.id === 'flume' ? ' data-ticks="' + f.piece.pipeline.length + '" data-tick-sel=".pipe li"' :
         f.id === 'holocene-auto' ? ' data-ticks="' + (f.piece.standup.length - 1) + '" data-tick-sel=".standup li:not(.ahead)"' : '';
     var morning = f.id === 'holocene-auto';
-    return '<section class="ex f-' + f.id + '" id="f-' + f.id + '" data-flag="' + f.id + '" data-steps="3"' + ticks + (morning ? ' data-theme="morning"' : '') + ' aria-labelledby="h-' + f.id + '">' +
+    /* from 1100px every second exhibit (F-02, F-04) mirrors the layout, the piece on the left: front.css reads data-side */
+    var side = i % 2 === 1 ? ' data-side="left"' : '';
+    return '<section class="ex f-' + f.id + '" id="f-' + f.id + '" data-flag="' + f.id + '" data-steps="3"' + ticks + side + (morning ? ' data-theme="morning"' : '') + ' aria-labelledby="h-' + f.id + '">' +
       '<div class="ex__stage"><div class="ex__in">' +
       '<div class="ex__copy"><div class="ex__badge"><span class="ex__icon">' + ic(f.icon) + '</span><span class="ex__meta"><span class="ex__num">' + esc(f.num) + '</span><span class="kicker">' + esc(f.kicker) + '</span></span></div>' +
       '<h2 id="h-' + f.id + '">' + esc(f.headline) + ' <em>' + esc(f.headlineTurn) + '</em></h2>' +
@@ -230,10 +232,36 @@
       '<p class="you"><span class="dept__ic">' + ic('user') + '</span><b>' + esc(c.you.label) + '</b><span>' + esc(c.you.line) + '</span></p></div></section>';
   }
 
+  /* The noticeboard: seven true notes pinned to the wall by the lifts. Every word is front.notices; the look of a sheet (its tilt, its
+     width, how far it hangs below its neighbour, where its pin goes) is a pure function of the note's place in the list, so the wall is
+     the same on every visit. A note with a tape corner is every third one. The last note hands off to the form, so it hangs straight. */
+  function notices() {
+    var N = F.notices; if (!N || !N.items || !N.items.length) return '';
+    var last = N.items.length - 1;
+    var notes = N.items.map(function (n, i) {
+      var r = rng(61 + i * 29);
+      var tilt = (i % 2 ? 1 : -1) * (i === last ? 0.4 + r() * 0.4 : 0.8 + r() * 1.2);
+      var w = i === last ? 100 : 88 + Math.floor(r() * 13), lift = i === last ? 0 : Math.floor(r() * 30), px = 34 + Math.floor(r() * 32);
+      var tape = i % 3 === 1;
+      var style = '--tilt:' + tilt.toFixed(2) + 'deg;--w:' + w + '%;--lift:' + lift + 'px;--pin-x:' + px + '%;--i:' + i;
+      return '<li class="sheet' + (tape ? ' sheet--tape' : '') + (i === last ? ' sheet--last' : '') + '" data-acc="' + esc(n.pin) + '" style="' + style + '">' +
+        '<i class="sheet__pin" aria-hidden="true"></i>' + (tape ? '<i class="sheet__tape" aria-hidden="true"></i>' : '') +
+        '<time class="sheet__date" datetime="' + esc(n.on) + '">' + esc(n.stamp) + '</time>' +
+        '<h3>' + esc(n.title) + '</h3><p class="sheet__body">' + esc(n.body) + '</p>' +
+        '<p class="sheet__rule"><span>' + esc(t(N.ruleLabel, { date: n.since })) + '</span> ' + esc(n.rule) + '</p></li>';
+    }).join('');
+    return '<section class="board" id="notices" aria-labelledby="notices-h"><div class="board__in">' +
+      '<p class="kicker">' + esc(N.kicker) + '</p><h2 id="notices-h">' + esc(N.title) + '</h2><p class="board__line">' + esc(N.line) + '</p>' +
+      '<ul class="wall" aria-label="' + esc(N.aria) + '">' + notes + '</ul></div></section>';
+  }
+
+  /* The ending is one scene under one sky (.end): the count, then the ask. "1 human" is the numeral, first in the list and set huge;
+     the registry counts are one quiet row under it (their short names; the long labels stay in the manifest). */
   function well() {
     var w = F.well;
-    var figs = F.stats.map(function (x) {
-      return '<div class="fig' + (x.you ? ' fig--you' : '') + '"><span class="fig__ic">' + ic(x.icon) + '</span><dt>' + esc(x.n) + '</dt><dd>' + esc(x.label) + '</dd></div>';
+    /* a dl group is a dt and a dd and nothing else, so the icon sits inside the dt (aria-hidden, it adds no words to the term) */
+    var figs = F.stats.slice().sort(function (a, b) { return (b.you ? 1 : 0) - (a.you ? 1 : 0); }).map(function (x) {
+      return '<div class="fig' + (x.you ? ' fig--you' : '') + '"><dt><span class="fig__ic">' + ic(x.icon) + '</span><span class="fig__n">' + esc(x.n) + '</span></dt><dd>' + esc(x.you ? x.label : x.short) + '</dd></div>';
     }).join('');
     return '<section class="well" id="counts" aria-labelledby="well-h"><p class="kicker">' + esc(w.kicker) + '</p><h2 id="well-h">' + esc(w.title) + '</h2>' +
       '<dl class="figs">' + figs + '</dl><p class="note">' + esc(w.stamp) + '</p></section>';
@@ -241,20 +269,24 @@
 
   function ask() {
     var a = F.ask;
-    return '<section class="ask" id="briefing" aria-labelledby="ask-h"><div class="ask__in">' +
+    return '<section class="ask" id="briefing" aria-labelledby="ask-h"><div class="ask__grid">' +
+      '<figure class="scene" id="scene">' +
+      '<svg class="scene__art" id="end-bldg" viewBox="0 0 320 358" role="img" aria-label="' + esc(a.sceneAria) + '"></svg>' +
+      '<figcaption id="scene-cap">' + esc(a.sceneCaption) + '</figcaption></figure>' +
+      '<div class="ask__in">' +
       '<p class="kicker">' + esc(a.kicker) + '</p><h2 id="ask-h">' + esc(a.title) + '</h2><p class="ask__line">' + esc(a.line) + '</p>' +
       '<div id="ask-live" aria-live="polite"><form id="ask-form"><label class="sr" for="em">' + esc(a.label) + '</label>' +
       '<input id="em" type="email" required placeholder="' + esc(a.placeholder) + '" autocomplete="email">' +
       '<input class="hp" type="text" name="_hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
       '<button class="btn" type="submit">' + esc(a.button) + '</button></form>' +
       '<p class="note">' + esc(a.note) + '</p></div>' +
-      '<a class="textlink" href="' + esc(t(a.watchHref)) + '" target="_blank" rel="noopener">' + esc(a.watch) + ' ' + ic('right') + '</a></div></section>';
+      '<a class="textlink" href="' + esc(t(a.watchHref)) + '" target="_blank" rel="noopener">' + esc(a.watch) + ' ' + ic('right') + '</a></div></div></section>';
   }
 
   function footer() {
     var f = M.site.footer, ff = F.footer;
     return '<footer class="foot"><a class="brand" href="#top" aria-label="' + esc(F.aria.home) + '"><svg aria-hidden="true"><use href="#mark"/></svg><b>' + esc(M.site.name) + '</b></a>' +
-      '<span class="foot__by">' + esc(f.byline) + ' · <a href="' + esc(f.link.href) + '">' + esc(f.link.label) + '</a></span>' +
+      '<span class="foot__by"><span>' + esc(f.byline) + ' <i class="dot" aria-hidden="true">·</i></span><a href="' + esc(f.link.href) + '">' + esc(f.link.label) + '</a></span>' +
       '<nav class="foot__nav" aria-label="' + esc(F.aria.more) + '"><a class="flink" href="tour.html">' + esc(t(ff.tour)) + ' ' + ic('right') + '</a>' +
       '<a class="flink" href="' + esc(M.site.viewSimulationHref) + '" target="_blank" rel="noopener">' + esc(t(ff.simulation)) + ' ' + ic('right') + '</a></nav>' +
       '<span class="foot__c">' + esc(f.colophon) + '</span></footer>';
@@ -292,6 +324,54 @@
       svgEl('rect', lw, hb);
     }
     svgEl('path', { d: 'M0 282H360', stroke: 'var(--stage-rule)', 'stroke-width': 2, 'data-sky-horizon': '' }, hb);
+  }
+
+  /* The ending's building: the hero's twelve floors of eight windows, every one of them lit, and on the crane's hook a thirteenth floor
+     with one dark window outlined in ochre (#end-win). It is yours. lightYou() (below) lowers the floor and lights the window when the
+     sign-up goes through. Colours are tokens; the ground line (data-sky-horizon) is the horizon of the sky behind the whole ending. */
+  function closingArt() {
+    var a = document.getElementById('end-bldg'); if (!a) return;
+    var r = rng(77), BX = 66, BW = 188, BY = 84, GY = 350;
+    var accs = [FLAG_COLOUR.pjangler, FLAG_COLOUR.gateway, FLAG_COLOUR.heyma, FLAG_COLOUR.flume, FLAG_COLOUR['holocene-auto']];
+    var defs = svgEl('defs', {}, a), cp = svgEl('clipPath', { id: 'end-clip' }, defs);
+    svgEl('rect', { x: 0, y: 18, width: 320, height: 340 }, cp);
+    /* a block of the old city on the left, then the crane's mast on the right */
+    svgEl('rect', { x: 6, y: 262, width: 48, height: 88, fill: 'var(--facade)', stroke: 'var(--facade-edge)' }, a);
+    svgEl('rect', { x: 17, y: 240, width: 26, height: 24, fill: 'var(--facade)', stroke: 'var(--facade-edge)' }, a);
+    [[14, 276], [30, 296], [38, 322], [22, 250]].forEach(function (w) {
+      svgEl('rect', { x: w[0], y: w[1], width: 7, height: 5, fill: 'var(--window-working)', opacity: '.5', 'data-sky-emit': '.3' }, a);
+    });
+    var crane = svgEl('g', { stroke: 'var(--g33-line-strong)', fill: 'none', 'stroke-width': 2 }, a);
+    svgEl('path', { d: 'M268 350V12M280 350V12' }, crane);
+    var lat = 'M268 350';
+    for (var ly = 350; ly > 60; ly -= 48) lat += 'l12-24l-12-24';
+    svgEl('path', { d: lat, 'stroke-width': 1 }, crane);
+    svgEl('path', { d: 'M64 12H296M64 20H262M268 12l6-12 6 12', 'stroke-width': 1.5 }, crane);
+    svgEl('rect', { x: 284, y: 12, width: 12, height: 10, fill: 'var(--g33-line-strong)', stroke: 'none' }, crane);
+    svgEl('rect', { x: 154, y: 12, width: 12, height: 6, fill: 'var(--g33-line-strong)', stroke: 'none' }, crane);
+    /* the twelve floors: every window lit, no two quite alike */
+    svgEl('rect', { x: BX, y: BY, width: BW, height: GY - BY, fill: 'var(--facade)', stroke: 'var(--facade-edge)' }, a);
+    for (var f = 0; f < 12; f++) for (var c = 0; c < 8; c++) {
+      var v = r(), x = 77 + c * 21.5, y = 94 + f * 20;
+      var fill = v < 0.5 ? 'var(--window-lit)' : v < 0.68 ? 'var(--window-working)' : v < 0.8 ? 'var(--window-shipped)' : accs[Math.floor(r() * accs.length)];
+      var lw = { 'class': 'w', x: x, y: y, width: 14, height: 10, rx: 1, fill: fill, opacity: (0.62 + r() * 0.34).toFixed(2) };
+      if ((f * 8 + c) % 7 === 3) lw['data-sky-emit'] = '.35';
+      svgEl('rect', lw, a);
+    }
+    svgEl('rect', { 'class': 'door', x: 150, y: 328, width: 20, height: 22, rx: 1, fill: 'var(--window-lit)', opacity: '.42' }, a);
+    /* the thirteenth floor, hanging from the crane: the clip stops the cable at the jib, so it can be as long as the floor is low */
+    var clip = svgEl('g', { 'clip-path': 'url(#end-clip)' }, a);
+    var lift = svgEl('g', { 'class': 'lift' }, clip), sway = svgEl('g', { 'class': 'sway' }, lift);
+    svgEl('path', { d: 'M160 -40V28', stroke: 'var(--g33-line-strong)', 'stroke-width': 1.5, fill: 'none' }, sway);
+    svgEl('path', { d: 'M160 28L74 44M160 28L246 44', stroke: 'var(--window-you)', 'stroke-width': 1.2, fill: 'none' }, sway);
+    svgEl('circle', { cx: 160, cy: 28, r: 3, fill: 'var(--window-you)' }, sway);
+    svgEl('rect', { x: BX, y: 44, width: BW, height: 22, rx: 2, fill: 'var(--facade)', stroke: 'var(--window-you)', 'stroke-width': 1.5 }, sway);
+    [76, 98, 120, 186, 208, 230].forEach(function (wx) {
+      svgEl('rect', { 'class': 'w', x: wx, y: 50, width: 14, height: 10, rx: 1, fill: 'var(--window-lit)', opacity: '.86' }, sway);
+    });
+    svgEl('rect', { 'class': 'scene__halo', x: 144, y: 45, width: 32, height: 20, rx: 3, fill: 'var(--window-you)' }, sway);
+    svgEl('rect', { 'class': 'scene__you', id: 'end-win', x: 147, y: 48, width: 26, height: 14, rx: 1.5, fill: 'var(--window-dark)', stroke: 'var(--window-you)', 'stroke-width': 1.5 }, sway);
+    svgEl('path', { d: 'M0 350H320', stroke: 'var(--stage-rule)', 'stroke-width': 2, 'data-sky-horizon': '' }, a);
   }
 
   /* PJangler: twelve floors, a crane, and the thirteenth floor on its sling. */
@@ -372,6 +452,9 @@
     });
     var pj = document.querySelector('.pj__sky');
     if (pj) S.mount(pj, { seed: 9, density: 380, max: 90, pointer: false });
+    /* the ending is one sky: its ground line is the closing building's, a quiet city stands on it, and the window you light sends sparks up (lightYou) */
+    var end = document.getElementById('end');
+    if (end) endField = S.mount(end, { seed: 55, density: 760, max: 200, skyline: 1, meteors: 2, motes: 3, fade: function () { return [110, 0, 0, 0]; } });
   }
 
   function waves() {
@@ -404,8 +487,17 @@
       geo[i] = { top: r.top + sy, h: r.height, run: ex.offsetHeight - ex.firstElementChild.offsetHeight, pc: pr.top + sy + pr.height / 2 };
     });
     if (window.G33Sky) window.G33Sky.place();
+    navFade();
     dirty = true;
     req();
+  }
+
+  /* the flagship strip scrolls on a phone: fade the edge that has more behind it (CSS reads .is-l / .is-r) */
+  function navFade() {
+    if (!navEl) return;
+    var max = navEl.scrollWidth - navEl.clientWidth, x = navEl.scrollLeft;
+    navEl.classList.toggle('is-l', max > 1 && x > 8);
+    navEl.classList.toggle('is-r', max > 1 && x < max - 8);
   }
 
   /* Pin an exhibit only if its whole stage fits the visible height. The stage is measured unpinned, so the answer
@@ -442,7 +534,7 @@
       else txt = step > 1 ? st.grown : st.scouting;
       s.textContent = txt;
       var w = n === 1 ? (step > 0 ? 4 : 46) : n === 2 ? (step > 0 ? 66 : 88) : n === 3 ? 100 : n === 4 ? 62 : step > 1 ? 100 : 0;
-      li.querySelector('.meter i').style.width = w + '%';
+      li.querySelector('.meter i').style.transform = 'scaleX(' + (w / 100) + ')';
     });
     ex.querySelectorAll('.gw__wires path').forEach(function (p) {
       var n = +p.dataset.w, on = step === 0 ? 1 : 2;
@@ -451,7 +543,7 @@
     });
   }
 
-  var ticking = false, lastActive = -2, lastY = -1, lastVh = -1, saveT = 0, barF = [];
+  var ticking = false, lastActive = -2, lastY = -1, lastVh = -1, saveT = 0, navT = 0, barF = [];
   function req() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
 
   /* the scroll position is remembered for a reload, but only once scrolling settles: a storage write per frame is a main-thread stall */
@@ -497,13 +589,21 @@
     });
     if (active !== lastActive) {
       lastActive = active;
+      syncTitle();
       navs.forEach(function (a, i) { if (i === active) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
-      /* a phone's flagship strip may scroll sideways: keep the current one in view (never the page) */
+      /* a phone's flagship strip may scroll sideways: keep the current one in view (never the page). Its name grows out of its icon over
+         .35s, so it is centred once now and once more when it has finished growing. */
       var cur = navs[active];
-      if (cur && navEl && navEl.scrollWidth > navEl.clientWidth + 1) {
-        var to = cur.offsetLeft - (navEl.clientWidth - cur.offsetWidth) / 2;
-        try { navEl.scrollTo({ left: to, behavior: flat ? 'auto' : 'smooth' }); } catch (e) { navEl.scrollLeft = to; }
+      if (cur && navEl) {
+        var centre = function () {
+          if (navEl.scrollWidth <= navEl.clientWidth + 1) return;
+          var to = cur.offsetLeft + cur.offsetWidth / 2 - navEl.clientWidth / 2;
+          try { navEl.scrollTo({ left: to, behavior: flat ? 'auto' : 'smooth' }); } catch (e) { navEl.scrollLeft = to; }
+        };
+        centre();
+        if (!flat) { clearTimeout(navT); navT = setTimeout(function () { if (navs[lastActive] === cur) centre(); navFade(); }, 380); }
       }
+      navFade();
     }
     if (!saveT) saveT = setTimeout(save, 250);
   }
@@ -522,8 +622,135 @@
     return true;
   }
 
+  /* ---------- the notes settle, the window lights, and a few small delights (every word is front.notices, front.ask or front.delights) ---------- */
+  var endField = null;
+
+  /* A note below the fold is laid a little off the wall (.pre) and settles onto its pin when it scrolls into view, once. A note that is
+     already in view, a page with no IntersectionObserver and reduced motion never get .pre, so there is no state to wait for. */
+  function settleNotes() {
+    var notes = [].slice.call(document.querySelectorAll('.sheet'));
+    if (flat || !window.IntersectionObserver || !notes.length) return;
+    var vh = innerHeight;
+    notes.forEach(function (n) { if (n.getBoundingClientRect().top > vh * 0.92) n.classList.add('pre'); });
+    var io = new IntersectionObserver(function (es) {
+      var k = 0;
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var n = e.target;
+        n.style.transitionDelay = (k++ * 110) + 'ms';
+        n.classList.remove('pre');
+        io.unobserve(n);
+        setTimeout(function () { n.style.transitionDelay = ''; }, 1600);   /* the stagger is for arriving only, not for the hover after */
+      });
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.06 });
+    notes.forEach(function (n) { if (n.classList.contains('pre')) io.observe(n); });
+  }
+
+  /* The sign-up went through: the thirteenth floor comes down onto the roof, then its window lights in your colour and, where the sky
+     is live, throws sparks for a moment. Reduced motion skips the walk and just lights it. */
+  function lightYou() {
+    var sc = document.getElementById('scene'); if (!sc || sc.classList.contains('is-lit')) return;
+    var A = F.ask, win = document.getElementById('end-win'), cap = document.getElementById('scene-cap'), art = document.getElementById('end-bldg');
+    var land = function () {
+      sc.classList.add('is-lit');
+      if (win) win.setAttribute('data-sky-emit', '6');
+      if (cap && A.sceneLit) cap.textContent = A.sceneLit;
+      if (art && A.sceneLitAria) art.setAttribute('aria-label', A.sceneLitAria);
+      var f = endField;
+      if (f && f.fg && !flat) {
+        try { f.layout(); } catch (e) { return; }
+        var calm = f.o.motes; f.o.motes = 36;
+        setTimeout(function () { f.o.motes = calm; }, 1500);
+      }
+    };
+    sc.classList.add('is-down');
+    if (flat) land(); else setTimeout(land, 860);
+  }
+
+  /* the tab title: the exhibit you are reading, or the crane holding your floor while you are away */
+  function syncTitle() {
+    var D = F.delights; if (!D) { document.title = F.title; return; }
+    var fl = lastActive >= 0 ? F.flagships[lastActive] : null;
+    document.title = document.hidden ? D.away : (fl && D.titles && D.titles[fl.id]) || F.title;
+  }
+
+  /* a console greeting, in the page's own colours (read from the tokens, never written here) */
+  function greet() {
+    var C = F.delights && F.delights.console; if (!C || !window.console || !console.log) return;
+    var cs = getComputedStyle(root), tok = function (n) { return cs.getPropertyValue(n).trim(); };
+    try {
+      console.log('%c' + C.hi + '%c ' + C.line,
+        'font: italic 400 30px/1.3 Newsreader, Georgia, serif; color: ' + tok('--window-you') + ';',
+        'font: 400 13px/1.7 ui-monospace, Menlo, monospace; color: ' + tok('--stage-ink-2') + ';');
+    } catch (e) { /* no console */ }
+  }
+
+  /* Crank, who keeps things moving: after a long quiet stretch (no scroll, pointer or key) above the ending, a small line appears at the
+     bottom of the screen. It is a button to the next section, it can be dismissed, it never scrolls by itself, and it shows once a visit. */
+  function crank() {
+    var C = F.delights && F.delights.crank; if (!C) return;
+    try { if (sessionStorage.getItem('front.crank') === '1') return; } catch (e) { /* private window: once per page load, below */ }
+    var chip = document.createElement('div'), timer = 0, on = false, spent = false, y0 = 0;
+    chip.className = 'crank'; chip.hidden = true;
+    chip.innerHTML = '<button type="button" class="crank__go">' + ic('crank') + '<span>' + esc(C.line) + '</span><span class="sr"> ' + esc(C.go) + '</span></button>' +
+      '<button type="button" class="crank__x" aria-label="' + esc(C.dismiss) + '">' + ic('x') + '</button>';
+    document.body.appendChild(chip);
+    var next = function () {
+      var edge = hdrH() + 40, list = [].slice.call(document.querySelectorAll('main > [id]'));
+      for (var i = 0; i < list.length; i++) if (list[i].getBoundingClientRect().top > edge) return list[i];
+      return null;
+    };
+    var hide = function () {
+      if (!on) return; on = false; chip.classList.remove('is-on');
+      if (flat) chip.hidden = true; else setTimeout(function () { if (!on) chip.hidden = true; }, 420);
+    };
+    /* What "covers content" means: any line of text, or any link, button, field or video, that the box would sit on. Text is measured
+       line by line (a Range over each text node), not by its block: a short line leaves the rest of its row free. */
+    var covers = function (box) {
+      var hit = function (b) { return b.width > 0 && b.height > 0 && b.bottom > box.top && b.top < box.bottom && b.right > box.left && b.left < box.right; };
+      var m = document.querySelector('main'), tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT, null), rg = document.createRange(), tn, i, rs;
+      while ((tn = tw.nextNode())) {
+        if (!/\S/.test(tn.nodeValue) || (tn.parentNode.closest && tn.parentNode.closest('script, style, .sr'))) continue;
+        rg.selectNodeContents(tn); rs = rg.getClientRects();
+        for (i = 0; i < rs.length; i++) if (hit(rs[i])) return true;
+      }
+      var q = m.querySelectorAll('a, button, input, video');
+      for (i = 0; i < q.length; i++) if (hit(q[i].getBoundingClientRect())) return true;
+      return false;
+    };
+    /* The first free spot, scanning the bottom corner then the other, then climbing: the chip never sits on content, even if that means
+       it does not appear at all on a crowded screen. */
+    var place = function () {
+      for (var up = 0; up <= innerHeight * 0.42; up += 28) for (var s = 0; s < 2; s++) {
+        chip.classList.toggle('is-right', s === 1); chip.style.setProperty('--lift', up + 'px');
+        var r = chip.getBoundingClientRect();
+        if (!covers({ left: r.left - 8, right: r.right + 8, top: r.top - 8, bottom: r.bottom + 8 })) return true;
+      }
+      return false;
+    };
+    var show = function () {
+      timer = 0;
+      if (spent || document.hidden) return;
+      var end = document.getElementById('counts'), n = next();
+      if (!n || (end && end.getBoundingClientRect().top < innerHeight * 0.6)) return;
+      chip.hidden = false;
+      if (!place()) { chip.hidden = true; return; }
+      spent = true; y0 = scrollY; chip._to = n.id;
+      try { sessionStorage.setItem('front.crank', '1'); } catch (e) { /* once per load, then */ }
+      requestAnimationFrame(function () { requestAnimationFrame(function () { on = true; chip.classList.add('is-on'); }); });
+    };
+    var again = function () { if (spent) return; clearTimeout(timer); timer = setTimeout(show, (+C.afterSeconds || 25) * 1000); };
+    ['scroll', 'pointermove', 'pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(function (ev) { addEventListener(ev, again, { passive: true }); });
+    addEventListener('scroll', function () { if (on && Math.abs(scrollY - y0) > 12) hide(); }, { passive: true });
+    addEventListener('keydown', function (e) { if (on && e.key === 'Escape') hide(); });
+    chip.querySelector('.crank__go').addEventListener('click', function () { var to = chip._to; hide(); if (to) go(to, flat); });
+    chip.querySelector('.crank__x').addEventListener('click', hide);
+    again();
+  }
+
   function wire() {
     addEventListener('scroll', req, { passive: true });
+    if (navEl) navEl.addEventListener('scroll', navFade, { passive: true });
     addEventListener('pagehide', save);
     /* a resize re-measures (pinning depends on the width and the visible height); coalesced to once per frame, since a phone's address bar fires it on every scroll tick */
     var rz = 0;
@@ -538,7 +765,7 @@
     /* anything that moves the exhibits without a resize (a late font, the sign-up form swapping for its thanks): read the geometry again */
     if (window.ResizeObserver) { var ro = new ResizeObserver(function () { geom(); }); ro.observe(document.getElementById('front')); }
     /* the endless little animations (the live wire, the call's waveform) only run while they are on screen */
-    var anim = [].slice.call(document.querySelectorAll('.wave, .gw__wires'));
+    var anim = [].slice.call(document.querySelectorAll('.wave, .gw__wires, .scene'));
     if (window.IntersectionObserver) {
       var io = new IntersectionObserver(function (es) { es.forEach(function (e) { e.target.classList.toggle('is-live', e.isIntersecting); }); }, { rootMargin: '80px 0px' });
       anim.forEach(function (el) { io.observe(el); });
@@ -548,6 +775,12 @@
     [].forEach.call(document.querySelectorAll('.demo'), function (fig) {
       var v = fig.querySelector('video'), b = fig.querySelector('.demo__play');
       fig._want = !flat;
+      /* the poster is a request of its own: it is set when the frame is within about a screen of view, not at first paint (it sits ~8 screens down) */
+      function loadPoster() { if (v.dataset.poster) { v.poster = v.dataset.poster; v.removeAttribute('data-poster'); } }
+      if (window.IntersectionObserver) {
+        var near = new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting; })) { loadPoster(); near.disconnect(); } }, { rootMargin: '800px 0px' });
+        near.observe(fig.querySelector('.demo__frame'));
+      } else loadPoster();
       function sync() { var on = !v.paused; fig.classList.toggle('is-playing', on); b.setAttribute('aria-label', on ? b.dataset.pause : b.dataset.play); }
       function play() { var pr = v.play(); if (pr && pr.catch) pr.catch(function (er) { if (er && er.name === 'NotAllowedError') fig._want = false; sync(); });  /* only a refusal (autoplay blocked, low power) stops it for good; an AbortError is our own off-screen pause */ }
       v.addEventListener('play', sync); v.addEventListener('pause', sync);
@@ -588,6 +821,7 @@
           p.className = 'ask__done'; p.setAttribute('role', 'status');
           p.textContent = F.ask.done;
           form.replaceWith(p);
+          lightYou();
           return;
         }
         btn.disabled = false; input.disabled = false; btn.textContent = label; form.removeAttribute('aria-busy');
@@ -607,8 +841,8 @@
     TOTAL = M.beats.length;
     document.title = F.title;
     var host = document.getElementById('front');
-    host.innerHTML = '<a class="skip" href="#flagships">' + esc(F.aria.skip) + '</a>' + header() + '<main>' + hero() + F.flagships.map(function (f, i) { return exhibit(f, i) + (F.shelfHead && f.id === F.shelfHead.after ? shelf() : ''); }).join('') + orgBand() + well() + ask() + '</main>' + footer();
-    heroArt(); pjArt(); skies(); dawnArt(); waves();
+    host.innerHTML = '<a class="skip" href="#flagships">' + esc(F.aria.skip) + '</a>' + header() + '<main>' + hero() + F.flagships.map(function (f, i) { return exhibit(f, i) + (F.shelfHead && f.id === F.shelfHead.after ? shelf() : ''); }).join('') + orgBand() + notices() + '<div class="end" id="end">' + well() + ask() + '</div></main>' + footer();
+    heroArt(); closingArt(); pjArt(); skies(); dawnArt(); waves();
     exs = [].slice.call(document.querySelectorAll('.ex'));
     navs = [].slice.call(document.querySelectorAll('.nav a'));
     bars = [].slice.call(document.querySelectorAll('.prog i'));
@@ -623,6 +857,8 @@
     try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) { /* ignore */ }
     wire();
     measure();
+    settleNotes(); greet(); crank();
+    document.addEventListener('visibilitychange', syncTitle);
     var nt = ''; try { nt = (performance.getEntriesByType('navigation')[0] || {}).type || ''; } catch (e) { nt = ''; }
     if (want && document.getElementById(want)) {
       landing = want;
@@ -640,7 +876,7 @@
     req();
   }
 
-  fetch('manifest.json', { cache: 'no-cache' }).then(function (r) {
+  (window.__m || fetch('manifest.json', { cache: 'no-cache' })).then(function (r) {
     if (!r.ok) throw new Error('manifest.json: HTTP ' + r.status);
     return r.json();
   }).then(function (m) {

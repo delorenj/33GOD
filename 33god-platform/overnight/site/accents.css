@@ -25,16 +25,28 @@
   --acc-voice: var(--acc-heyma);       --acc-voice-soft: var(--acc-heyma-soft);
   --acc-staff: var(--stage-ink-2);     --acc-staff-soft: color-mix(in srgb, var(--stage-ink) 9%, transparent);
   --acc-ask: var(--g33-ochre-ink);     --acc-ask-soft: var(--g33-ochre-soft);
+
+  /* The noticeboard: warm ledger paper pinned to the dark wall. The ink reads 11.9:1 on it, the date 6.0:1, the house rule 5.8:1.
+     --paper-edge is the fold of the sheet's own shade; --paper-shade is what it casts on the wall (an offset shadow, never a halo). */
+  --paper: #ece3cd;     --paper-edge: #cfc3a6;   --paper-fold: #f5eedb;
+  --paper-ink: #2a251c; --paper-ink-2: #554b38;  --paper-rule: #7a4a0c;
+  --paper-tape: #d9cfae; --paper-shade: #05060599;
 }
+/* Every morning accent is text-safe: 4.5:1 or better on the morning ground (#ebefec), the panel and its own soft tint.
+   (Holocene Auto was #0b7aa0, 4.2:1, and F-05 and "Jump to demo video" failed AA on it.) */
 [data-theme="morning"] {
-  --acc-pjangler: #1d8650;       --acc-pjangler-soft: #d9eee1;
-  --acc-gateway: #9a6500;        --acc-gateway-soft: #f4e6c6;
-  --acc-heyma: #b3345a;          --acc-heyma-soft: #f5d9e2;
+  --acc-pjangler: #157543;       --acc-pjangler-soft: #d9eee1;
+  --acc-gateway: #8c5a00;        --acc-gateway-soft: #f4e6c6;
+  --acc-heyma: #ab3055;          --acc-heyma-soft: #f5d9e2;
   --acc-flume: #5f45c4;          --acc-flume-soft: #e4def7;
-  --acc-holocene-auto: #0b7aa0;  --acc-holocene-auto-soft: #d3ebf3;
+  --acc-holocene-auto: #096f93;  --acc-holocene-auto-soft: #d3ebf3;
   --on-acc: #ffffff;
   --panel: #f6f8f6;
   --panel-edge: #d1d7d2;
+  /* the same board on a light wall: a paler sheet, a softer shade */
+  --paper: #faf5e6;     --paper-edge: #dfd4b6;   --paper-fold: #fffbee;
+  --paper-ink: #2a251c; --paper-ink-2: #554b38;  --paper-rule: #7a4a0c;
+  --paper-tape: #e6dcba; --paper-shade: #1a201b33;
 }
 /* A flagship class (front page) or a data-acc (tour): both set --acc and --acc-soft. */
 .f-pjangler, [data-acc="pjangler"] { --acc: var(--acc-pjangler); --acc-soft: var(--acc-pjangler-soft); }
