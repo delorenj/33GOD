@@ -1230,7 +1230,9 @@ https://s3.delo.sh/projects/33god/2026-12-18/seats-unified-agent/index.html
 - C `seat-voice` hook-hub row (bloodbank 678cbbf). Kill switch: `~/.config/earshot/seat-voice.json`, set to `projects: ["flume"]`.
 - `flume identity voice project-pm --cwd --json` (flume d02c08a, 5a48975).
 - The Hermes hook speaks through the same seat route, on telegram and cli (earshot 9f3cd07).
-- Not built yet: location and motion (no phone location source exists, so `car/*` is detected only from Orca activity off-LAN), A, B and D.
+- Phone location heartbeat (EARS-124): opt-in in Earshot 0.1.24 (default edition only), the proxy keeps it as telemetry, the seat detects motion from it, and the carried S26's motion carries over to a passenger MacBook (earshot 9d290bd, holocene 5105955).
+- Phone on DeLoNET (EARS-125): the proxy records the Cloudflare client address, and the seat compares it with the home WAN, so the S26 reads "via home internet" (earshot 243f75f, holocene e49ffba). Hold fix: earshot ae20121.
+- Not built yet: A, B and D.
 
 **Pieces.** All are hook-hub rows that generalize `desk_context.py` (HOLOC-80):
 - A, `seat-identity`: session_start; the project resolves to its PM (name, voice, tone), and a seat marker is written.
