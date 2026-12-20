@@ -218,7 +218,8 @@ class HandoffTests(unittest.TestCase):
         history = [{'ticket': '33GOD-193', 'target': '33god-pm', 'created_at': 100, 'dedupe_key': str(i)} for i in range(8)]
         state = {'owner_history': history}
         with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={} ) as pub:
-            self.assertEqual(c.handoff(self.action(), s, state, self.d / 'state.json', 86499), 'owner handoff cooldown')
+            with self.assertRaises(c.RetryHandoff):
+                c.handoff(self.action(), s, state, self.d / 'state.json', 86499)
             c.handoff(self.action(), s, state, self.d / 'state.json', 86500)
             pub.assert_called_once()
 
@@ -264,6 +265,99 @@ class HandoffTests(unittest.TestCase):
             with patch.object(c, 'command_status', return_value={'state': 'completed', 'outcome': 'failed', 'failure_code': 'x'}):
                 self.assertIn('failed', c.reconcile_owner(state, self.d / 'state.json'))
             self.assertIn('suppressed', c.handoff(self.action(), s, state, self.d / 'state.json', 90000))
+
+    def test_actual_execute_busy_then_idle_without_new_officer(self):
+        s, act = self.data(), self.action()
+        def turn(brief, directory):
+            (directory / 'turn.jsonl').write_text(stream(body=act))
+            return c.parse_turn(stream(body=act), 0)
+        with patch.object(c.time, 'time', side_effect=[1000, 1600, 2200]), patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', side_effect=[False, True]), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+            self.assertEqual(c.execute(self.d), 1)
+            self.assertIn('handoff_retry', c.read(self.d / 'state.json', {}))
+            self.assertEqual(c.execute(self.d), 0)
+            self.assertIn('owner_pending', c.read(self.d / 'state.json', {}))
+            self.assertNotIn('handoff_retry', c.read(self.d / 'state.json', {}))
+            pub.assert_called_once()
+            officer.assert_called_once()
+
+    def test_actual_execute_busy_then_human_hold_or_changed_scope(self):
+        for change in ('human', 'scope'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                d = pathlib.Path(tmp)
+                s, act = self.data(), self.action()
+                changed = self.data()
+                if change == 'human':
+                    changed['tickets'][0]['labels'] = ['lifecycle:human']
+                else:
+                    changed['tickets'][0]['lane'] = 'In Progress'
+                def turn(brief, directory):
+                    (directory / 'turn.jsonl').write_text(stream(body=act))
+                    return c.parse_turn(stream(body=act), 0)
+                with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[s, s, changed]), patch.object(c, 'target_idle', return_value=False), patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+                    self.assertEqual(c.execute(d), 1)
+                    self.assertEqual(c.execute(d), 1)
+                    self.assertNotIn('handoff_retry', c.read(d / 'state.json', {}))
+                    pub.assert_not_called()
+                    officer.assert_called_once()
+
+    def test_parallel_audit_uses_only_candystore_prerequisites(self):
+        s = self.data()
+        s['tickets'].append({'ref': 'CANDYS-91', 'labels': [], 'lane': 'Todo'})
+        s['owner_command'] = {'command_id': c.OWNER_COMMAND, 'profile': 'candystore-pm', 'state': 'completed', 'outcome': 'success'}
+        for item in s['contract_commands']:
+            if item['profile'] != 'candystore-pm':
+                item['state'], item['outcome'] = 'started', None
+        act = self.action() | {'ticket': 'CANDYS-91', 'target': 'candystore-pm', 'nextstep': c.OWNER_QUESTIONS['CANDYS-91']}
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub:
+            c.handoff(act, s, {}, self.d / 'state.json', 100)
+            pub.assert_called_once()
+            with self.assertRaises(c.RetryHandoff):
+                c.handoff(self.action(), s, {}, self.d / 'other.json', 100)
+
+    def test_actual_execute_audit_with_unrelated_missing_journal(self):
+        s = self.data()
+        s['tickets'].append({'ref': 'CANDYS-91', 'labels': [], 'lane': 'Todo'})
+        s['owner_command'] = {'command_id': c.OWNER_COMMAND, 'profile': 'candystore-pm', 'state': 'completed', 'outcome': 'success'}
+        missing = next(x for x in s['contract_commands'] if x['profile'] == 'pilot-pm')
+        s['contract_commands'].remove(missing)
+        s['errors'] = ['CONTRACT_COMMAND:' + missing['command_id'] + ':UNAVAILABLE']
+        act = self.action() | {'ticket': 'CANDYS-91', 'target': 'candystore-pm', 'nextstep': c.OWNER_QUESTIONS['CANDYS-91']}
+        def turn(brief, directory):
+            (directory / 'turn.jsonl').write_text(stream(body=act))
+            return c.parse_turn(stream(body=act), 0)
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn), patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}), patch.object(c, 'pause_self') as pause:
+            self.assertEqual(c.execute(self.d), 0)
+            pub.assert_called_once()
+            pause.assert_not_called()
+
+    def test_actual_execute_waits_then_contract_settles(self):
+        s, act = self.data(), self.action()
+        pending = self.data()
+        pending['contract_commands'][0]['state'] = 'started'
+        pending['contract_commands'][0]['outcome'] = None
+        def turn(brief, directory):
+            (directory / 'turn.jsonl').write_text(stream(body=act))
+            return c.parse_turn(stream(body=act), 0)
+        with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[pending, s, s]), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+            self.assertEqual(c.execute(self.d), 1)
+            self.assertEqual(c.execute(self.d), 0)
+            pub.assert_called_once()
+            officer.assert_called_once()
+
+    def test_actual_execute_timeout_preserves_owner_fence(self):
+        s, act = self.data(), self.action()
+        def turn(brief, directory):
+            (directory / 'turn.jsonl').write_text(stream(body=act))
+            return c.parse_turn(stream(body=act), 0)
+        with patch.object(c.time, 'time', return_value=1000), patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', side_effect=c.subprocess.TimeoutExpired('bb', 35)) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}), patch.object(c, 'command_status', side_effect=ValueError('missing')):
+            self.assertEqual(c.execute(self.d), 1)
+            saved = c.read(self.d / 'state.json', {})
+            self.assertIn('owner_pending', saved)
+            self.assertNotIn('handoff_retry', saved)
+            self.assertEqual(c.execute(self.d), 1)
+            self.assertEqual(c.read(self.d / 'state.json', {})['owner_pending'], saved['owner_pending'])
+            pub.assert_called_once()
+            officer.assert_called_once()
 
     def test_refuse_bad_target_hold_active_changed_and_preexisting(self):
         s = self.data()
