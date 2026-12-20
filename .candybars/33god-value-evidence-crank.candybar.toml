@@ -1,0 +1,12 @@
+[candybar]
+name = "33god-value-evidence-crank"
+description = "Bounded I-19 and Agent Lake progress executive"
+schedule = "*/10 * * * *"
+timezone = "America/New_York"
+enabled = false
+noise = false
+
+[candybar.runner]
+kind = "exec"
+argv = ["/usr/bin/python3", "-I", ".candybars/33god-value-evidence-crank/check.py", "run"]
+timeout_s = 300
