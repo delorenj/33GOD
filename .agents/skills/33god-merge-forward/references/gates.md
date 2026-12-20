@@ -108,6 +108,12 @@ Select checks that demonstrate the slice's actual behavior:
   then return: an observer's own `pause()` can reject it with `AbortError` and
   must not permanently disable autoplay intent. Treat `NotAllowedError` as
   autoplay denial, not every rejected play promise.
+- Static-site delivery: identify whether edits feed a live bind mount; saving
+  there is an origin change, not an isolated preview. For cached assets, use the
+  site's existing purge path after landing, then compare one changed asset's
+  public response with the landed bytes. This bounded readback separates a
+  stale CDN copy from a code failure; do not repeat the full test or design
+  review after a cache-only purge.
 - Scroll/playhead and page-layout changes: select only affected behavior.
   For playhead changes, exercise small wheel and keyboard inputs separated by
   pauses in both directions across a transition, stopping midway and holding
@@ -132,10 +138,13 @@ Select checks that demonstrate the slice's actual behavior:
   replay data. Public output must copy only an allowlist of event fields; fetch
   the published copy anonymously and search it for private names, paths, and
   keys, even though those events still count.
-- Public product copy: check each capability claim against live source and
+- Public product copy: check changed capability claims against live source and
   runtime state, such as route config and scheduler history, not the brief or
   design docs. A paused job or unbuilt input is not a present capability; reword
   it or label it staged, and tell the user where copy departs from the brief.
+  Recount changed figures from their owning sources and keep the counting
+  command and as-of date beside the data. An explicitly dated historical tour
+  need not be refreshed merely because the front page gets current figures.
   For outbound product or store links, read the landed page's content: a host
   that serves its home page with 200 for unknown paths hides a missing page.
 - Release-console uploads: a platform consumes a version/build identifier once it enters any release draft, so `already used` means attached to a draft elsewhere, not uploaded. Before minting a new identifier or re-dropping the same artifact, read the track's drafts, its artifact library, and sibling tracks read-only to find the owning draft, and add from the library rather than re-uploading. Page metadata can lag processing or drop entries; decode the artifact's own manifest and signature to confirm version, package, and signing identity.

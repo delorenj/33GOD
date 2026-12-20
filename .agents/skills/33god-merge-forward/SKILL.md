@@ -72,12 +72,12 @@ Changes to these boundaries require an explicit product decision. Routine implem
    recovery or a delayed wakeup, read the latest task and verifier outputs and
    resume only unfinished work; check affected services when recovering.
    A workflow completion notice or successful watcher exit is neither user
-   approval nor an acceptance result; read the underlying result for the exact
-   target commit. Read requested or already-running
-   review outputs before final closeout: fix confirmed in-scope findings, rerun
-   their focused checks, and name any deferred finding and why. Land a verified
-   slice without waiting for unrelated broad suites; review may continue in
-   parallel. Distinguish pushed/live from review-complete and pending from passed.
+   approval nor an acceptance result; read the underlying result before using
+   it as proof for the target revision. Use available review findings to fix
+   confirmed in-scope failures and rerun only their focused checks. Do not wait
+   for background review, unrelated broad suites, or another visual sign-off
+   to land and close a verified slice; review may continue in parallel.
+   Distinguish pushed/live from review-complete and pending from passed.
    When moving an existing delivery target, confirm the replacement's delivery
    receipt before disabling the old path.
    When a change crosses a nested component boundary, run that component's
@@ -94,7 +94,10 @@ Changes to these boundaries require an explicit product decision. Routine implem
    check provider merge state and unpushed content, because local ancestry may
    be absent even though the work landed.
 6. Report implementation, installation/runtime proof, and activation readiness
-   separately, including the actual observation window for any soak. Landing
+   separately. For bind-mounted web assets, edits may already change the origin
+   before commit; distinguish that from CDN-visible delivery and follow the
+   scoped delivery check in [references/gates.md](references/gates.md).
+   Include the actual observation window for any soak. Landing
    is not a completed soak; do not hold a verified main merge for that window
    or mark its acceptance passed early. A distributed skill, healthy service,
    or passing test does not prove native actor enrollment or active-board cutover.
