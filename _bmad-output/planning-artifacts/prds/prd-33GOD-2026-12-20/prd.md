@@ -20,7 +20,11 @@ inputs:
 This PRD defines how every agent task in 33GOD traces to work the operator asked for, how big that work was, what its
 tokens cost, and, in hindsight, what it was worth. Its readers are the operator, Grolf (`33god-pm`) as integration
 owner, the component PMs who will own the pieces (Krebs, pilot, Candystore, Bloodbank, client-portal's gateway,
-Holocene), and the architecture step that follows. It is a requirements baseline, not delivery authorization.
+Holocene), and the architecture step that follows. The original PRD was a requirements baseline, not delivery
+authorization. Later on 2026-12-20, the operator authorized execution of the approved I-19 and I-20 scope and
+activation of ten-minute Candybar attendance after technical review and proof. No further approval is needed for
+the approved build; genuine migration, access, spend and authority dependencies remain in force where applicable.
+This authorization does not claim architecture, implementation or scheduling is complete.
 
 It builds on the operator's drawing (`operator-spec.png`) and a cited read-only survey of the current system
 (`research/ticket-provenance-value-2026-12-20/`). On 2026-12-20 the operator accepted the survey's recommendations D1-D9
