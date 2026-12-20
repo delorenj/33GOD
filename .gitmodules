@@ -31,3 +31,7 @@
 [submodule "candybar"]
 	path = candybar
 	url = git@github.com:delorenj/candybar.git
+[submodule "marketing/site"]
+	path = marketing/site
+	url = git@github.com:delorenj/33god-overnight.git
+	branch = main
