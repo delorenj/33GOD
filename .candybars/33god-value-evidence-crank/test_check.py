@@ -1,3 +1,4 @@
+import copy
 import fcntl
 from contextlib import closing
 import hashlib
@@ -154,7 +155,7 @@ class GateTests(unittest.TestCase):
             self.assertFalse(c.read(self.d / 'completion.json', {})['registration']['enabled'])
             self.assertTrue(c.read(self.d / 'state.json', {})['completed'])
             self.assertEqual(c.execute(self.d), 1)
-            validate.assert_called_once()
+            self.assertEqual(validate.call_count, 2)
             pause.assert_called_once()
             officer.assert_not_called()
 
@@ -293,7 +294,7 @@ class HandoffTests(unittest.TestCase):
                 def turn(brief, directory):
                     (directory / 'turn.jsonl').write_text(stream(body=act))
                     return c.parse_turn(stream(body=act), 0)
-                with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[s, s, changed]), patch.object(c, 'target_idle', return_value=False), patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+                with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[s, s, s, changed]), patch.object(c, 'target_idle', return_value=False), patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
                     self.assertEqual(c.execute(d), 1)
                     self.assertEqual(c.execute(d), 1)
                     self.assertNotIn('handoff_retry', c.read(d / 'state.json', {}))
@@ -338,7 +339,7 @@ class HandoffTests(unittest.TestCase):
         def turn(brief, directory):
             (directory / 'turn.jsonl').write_text(stream(body=act))
             return c.parse_turn(stream(body=act), 0)
-        with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[pending, s, s]), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+        with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', side_effect=[pending, pending, s, s]), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
             self.assertEqual(c.execute(self.d), 1)
             self.assertEqual(c.execute(self.d), 0)
             pub.assert_called_once()
@@ -358,6 +359,112 @@ class HandoffTests(unittest.TestCase):
             self.assertEqual(c.read(self.d / 'state.json', {})['owner_pending'], saved['owner_pending'])
             pub.assert_called_once()
             officer.assert_called_once()
+
+    def test_real_finish_supersedes_busy_retry_and_pending_fence(self):
+        s, act = self.data(), self.action()
+        def turn(brief, directory):
+            return c.parse_turn(stream(body=act), 0)
+        proof = self.d / 'proof.txt'
+        proof.write_text('independent proof')
+        reference = {'path': str(proof), 'sha256': hashlib.sha256(proof.read_bytes()).hexdigest()}
+        keys = ('architecture_and_owner_bmad', 'provenance_effort_attribution_spend', 'hindsight_value_reporting',
+                'agent_lake_coverage_and_outcome_links', 'holds_classified')
+        finish = {'scope': list(c.ROOTS), 'verdict': 'complete', 'snapshot_hash': c.digest(s),
+                  'reviewer': 'parent-pm', 'operator_holds': [], 'acceptance': {k: reference for k in keys}}
+        with patch.object(c.time, 'time', side_effect=[1000, 1600]), patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', side_effect=[False, True]) as idle, patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}), patch.object(c, 'pause_self', return_value={'enabled': False}) as pause:
+            self.assertEqual(c.execute(self.d), 1)
+            self.assertIn('handoff_retry', c.read(self.d / 'state.json', {}))
+            c.atomic(self.d / 'independent-finish.json', finish)
+            self.assertEqual(c.validate_finish(self.d, s)['reviewer'], 'parent-pm')
+            self.assertEqual(c.execute(self.d), 0)
+            self.assertTrue(c.read(self.d / 'state.json', {})['completed'])
+            self.assertNotIn('handoff_retry', c.read(self.d / 'state.json', {}))
+            self.assertEqual(c.read(self.d / 'completion.json', {})['reviewer'], 'parent-pm')
+            pub.assert_not_called()
+            pause.assert_called_once()
+            officer.assert_called_once()
+            idle.assert_called_once()
+        d = self.d / 'pending'
+        d.mkdir()
+        c.atomic(d / 'independent-finish.json', finish)
+        pending = {'command_id': 'ambiguous', 'target': '33god-pm'}
+        c.atomic(d / 'state.json', {'owner_pending': pending})
+        with patch.object(c, 'command_status', side_effect=ValueError('missing')), patch.object(c, 'collect') as collect, patch.object(c, 'publish_owner') as pub, patch.object(c, 'pause_self') as pause:
+            self.assertEqual(c.execute(d), 1)
+            self.assertEqual(c.read(d / 'state.json', {})['owner_pending'], pending)
+            collect.assert_not_called()
+            pub.assert_not_called()
+            pause.assert_not_called()
+
+    def test_finish_arrives_during_officer_supersedes_initial_handoff(self):
+        s, act = self.data(), self.action()
+        proof = self.d / 'proof.txt'
+        proof.write_text('independent proof')
+        ref = {'path': str(proof), 'sha256': hashlib.sha256(proof.read_bytes()).hexdigest()}
+        keys = ('architecture_and_owner_bmad', 'provenance_effort_attribution_spend', 'hindsight_value_reporting',
+                'agent_lake_coverage_and_outcome_links', 'holds_classified')
+        finish = {'scope': list(c.ROOTS), 'verdict': 'complete', 'snapshot_hash': c.digest(s),
+                  'reviewer': 'parent-pm', 'operator_holds': [], 'acceptance': {k: ref for k in keys}}
+        def turn(brief, directory):
+            c.atomic(self.d / 'independent-finish.json', finish)
+            return c.parse_turn(stream(body=act), 0)
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}), patch.object(c, 'publish_owner') as pub, patch.object(c, 'pause_self', return_value={'enabled': False}) as pause:
+            self.assertEqual(c.execute(self.d), 0)
+            self.assertTrue(c.read(self.d / 'state.json', {})['completed'])
+            self.assertNotIn('handoff_retry', c.read(self.d / 'state.json', {}))
+            pub.assert_not_called()
+            pause.assert_called_once()
+            officer.assert_called_once()
+
+    def test_unreadable_finish_fails_closed_before_retry(self):
+        s = self.data()
+        c.atomic(self.d / 'state.json', {'handoff_retry': {'proposal': self.action(), 'scope_hash': c.scope_hash(s),
+                                                          'created_at': 100, 'next_at': 100, 'attempts': 0}})
+        (self.d / 'independent-finish.json').write_text('{invalid')
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer') as officer, patch.object(c, 'pause_self') as pause:
+            with self.assertRaises(ValueError):
+                c.execute(self.d)
+            pub.assert_not_called()
+            officer.assert_not_called()
+            pause.assert_not_called()
+            self.assertIn('handoff_retry', c.read(self.d / 'state.json', {}))
+
+    def test_actual_audit_fresh_relevant_evidence_initial_and_retry(self):
+        for path in ('initial', 'retry'):
+            for change in ('unrelated', 'audit', 'contract', 'hold', 'scope'):
+                with self.subTest(path=path, change=change), tempfile.TemporaryDirectory() as tmp:
+                    d = pathlib.Path(tmp)
+                    s = self.data()
+                    s['tickets'].append({'ref': 'CANDYS-91', 'labels': [], 'lane': 'Todo'})
+                    s['owner_command'] = {'command_id': c.OWNER_COMMAND, 'profile': 'candystore-pm', 'state': 'completed', 'outcome': 'success'}
+                    act = self.action() | {'ticket': 'CANDYS-91', 'target': 'candystore-pm', 'nextstep': c.OWNER_QUESTIONS['CANDYS-91']}
+                    changed = copy.deepcopy(s)
+                    if change == 'unrelated':
+                        item = next(x for x in changed['contract_commands'] if x['profile'] == 'pilot-pm')
+                        item['outcome'] = 'failed'
+                    elif change == 'audit':
+                        changed['owner_command']['outcome'] = 'failed'
+                    elif change == 'contract':
+                        next(x for x in changed['contract_commands'] if x['profile'] == 'candystore-pm')['outcome'] = 'failed'
+                    elif change == 'hold':
+                        changed['tickets'][-1]['labels'] = ['lifecycle:human']
+                    else:
+                        changed['tickets'][-1]['lane'] = 'In Progress'
+                    def turn(brief, directory):
+                        return c.parse_turn(stream(body=act), 0)
+                    if path == 'retry':
+                        c.atomic(d / 'state.json', {'handoff_retry': {'proposal': act, 'scope_hash': c.scope_hash(s),
+                                                                      'created_at': 100, 'next_at': 100, 'attempts': 0}})
+                    snapshots = [s, s, changed] if path == 'initial' else [s, changed]
+                    with patch.object(c.time, 'time', return_value=1000), patch.object(c, 'collect', side_effect=snapshots), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}) as pub, patch.object(c, 'officer', side_effect=turn) as officer, patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}):
+                        self.assertEqual(c.execute(d), 0 if change == 'unrelated' else 1)
+                        self.assertEqual(pub.call_count, int(change == 'unrelated'))
+                        self.assertEqual(officer.call_count, int(path == 'initial'))
+                        if change in ('hold', 'scope'):
+                            self.assertNotIn('handoff_retry', c.read(d / 'state.json', {}))
+                        if change == 'unrelated':
+                            payload = pub.call_args.args[0]['payload']
+                            self.assertNotIn('pilot-pm', payload['prompt'])
 
     def test_refuse_bad_target_hold_active_changed_and_preexisting(self):
         s = self.data()
