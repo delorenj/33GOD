@@ -1,0 +1,444 @@
+{
+ "maps": [
+  {
+   "area": "Ticket tree, sizing and claim gate (P1\u2013P4, P6)",
+   "conflicts": [
+    "P4: `/home/delorenj/code/33GOD/pilot/README.md:836` says every Plane board has a categories scheme; the read-only command `px --workspace 33god --json estimate setup --all` reported 56 compatible and 2 missing among 58 active boards. `px --json estimate setup --all` reported 5 compatible in the separately bound automaticai workspace. These are scheme compatibility counts, not counts of boards actively estimating tickets, and do not cover all possible workspaces or Trello.",
+    "P2: sizing is normally attempted during triage, but a failed size write is recorded and execution continues (`/home/delorenj/code/33GOD/krebs/tick/triage-runner.mjs:762-784`); dispatch guard checks triaged state, holds, working label and container status, not estimate (`/home/delorenj/code/33GOD/krebs/tick/select.mjs:100-110`). Legacy `px claim` also has no estimate guard (`/home/delorenj/code/33GOD/pilot/src/commands/ticket.js:123-150`).",
+    "P1/P3: Plane parent is a same-board single-parent relation, whereas fleet epic membership is cross-board many-to-many and is represented as an undirected `relates_to` convention (`/home/delorenj/code/33GOD/pilot/src/commands/task.js:430-445`; `/home/delorenj/code/33GOD/pilot/src/commands/epic.js:1-14`). Treating all these edges as a single tree without explicit semantics can duplicate or ambiguously assign work.",
+    "P3/P4: Candystore already converts legacy sizes to Fibonacci numbers for attribution (`/home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:43-47`), but this is a mapping of individual historical estimates, not proof that tickets are stored natively in Fibonacci or that recursive subtree totals exist."
+   ],
+   "exists": [
+    {
+     "capability": "Plane estimate storage and current audit",
+     "notes": "An issue holds an `estimate_point` UUID; expanded reads expose its value. Pilot provisions an active `categories` scheme and sizes XS/S/M/L/XL, allowing historical XXL; writes lock the row and record activity. Installed Plane explicitly supports both `categories` and `points`, as shown by `docker exec plane-backend sh -c 'grep -n -A12 \"class EstimateType\" /code/plane/plane/db/models/estimate.py /code/plane/db/models/estimate.py 2>/dev/null'` (the second path printed the model; command exit 2 reflects the nonexistent first path). Pilot currently rejects non-category schemes as conflicts. `px --workspace 33god --json estimate setup --all`: 56 ok, 2 missing; `px --json estimate setup --all`: 5 ok in automaticai. Counts are not ticket-level uptake.",
+     "spec_points": [
+      "P2",
+      "P4"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/pilot/src/plane-admin/estimates.py:1-33,46-49,65-78,190-229; /home/delorenj/code/33GOD/pilot/src/estimates.js:21,50-65"
+    },
+    {
+     "capability": "Size assignment and pre-triage sizing",
+     "notes": "`px estimate` reads/sets a Plane size, and `px task create --size` writes after creation; Trello create rejects the option. Krebs' pre-triage sizer combines Jev classification with structural floors, then writes with `--if-unset` so existing estimates win. Epic containers select the XL workflow without necessarily writing an estimate. Failed estimate writes are recorded but do not immediately stop triage.",
+     "spec_points": [
+      "P2",
+      "P4"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/pilot/src/commands/estimate.js:29-31,81; /home/delorenj/code/33GOD/pilot/src/commands/task.js:488-523; /home/delorenj/code/33GOD/krebs/tick/triage-size.mjs:51-86; /home/delorenj/code/33GOD/krebs/tick/triage-runner.mjs:543-555,746-784"
+    },
+    {
+     "capability": "Parent, sub-issues and epic membership",
+     "notes": "Plane parent writes are same-board, single-parent and cycle-checked; `px show` derives parent and immediate children from board siblings. Trello creates a parent-named attachment, with link failure reported. Pilot epic show lists resolved, inactive and unresolvable memberships across boards, but that membership is many-to-many and not a canonical recursive tree. Director Rule work requests specify initiative backlinks and `from:33god` / `int:I-1.3` labels; this is a separate integration convention, not established as a general-purpose recursively traversable hierarchy.",
+     "spec_points": [
+      "P1",
+      "P3",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/pilot/src/commands/task.js:430-445; /home/delorenj/code/33GOD/pilot/src/commands/show.js:85-86,121-124; /home/delorenj/code/33GOD/pilot/src/providers/trello.js:594-620; /home/delorenj/code/33GOD/pilot/src/commands/epic.js:1-14,138-159; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:61-62,79"
+    },
+    {
+     "capability": "Creator evidence",
+     "notes": "Plane returns `created_by`; `px show` resolves its name and recognizes agent-filed label, external source or trailing session stamp. Agent sessions using a shared owner key can be stamped; the client also supports native agent identities, with owner-key fallback. Trello exposes `idMemberCreator`. These are useful evidence, but a shared credential or absent marker cannot reliably prove human authorship or explicit human derivation.",
+     "spec_points": [
+      "P1",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/pilot/src/commands/show.js:98-120; /home/delorenj/code/33GOD/pilot/src/plane.js:102-126,132-141; /home/delorenj/code/33GOD/pilot/src/agent-session.js:1-10,92-93; /home/delorenj/code/33GOD/pilot/src/providers/trello.js:715-716"
+    },
+    {
+     "capability": "Lifecycle dispatch and claim",
+     "notes": "Krebs' dispatch selection enforces Todo, triage, hold, active-turn and epic-container conditions; relations are checked later. Neither that selector nor the legacy px claim path tests estimate presence. Dispatch is the registered Krebs atom; direct legacy px claim and other write paths also need coverage if the invariant must hold regardless of entry point.",
+     "spec_points": [
+      "P2"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/krebs/tick/select.mjs:100-110; /home/delorenj/code/33GOD/pilot/src/commands/ticket.js:123-150; /home/delorenj/code/33GOD/features.toml:47"
+    },
+    {
+     "capability": "Existing root and attribution primitives",
+     "notes": "Candystore owns spend attribution and has a depth/cycle-guarded generic parent walker, a ticket/session root model, and a root report with aggregate totals and role/route/strategy/session breakdowns. Root here is an attribution root and is not proof of human origination. Director Rule describes a warning for orphan delegations; Krebs lifecycle orphans instead concern abandoned active work, not missing provenance parents.",
+     "spec_points": [
+      "P1",
+      "P3",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/features.toml:51; /home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:43-48,95-117; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208-257; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:79; /home/delorenj/code/33GOD/krebs/spec/lifecycle.v2.yaml:181-194"
+    }
+   ],
+   "gaps": [
+    {
+     "gap": "No verified system-wide rule or canonical durable representation establishes that every ticket has a human-created or explicitly human-derived root; creator heuristics alone are insufficient. Define root authorization and unknown/orphan handling with identity evidence, including legacy and cross-provider cases.",
+     "natural_owner": "Krebs lifecycle, Pilot ticket/provider interface; cross-repo coordination in 33GOD",
+     "size_guess": "L\u2013XL",
+     "spec_point": "P1"
+    },
+    {
+     "gap": "Define precisely which nodes the root-leaf estimate gate applies to and enforce it immediately before the In Progress transition, including Krebs dispatch and legacy Pilot claim/other permitted entry points; unreadable or unset estimate needs an explicit policy. Add concurrency-safe fresh checks and actionable refusal.",
+     "natural_owner": "Krebs dispatch/lifecycle and Pilot legacy provider writer",
+     "size_guess": "L",
+     "spec_point": "P2"
+    },
+    {
+     "gap": "No verified recursive projection adds each node's original numeric complexity to descendant totals while separately attaching token spend to every node. Build on Candystore attribution and Pilot graph readers, preserving missing/unknown states, edge provenance, cycle handling, deduplication and the distinction between epic membership and parenthood.",
+     "natural_owner": "Candystore attribution/read model with Pilot provider graph; Krebs for lifecycle integration",
+     "size_guess": "XL",
+     "spec_point": "P3, P6"
+    },
+    {
+     "gap": "Native Fibonacci migration requires a versioned mapping for historical XS..XXL values and reconciliation, per-board scheme rollout, numeric-aware Pilot readers/writers/audit and tests, Krebs sizer/triage policy/baseline changes, and a Trello representation or explicitly scoped exception. Existing Pilot scheme auditing classifies points as conflict; numeric values such as 13 are tested as unknown. Candystore currently maps XS=1, S=2, M=3, L=5, XL=8, XXL=13, but adopting it as the migration policy is a decision, not automatic proof of equivalence.",
+     "natural_owner": "Pilot estimate provider and Krebs triage; Candystore for attribution compatibility",
+     "size_guess": "XL",
+     "spec_point": "P4"
+    },
+    {
+     "gap": "No general recursive cross-board provenance walker combining same-board parent, epic membership and Director Rule delegations was found in the inspected Pilot/Krebs paths; `px epic show` only provides a membership read and Candystore's walker needs a caller-supplied parent function. Resolve typed edge ownership and ambiguous or inaccessible nodes before presenting a full tree.",
+     "natural_owner": "Pilot graph/provider reads and 33GOD integration contract; Candystore attribution consumer",
+     "size_guess": "L\u2013XL",
+     "spec_point": "P1, P6"
+    }
+   ],
+   "open_questions": [
+    "What exactly constitutes a 'Root Leaf' for the claim gate: every executable leaf, only the first executable child under a human-origin root, or another specific class?",
+    "Should historical XS/XXL map to 1/13 as Candystore currently does, and should unknown historic orphans be grandfathered, blocked, or explicitly assigned a human-derived root?",
+    "How should multi-epic membership, cross-board delegations and direct parent edges establish one accountable root without double-counting, and should Trello boards participate in the same mandatory estimate gate?"
+   ],
+   "summary": "Read-only map: the fleet has category-backed T-shirt estimates, sized triage, same-board Plane parent links, cross-board epic membership and Candystore root-spend primitives, but these do not yet form the requested human-rooted, recursively estimated and token-attributed tree. A triaged but unsized ticket can reach the existing dispatch or legacy claim paths. Live audits covered 58 active 33god Plane boards (56 compatible, 2 missing) and five automaticai boards (all compatible), not Trello or every workspace; native Plane `points` is supported by the installed model, while Pilot currently rejects it."
+  },
+  {
+   "area": "Token attribution and value (P1\u2013P6)",
+   "conflicts": [
+    "P1: Candystore's root is a topmost cached Plane ancestor or a fallback session, not proof of human creation or explicit derivation; missing ticket data ends the walk at the last known ref (/home/delorenj/code/33GOD/candystore/candystore/spend.py:464-475,296-334).",
+    "P3\u2013P5: Plane T-shirt effort is mirrored as kind=fib in task_value, then treated as value_points and used as the denominator for dollars per point. No subjective 1\u20135 grade or weighted human-plus-agent report is implemented by this path (/home/delorenj/code/33GOD/candystore/candystore/spend.py:746-763; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:107-115,131-135).",
+    "P5: Human > agent > plane_size is winner-takes-precedence per kind, not a weighted combination; report calculations prefer fib over points even if points is human-curated (/home/delorenj/code/33GOD/candystore/migrations/013_llm_spend.sql:120-127; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:107-110).",
+    "P5: Sweep documentation says five valued roots, but code counts all distinct roots per returned group, sums those counts across rows, and only requires positive aggregate points; unvalued and duplicate roots can contribute to threshold (/home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:10-13,71-89; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:47,101-110). Sweep also compares usd_per_point directly against fallback usd_per_ok scores when arms use different bases (/home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:84-92,100-120)."
+   ],
+   "exists": [
+    {
+     "capability": "Gateway request metadata and usage schema",
+     "notes": "The gateway accepts a short task header and records task, agent and parent-session ledger keys; usage events carry an optional task object. Candystore normalizes task.ref to a ticket key, discarding other slugs for this projection. Sources: /home/delorenj/code/client-portal/gateway/brand/gateway/automaticai/request_facts.go:65-87; /home/delorenj/code/33GOD/bloodbank/schemas/bloodbank/llm/usage.recorded.json:599-648; /home/delorenj/code/33GOD/candystore/candystore/spend.py:183-197,234-235.",
+     "spec_points": [
+      "P1",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/client-portal/gateway/brand/gateway/automaticai/request_facts.go; /home/delorenj/code/33GOD/bloodbank/schemas/bloodbank/llm/usage.recorded.json"
+    },
+    {
+     "capability": "Session attribution ladder and parent walk",
+     "notes": "Session resolution chooses the most frequent request task ref, else first-turn anchored prompt head, known-prefix branch, then known-prefix prompt mention; then repeats on parent session/invocation lineage with cycle/depth guard; missing ticket falls back to session root. Ticket leaves subsequently walk cached Plane parents; individually tagged facts are rolled up independently. Sources: /home/delorenj/code/33GOD/candystore/candystore/spend.py:246-247,279-334,350-354,464-475,685-742.",
+     "spec_points": [
+      "P1",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/candystore/candystore/spend.py"
+    },
+    {
+     "capability": "Root annotations and point calculation",
+     "notes": "value set emits immutable bloodbank.llm.task.annotated and projects root, kind, value, source, author and optional basis; accepted kinds fib, points, complexity; positive values up to 1000, fib restricted to 1,2,3,5,8,13,21,34,55,89. Plane sizes XS\u2013XXL map to 1,2,3,5,8,13. Complexity is stored but ignored by the points report. Sources: /home/delorenj/code/33GOD/candystore/candystore/spend.py:959-977,1002-1034; /home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:45-47; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:107-110.",
+     "spec_points": [
+      "P3",
+      "P4",
+      "P5"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/candystore/candystore/spend.py"
+    },
+    {
+     "capability": "Read-only spend reports",
+     "notes": "GET /spend/top groups root, strategy, route or role; GET /spend/strategy and GET /spend/root/<ref> expose cost, tokens and breakdowns. A child ref resolves to the top root, not its own subtree. Value is apportioned across groups by cost share, or request count when root cost is zero; usd_per_point is group cost divided by apportioned points. /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:30-35,97-115,131-135,208-257,269-298. Actual GET /spend/root/HOLOC-119 returned 1,273 requests, $0.307458, 176,109,606 input and 2,601,775 output tokens, fib 5 from plane_size L and $0.061492/point; GET /spend/strategy?since=7d has nullable value_points and usd_per_point. Root report totals are all-time, top/strategy windowed.",
+     "spec_points": [
+      "P5",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/candystore/candystore/spend_report.py"
+    },
+    {
+     "capability": "Recent observed attribution coverage",
+     "notes": "Read-only command curl -sS 'http://127.0.0.1:8683/spend/top?since=1d&by=root&limit=500' returned 12 rows for 2026-12-19T16:25:35Z\u20132026-12-20T16:25:35Z: 353 requests / $0.066558 ticket-rooted; 1,422 / $0.083375 session-rooted; 5,074 / $2.274860 null root. These are 24-hour rolling aggregates by resolved root kind, not a direct count of explicit task.ref headers; null is distinct from session fallback. All 12 rows fit the requested limit. GET /spend/top?since=7d&by=root&limit=5 also returned a null-root bucket with 89,258 requests and $27.062243.",
+     "spec_points": [
+      "P1",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "http://127.0.0.1:8683/spend/top"
+    },
+    {
+     "capability": "Strategy sweep scoring",
+     "notes": "GET /spend/strategy feeds arm totals. With >=5 counted roots and positive points score is cost/points; otherwise cost per successful request multiplied by (1+4*error rate), or infinity without successes. Minimum request and error-rate guards and exploration remain active. Sources: /home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:6-17,71-92,100-131.",
+     "spec_points": [
+      "P5",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py"
+    }
+   ],
+   "gaps": [
+    {
+     "gap": "Verified human origin/derivation, orphan identification and provenance contract are not established by this spend projection; a topmost ancestor or session ID is not that guarantee.",
+     "natural_owner": "Ticket/provenance owner with Candystore as consumer",
+     "size_guess": "Cross-system; not estimated",
+     "spec_point": "P1"
+    },
+    {
+     "gap": "Per-node direct and arbitrary-subtree token/cost totals with full tree, explicit versus inferred attribution and estimate rollups are not exposed by the existing root report; CLI/API equivalent per-node facility not found in inspected spend routes.",
+     "natural_owner": "Candystore attribution/reporting plus ticket tree provider",
+     "size_guess": "Cross-system; not estimated",
+     "spec_point": "P6"
+    },
+    {
+     "gap": "Separate Fibonacci original and calculated effort from a root's optional human 1\u20135 perceived-value report and a distinct agent report; current root size mirror is not a recursive complexity sum, and no weighting found.",
+     "natural_owner": "Ticket estimation owner and Candystore value projection",
+     "size_guess": "Cross-system; not estimated",
+     "spec_point": "P3\u2013P5"
+    },
+    {
+     "gap": "Determine truly valued unique-root coverage and a comparable scoring basis rather than summing per-route root counts or ranking different units directly.",
+     "natural_owner": "Candystore strategy reporting and gateway strategy sweep",
+     "size_guess": "Cross-system; not estimated",
+     "spec_point": "P5"
+    }
+   ],
+   "open_questions": [
+    "What weighting or combination rule should apply when both human and adversarial agent value reports exist?",
+    "Should a ticket's subtree cost include descendants inferred only from session lineage, and how should uncertain or null attribution be surfaced?",
+    "How should strategy arms be compared when some have enough valued roots and others only per-request fallback data?"
+   ],
+   "summary": "Candystore already projects request/session spend to a cached topmost ticket or session root and exposes useful aggregate reports, but its current 'value' primarily reuses estimated effort and does not implement the human-root provenance or per-node tree requested. Rolling last-24-hour root buckets show most measured request count and USD in a null-root bucket, separate from session-root fallback; these figures do not measure explicit task-header coverage. Read-only investigation; no changes or writes performed. Recent history: git -C /home/delorenj/code/33GOD/candystore log -n 5 --format='%h %ad %s' --date=short shows spend feature 5e1e7a1 on 2026-12-19."
+  },
+  {
+   "area": "P6 \u2014 agent task identity, provenance and subtree attribution",
+   "conflicts": [
+    "P1/P6: live `cd /home/delorenj/code/33GOD/holocene && px show HOLOC-119` shows parent HOLOC-109 and children HOLOC-120/121/122, but `candystore spend root HOLOC-119 --json` returns HOLOC-119 as root, and `candystore spend root HOLOC-120 --json` returns HOLOC-120 as root; `candystore spend root HOLOC-109 --json` is a separate aggregate. These observations contradict complete current-Plane subtree aggregation; cause not established. The root report checks for an existing root before cached-parent traversal (/home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208-222).",
+    "P4/P6: current px help and live ticket show use T-shirt sizes, while Candystore maps those sizes into Fibonacci numbers rather than globally replacing the estimate scale (`px task list --help`; /home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:27-47).",
+    "P1/P6: a highest reachable parent is not necessarily a human-origin root: `cd /home/delorenj/code/33GOD/holocene && px show HOLOC-109` shows it was agent-created, with description saying it was split from HOLOC-54."
+   ],
+   "exists": [
+    {
+     "capability": "Dispatch supplies ticket identity",
+     "notes": "Krebs implementation dispatch includes ticket key, ticket ID, board, workspace, repo and title in context and builds a ticket-specific prompt; the command constant is bloodbank.agent.invocation.start, not the spec's proposed subject spelling (/home/delorenj/code/33GOD/krebs/tick/run.mjs:109,156-196). This establishes dispatched identity, not automatic universal mid-task lookup.",
+     "spec_points": [
+      "P6"
+     ],
+     "status": "working",
+     "where": "/home/delorenj/code/33GOD/krebs/tick/run.mjs:156"
+    },
+    {
+     "capability": "Gateway request attribution",
+     "notes": "Gateway accepts a short X-AutomaticAI-Task header and records it; it separately reads Claude Code agent ID and Codex/OpenCode/other parent-session headers. Invalid refs are dropped (/home/delorenj/code/client-portal/gateway/brand/gateway/automaticai/request_facts.go:64-99). Launch-time ANTHROPIC_CUSTOM_HEADERS is documented, including subagent inheritance, but automatic injection by hooks, Codex, or Hermes plugin was not found in the searched sources; no live injection was verified (/home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2209-2211).",
+     "spec_points": [
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/client-portal/gateway/brand/gateway/automaticai/request_facts.go:64"
+    },
+    {
+     "capability": "Ticket relationships and estimates",
+     "notes": "`px show HOLOC-119` in /home/delorenj/code/33GOD/holocene shows parent, children, size, creator and links in one command; `px link list HOLOC-119` shows relations, while `px epic show --help` documents epic membership and `px status --help` describes pipeline/turn status. Parent and children require further calls for their details; provenance beyond explicit fields requires reading source tickets/comments. Cross-workspace lookup requires workspace selection: `px show HOLOC-119` from client-portal failed, but succeeded from holocene.",
+     "spec_points": [
+      "P1",
+      "P3",
+      "P4",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/holocene"
+    },
+    {
+     "capability": "Spend rollup for an identified ticket",
+     "notes": "`candystore spend root HOLOC-119 --json` returns root metadata, totals, value, and role/route/strategy/session breakdown, but not a ticket-node breakdown; code confirms those output keys (/home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208-258). `candystore spend top --json` included a null-key group and session roots, so absence of ticket assignment must not be interpreted as zero usage. `candystore spend root AAI-88 --json` returned no spend recorded.",
+     "spec_points": [
+      "P3",
+      "P5",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208"
+    },
+    {
+     "capability": "Best-effort task and session identification",
+     "notes": "Candystore recognizes anchored dispatch/triage prompt signatures, ticket-like branch names, prompt references, and walks parents with cycle/depth guards; heuristics are attribution evidence, not proof of human authorization (/home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:21-105).",
+     "spec_points": [
+      "P1",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/candystore/candystore/spend_attribution.py:21"
+    }
+   ],
+   "gaps": [
+    {
+     "gap": "No verified universal way for any mid-task agent to identify its current ticket: dispatched agents can read their prompt/context, but an explicit machine-readable current-ticket binding and propagation across all CLI clients were not found.",
+     "natural_owner": "Krebs owns dispatch context; each agent runtime integration propagates it; gateway accepts headers.",
+     "size_guess": "Medium; inventory and integration testing needed",
+     "spec_point": "P6"
+    },
+    {
+     "gap": "No found single command provides verified human provenance plus the complete tree with per-node original and rolled-up estimates and per-node token/cost attribution. With a known ticket, at minimum run `px show REF` and `candystore spend root REF --json`, then additional `px show` calls for ancestors/descendants and spend calls per relevant node; count grows with tree size, and even those commands cannot guarantee the requested result because current root aggregation can disagree with Plane and attribution may be missing.",
+     "natural_owner": "Krebs owns ticket lifecycle/lineage; Candystore owns llm.spend.attribution (/home/delorenj/code/33GOD/features.toml:47-51); px should compose their read interfaces as a control surface, not own either primitive.",
+     "size_guess": "Large; cross-component read contract and coverage semantics",
+     "spec_point": "P1,P3,P6"
+    },
+    {
+     "gap": "Provenance needs an explicit human-origin/derivation evidence model and orphan/unknown representation, not an inference that parentless or agent-created means human-authorized.",
+     "natural_owner": "Krebs ticket lifecycle and provenance",
+     "size_guess": "Medium to large; policy and migration dependent",
+     "spec_point": "P1,P6"
+    },
+    {
+     "gap": "Node-level attribution and consistent parent-cache reconciliation needed; report missing, unresolved, and stale data explicitly rather than treating them as zero. Existing report groups by session, strategy, route and role instead of ticket node (/home/delorenj/code/33GOD/candystore/candystore/spend_report.py:244-257).",
+     "natural_owner": "Candystore attribution and spend read model, consuming Krebs/Plane lineage",
+     "size_guess": "Large; depends on event data coverage and hierarchy semantics",
+     "spec_point": "P3,P6"
+    }
+   ],
+   "open_questions": [
+    "For P1, what constitutes explicit human derivation and how should pre-existing agent-created orphan tickets be classified or adopted?",
+    "For P6, should each request carry the actual leaf ticket, the root ticket, or both? A root-only header loses direct node attribution unless another reliable signal retains the leaf.",
+    "For P3/P6, how should incomplete attribution, changing parentage, and historical reparenting affect subtree totals and provenance?",
+    "For P5, how should a human 1\u20135 perceived-value grade and Grolf's single adversarial assessment be weighted and kept distinct from Fibonacci complexity?",
+    "For P2, does 'Root Leaf' mean any executable leaf, only a parentless leaf, or another specific lifecycle category?"
+   ],
+   "summary": "An agent with a known ticket can inspect a ticket in one px command and request a spend report in a second, then traverse manually; no verified command can deliver the complete human-root provenance and per-node estimate/token tree today. Live HOLOC-119 demonstrates that Candystore's apparent roots can disagree with the live Plane hierarchy, so the existing report must not be presented as a complete tree. Natural integration: expose owned lineage and attribution primitives from Krebs and Candystore, composed by px."
+  },
+  {
+   "area": "BMAD state, ownership and placement for ticket provenance, estimation and value",
+   "conflicts": [
+    "The accepted Director Rule says the parent should have no sprint-status file, yet one exists and tracks Epic 7 with an explicitly recorded exception; do not treat its older rows as a definitive current platform backlog (/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:39-51,71-74; /home/delorenj/code/33GOD/_bmad-output/implementation-artifacts/sprint-status.yaml:66-75).",
+    "The existing task-attribution description treats a Fibonacci story point as the value used for cost per point; the drawing separately calls for an optional human perceived-value grade of 1\u20135 and a weighted agent report. Effort estimates and subjective value should not be assumed equivalent (/home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2206-2219; /home/delorenj/code/33GOD/ticket-estimation.png).",
+    "The existing attribution description permits a session fallback when no ticket is found; the drawing asks that all tickets trace to a human-created or explicitly human-derived root. A session fallback is not evidence of such provenance (/home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2213-2218; /home/delorenj/code/33GOD/ticket-estimation.png)."
+   ],
+   "exists": [
+    {
+     "capability": "Parent BMAD state and current ownership rule",
+     "notes": "The latest dated parent initiative in the inspected artifacts is I-18, with a model recorded shipped and follow-up delegations. The newest story file by modification time is 7-1, marked done; its sprint file marks 7-2 and 7-5 ready for development. These are different streams, so neither establishes a single last BMAD session. For this new cross-repo proposal, the next logical step is a scoped parent PRD, not an implementation loop in the parent. Evidence: git -C /home/delorenj/code/33GOD log -n 20 --format='%h %ad %s' --date=short -- _bmad-output; find /home/delorenj/code/33GOD/_bmad-output -type f -printf '%T@ %TY-%Tm-%Td %p\\n' | sort -nr; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/initiatives.md:1278-1293,1313-1315; /home/delorenj/code/33GOD/_bmad-output/implementation-artifacts/spec-7-1-resolve-and-runtime-pin-every-component-cli.md:5; /home/delorenj/code/33GOD/_bmad-output/implementation-artifacts/sprint-status.yaml:66-75.",
+     "spec_points": [
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:29-51"
+    },
+    {
+     "capability": "Gateway BMAD and modes/strategies plan",
+     "notes": "The most recent substantive BMAD planning artifact by mtime is the gateway console spec, whose phase 4 is documented as built; the newest story-like spec is routing traces, marked done. The portal sprint file is older and records auth Epic 5 complete, not the current gateway project. Later gateway work is tracked outside BMAD: P0 is documented done and P1\u2013P4 planned; px show AAI-87, px show AAI-88, px show AAI-89, and px show AAI-90 each returned Backlog. Recommend a client-portal gateway epic and thin stories linked to these tickets, while the parent owns only cross-repo seam outcomes. Evidence: /home/delorenj/code/client-portal/_bmad-output/planning-artifacts/gateway-console/SPEC.md:159-167,387; /home/delorenj/code/client-portal/_bmad-output/implementation-artifacts/spec-auto-routing-traces.md:5; /home/delorenj/code/client-portal/_bmad-output/implementation-artifacts/sprint-status.yaml:31-45; /home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2168-2204; git -C /home/delorenj/code/client-portal log -n 20 --format='%h %ad %s' --date=short.",
+     "spec_points": [
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2168-2204"
+    },
+    {
+     "capability": "Spend attribution atom and routing feedback",
+     "notes": "The platform catalog names Candystore as owner of the llm.spend.attribution atom and lists Candybar as provisional provider; the gateway describes task headers, usage events, parent resolution, and root cost-per-point. This is documented existing scope, not proof that the entire drawing is implemented or live. No dedicated feature or candidate entry for the full provenance/value capability was found in the catalog; a cross-repo integration alone does not mandate promotion. Participants indicated by existing sources are gateway, Bloodbank, Candystore, Candybar and Krebs, with a possible cross-repo feature candidate if the coordination burden warrants it. Evidence: /home/delorenj/code/33GOD/features.toml:31-51; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/initiatives.md:551-560; /home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2206-2219; rg -n '^\\[(feature|candidate|atoms)' /home/delorenj/code/33GOD/features.toml.",
+     "spec_points": [
+      "P1",
+      "P4",
+      "P6"
+     ],
+     "status": "partial",
+     "where": "/home/delorenj/code/33GOD/features.toml:46-51"
+    },
+    {
+     "capability": "BMAD workflow selection",
+     "notes": "Recommended first: bmad-prd to capture the operator's drawing and the cross-repo requirements in a scoped parent PRD; bmad-product-brief is optional if outcomes or scope need exploration first. Follow with bmad-architecture for ownership and contracts, then parent seam stories and bmad-create-epics-and-stories in participating component repos. Use bmad-correct-course if an already-active sprint's commitments need changing, not merely because this new requirement exists. Sources: /home/delorenj/.agents/skills/bmad-product-brief/SKILL.md:3-12; /home/delorenj/.agents/skills/bmad-prd/SKILL.md:3; /home/delorenj/.agents/skills/bmad-architecture/SKILL.md:3; /home/delorenj/.agents/skills/bmad-create-epics-and-stories/SKILL.md:3; /home/delorenj/.agents/skills/bmad-correct-course/SKILL.md:3; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:39-51.",
+     "spec_points": [
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P6"
+     ],
+     "status": "planned-only",
+     "where": "/home/delorenj/.agents/skills/bmad-prd/SKILL.md:3"
+    }
+   ],
+   "gaps": [
+    {
+     "gap": "No existing parent initiative, PRD, epic or story covering the complete requested human-root provenance, estimate gate, recursive rollup, global Fibonacci migration, subjective report and node-level token tree was found in the targeted BMAD search. This is a bounded planning-artifact search, not proof that no implementation exists elsewhere. Suggested placement: new scoped 33GOD platform requirements and integration story, linking each child's own work; use the router work as first consumer under pillar belsky-doctrine. Evidence: rg -n -i 'story points?|fibonacci|provenance|lineage|root task|cost per (story )?point|spend attribution|perceived value|ticket estimate' /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/{initiatives.md,epics.md,director-rule-plan.md,prds,briefs,33god-features} /home/delorenj/code/client-portal/_bmad-output/planning-artifacts /home/delorenj/code/client-portal/_bmad-output/implementation-artifacts --glob '*.md'; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:29-51.",
+     "natural_owner": "33GOD integration planning, with Krebs, Candystore, Bloodbank and gateway component delegations",
+     "size_guess": "Unknown pending requirements and architecture",
+     "spec_point": "P1\u2013P6"
+    },
+    {
+     "gap": "The catalog identifies a spend-attribution atom but not a feature entry binding the full system; assess a candidate against the actual maintenance/extension burden before proposing a dedicated hub rather than equating cross-repo work with automatic promotion. /home/delorenj/code/33GOD/features.toml:51-55; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/initiatives.md:551-560.",
+     "natural_owner": "33GOD feature catalog and component owners",
+     "size_guess": "Unknown",
+     "spec_point": "P1\u2013P6"
+    },
+    {
+     "gap": "The router P1\u2013P4 plan has backlog tickets but is not formalized as a component BMAD epic in the inspected planning artifacts. Link existing AAI-87\u2013AAI-90 rather than duplicating tickets; keep parent stories at the integration seam. Sources: px show AAI-87; px show AAI-88; px show AAI-89; px show AAI-90; /home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2193-2204; /home/delorenj/code/33GOD/_bmad-output/planning-artifacts/director-rule-plan.md:39-51.",
+     "natural_owner": "client-portal gateway",
+     "size_guess": "Planning scope unknown",
+     "spec_point": "P6"
+    }
+   ],
+   "open_questions": [
+    "What precisely is a \u201croot leaf\u201d for the estimate gate: an unparented ticket, every currently childless ticket, a human-rooted actionable ticket, or another category? (/home/delorenj/code/33GOD/ticket-estimation.png)",
+    "How should the human grade and Grolf's single adversarial report be weighted, versioned, and handled when either is absent? Should the routing objective use subjective value, story-point effort, both, or separate metrics? (/home/delorenj/code/33GOD/ticket-estimation.png; /home/delorenj/code/client-portal/gateway/ops/AUTO-ROUTER.md:2215-2219)",
+    "What is sufficient proof that a root was explicitly derived by the human operator, and how should orphaned or historical tickets be handled? (/home/delorenj/code/33GOD/ticket-estimation.png)"
+   ],
+   "summary": "Neighbouring level: provenance and value visibility for every agent task, with the gateway router as the first consumer (pillar belsky-doctrine). Current documentation records root spend attribution and a separate router modes plan, but the inspected BMAD artifacts do not contain the full requested value/provenance system. Recommend a scoped 33GOD platform PRD first, then cross-repo architecture and seam delegations; client-portal owns its existing AAI-87\u2013AAI-90 router epic/stories. No files or tickets were changed."
+  }
+ ],
+ "critique": {
+  "checks": [
+   {
+    "claim": "P3\u2013P5: Current effort estimates are used as value in the routing feedback path.",
+    "evidence": "Confirmed. /home/delorenj/code/33GOD/candystore/candystore/spend.py:746-758 mirrors root T-shirt size into a fib task_value; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:107-115 and :241-243 use fib/points as value points and the cost denominator. This establishes conflation in this path, not that other value data cannot exist.",
+    "verdict": "confirmed"
+   },
+   {
+    "claim": "P1/P3/P6: A complete recursive, cross-board ticket-provenance tree already exists.",
+    "evidence": "Not established by the inspected implementation. /home/delorenj/code/33GOD/pilot/src/commands/task.js:430-445 rejects cross-board parentage; /home/delorenj/code/33GOD/candystore/candystore/spend.py:464-475 walks a supplied cached parent map, not live cross-board memberships; /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208-222 first accepts an existing root. This refutes treating those primitives as a verified complete cross-board traversal, but is not an exhaustive proof no other implementation exists.",
+    "verdict": "refuted"
+   },
+   {
+    "claim": "P1: Ticket creation records let an agent conclusively distinguish human authorship from agent activity.",
+    "evidence": "Refuted as a reliable guarantee: /home/delorenj/code/33GOD/pilot/src/commands/show.js:112-119 classifies using a description stamp, external source or label, falling back to the named creator when no marker is present. Lack of a marker does not establish a human origin or explicit derivation.",
+    "verdict": "refuted"
+   },
+   {
+    "claim": "P2: Krebs has an estimate-presence claim gate.",
+    "evidence": "The dispatch guard at /home/delorenj/code/33GOD/krebs/tick/select.mjs:100-110 checks lifecycle, holds, working state and container status, but no estimate. This confirms the survey's narrower assertion about that selector; it does not independently establish the behavior of every later transition or write path.",
+    "verdict": "refuted"
+   },
+   {
+    "claim": "P6: Most measured recent spend is already ticket-rooted.",
+    "evidence": "Refuted for the observed rolling window, not for all time. Exact read-only command: curl -sS 'http://127.0.0.1:8683/spend/top?since=1d&by=root&limit=500'. At 2026-12-20T16:28:02Z it returned a null-root bucket of 5,072 requests and $2.274860; the three ticket-root rows totaled 353 requests and $0.066558. Root kind is a resolved attribution outcome, not direct task.ref-header coverage; the actual header coverage remains unverified.",
+    "verdict": "refuted"
+   },
+   {
+    "claim": "P5: The sweep reliably compares strategy arms on comparable, distinctly valued unique roots.",
+    "evidence": "Refuted. /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:38-48 counts distinct roots per grouping, not valued roots; /home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:71-92 sums those group counts and chooses either dollars per point or error-adjusted dollars per successful request, then :100-119 ranks the numeric scores together. Root duplication across rows and incompatible scoring units can affect selection.",
+    "verdict": "refuted"
+   }
+  ],
+  "missed": [
+   "P1/P6: The surveys did not establish a complete inventory of all ticket transition writers, direct provider/UI mutations, or their bypass and race behavior; a selector check alone cannot prove an invariant across all entry points. The selector's scope is explicit at /home/delorenj/code/33GOD/krebs/tick/select.mjs:100-101; the Pilot legacy/managed division appears at /home/delorenj/code/33GOD/pilot/src/commands/task.js:392-400.",
+   "P5/P6: Measure explicit task.ref coverage independently of ticket-root resolution, stratified by producer, model route and failure outcome. The existing 1-day root-bucket command does not measure explicit headers; /home/delorenj/code/33GOD/candystore/candystore/spend.py:296-312 shows why inferred references and direct task refs can both resolve to tickets.",
+   "P3/P5/P6: Define historical snapshots and reparenting/re-estimation semantics, valuation revisions, late-arriving usage and report time windows before allowing the router to act on aggregates. Existing root totals are queried from current fact rows by root at /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:223-243; no full historical reconciliation contract was verified.",
+   "P5: Specify outcome quality and anti-gaming controls, including failure/rework, overlapping agent work, report disagreement, missing human scores, and how zero-priced subscription usage affects comparisons. The current sweep error adjustment and score choice are visible at /home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:84-92; a comprehensive quality contract was not found in the inspected paths.",
+   "P1/P3/P6: The survey's root report documentation promises a whole subtree, but implementation first checks whether the queried ref already exists as a root and only otherwise follows cached ancestry; stale or split roots can contradict that description. See /home/delorenj/code/33GOD/candystore/candystore/spend_report.py:208-225. The exact live discrepancy's cause was not reverified.",
+   "P1\u2013P6: Inspect actual Bloodbank event retention, replay/idempotency, schema evolution, and producer propagation across every agent runtime before promising complete reconstructed history. Their full guarantees were not established in this spot-check."
+  ],
+  "risky_decisions": [
+   "P1/P3/P6: Define one authoritative human-derived provenance relationship separately from cross-board epic membership, including ambiguous roots, cycles, unavailable providers, historical adoption and reparenting; deciding how strict failure should be affects whether agents can work and whether totals double-count. Evidence: /home/delorenj/code/33GOD/pilot/src/commands/task.js:430-445 and /home/delorenj/code/33GOD/candystore/candystore/spend.py:464-475.",
+   "P2/P4: Define 'Root Leaf' and the exact transition boundaries, then choose atomic enforcement, unavailable-estimate behavior, Fibonacci scale and historical migration across Plane and Trello. /home/delorenj/code/33GOD/krebs/tick/select.mjs:100-110 does not enforce estimates; /home/delorenj/code/33GOD/pilot/src/commands/task.js:488-495 currently accepts T-shirt sizes only on Plane.",
+   "P5/P6: Decide whether routing optimizes complexity-normalized cost, optional human perceived value, an adversarial agent score, quality-adjusted outcomes, or separate objectives; set weighting, missing-data policy and comparable units before enabling feedback. /home/delorenj/code/33GOD/candystore/candystore/spend.py:746-758 and /home/delorenj/code/client-portal/gateway/ops/strategy-sweep.py:84-92 show the existing proxy and mixed scoring bases."
+  ]
+ }
+}
