@@ -3,6 +3,26 @@
 This changelog records changes that affect more than one 33GOD component. It is
 fed by `changes/*.jsonl`; update both when a contract shifts.
 
+## 2026-12-20
+
+### Marketing site owns its nightly refinement
+
+The front page and component Tour now live in the `marketing/site` submodule
+(`delorenj/33god-overnight`), not `33god-platform/overnight`. The nginx read-only
+mount follows the canonical checkout. Flagship exhibits link directly to their
+Tour sections; dated snapshots no longer claim to be current-week/current-day.
+The Atlas launch-page record now points at that owner and describes the actual
+flagship-and-Tour experience rather than the retired overnight story.
+
+The reusable `marketing-site` skill in the Skillex catalog owns bootstrap and
+bounded refinement execution. The marketing repository declares pipeline/Atlas/
+store sources, full front/Tour coverage, and its check/deploy interfaces. Candybar
+`33god-marketing-refinement` is the sole nightly clock (02:17 America/New_York).
+The pass uses Impeccable and antislop, preserves factual availability and dated
+figures, and can commit, push and deploy useful refinements without a human gate.
+A reasoned no-change sweep is valid. No Hermes recurring job or extra timer was
+created. Runtime state, overlap locks and token accounting stay outside Git.
+
 ## 2026-11-01
 
 ### Stitch UX ideation handed into BMAD UX

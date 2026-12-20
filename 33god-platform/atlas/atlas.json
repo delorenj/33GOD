@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "326742b91e82dd82fce1a6d9bb0d43f22b0c0523061d02fa90925858524d1a37",
+  "registry_digest": "86c266239e4ef5a30e44478b124257a6df947a76c7a139ea80b4398e2ccdd908",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1202,14 +1202,14 @@
       "level": "container",
       "parent": "",
       "status": "partial",
-      "summary": "The public front door: one night at the company, told by the clock.",
+      "summary": "The public front door: illustrated flagship exhibits and an in-depth component tour.",
       "role_in_system": "First impression for prospects; preview, not yet indexed.",
       "tech": [
         "html",
         "css",
         "nginx"
       ],
-      "runtime": "nginx container 33god-web serves 33god-platform/overnight/site read-only; Traefik routes the 33god host to it",
+      "runtime": "nginx container 33god-web serves marketing/site/site read-only; Traefik routes the 33god host to it",
       "public_card": {}
     },
     {

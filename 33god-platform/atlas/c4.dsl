@@ -181,7 +181,7 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
       }
       group "Marketing" {
-        c_launch_site = container "33GOD launch page" "The public front door: one night at the company, told by the clock." "html, css, nginx" {
+        c_launch_site = container "33GOD launch page" "The public front door: illustrated flagship exhibits and an in-depth component tour." "html, css, nginx" {
         }
         c_manual = container "The Manual" "Picture manuals that explain how the platform works, one page at a time." "html, svg, nginx" {
         }

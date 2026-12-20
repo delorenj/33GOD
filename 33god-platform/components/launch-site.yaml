@@ -2,8 +2,8 @@
 id: launch-site
 name: 33GOD launch page
 role: ui
-repo: .
-description: 'The public front door: one night at the company, told by the clock.'
+repo: ../marketing/site
+description: 'The public front door: illustrated flagship exhibits and an in-depth component tour.'
 changelog:
   topics:
   - g13
@@ -15,17 +15,17 @@ c4:
   level: container
   parent: ''
 status: partial
-summary: 'The public front door: one night at the company, told by the clock.'
+summary: 'The public front door: illustrated flagship exhibits and an in-depth component tour.'
 role_in_system: First impression for prospects; preview, not yet indexed.
 tech:
 - html
 - css
 - nginx
-runtime: nginx container 33god-web serves 33god-platform/overnight/site read-only; Traefik routes the 33god host
+runtime: nginx container 33god-web serves marketing/site/site read-only; Traefik routes the 33god host
   to it
 relations: []
 evidence:
-- 33god-platform/overnight/README.md
+- marketing/site/README.md
 - ~/docker/stacks/websites/33god/compose.yml
 confidence: high
 notes: First full pass 2026-11-17 (f649541); content not final, page is noindex.

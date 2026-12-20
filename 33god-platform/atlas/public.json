@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "326742b91e82dd82fce1a6d9bb0d43f22b0c0523061d02fa90925858524d1a37",
+  "registry_digest": "86c266239e4ef5a30e44478b124257a6df947a76c7a139ea80b4398e2ccdd908",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1070,7 +1070,7 @@
       "level": "container",
       "parent": "",
       "status": "partial",
-      "summary": "The public front door: one night at the company, told by the clock.",
+      "summary": "The public front door: illustrated flagship exhibits and an in-depth component tour.",
       "tech": [
         "html",
         "css",

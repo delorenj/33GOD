@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "53f827d2546a4e435cc9f23ee6a0d3932593499f18baf329f48f06cfc657941e",
+  "digest": "e7393a85be65a675c9792fd0c57fb1481e13ffa21e1450037806e38edc853fda",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -631,7 +631,7 @@
     },
     "launch-site": {
       "name": "33GOD launch page",
-      "summary": "The public front door: one night at the company, told by the clock.",
+      "summary": "The public front door: illustrated flagship exhibits and an in-depth component tour.",
       "domain": "G13",
       "first_party": true,
       "status": "partial",
