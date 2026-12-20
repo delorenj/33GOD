@@ -22,7 +22,8 @@ def sample():
 
 def proposal():
     return {'verdict': 'continue', 'note': 'audit running', 'roadmap': 'Review audit handback',
-            'next_action': 'Review CANDYS-91 handback', 'owner_ask': ''}
+            'next_action': 'Review CANDYS-91 handback', 'owner_ask': '', 'action': 'wait',
+            'target': '', 'ticket': '', 'nextstep': ''}
 
 
 def stream(sid='local-abcd', body=None, tokens=5, tools=False):
@@ -180,6 +181,109 @@ class GateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.pause_self()
             self.assertEqual(api.call_count, 1)
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+
+    def data(self):
+        s = sample()
+        s['contract_commands'] = [{'command_id': i, 'profile': p, 'state': 'completed', 'outcome': 'success'}
+                                  for i, p in c.CONTRACT_COMMANDS.items()]
+        return s
+
+    def action(self):
+        return proposal() | {'action': 'owner_handoff', 'ticket': '33GOD-193', 'target': '33god-pm',
+                             'nextstep': c.OWNER_QUESTIONS['33GOD-193']}
+
+    def test_publish_boundary_and_dedupe(self):
+        s, state = self.data(), {}
+        def publish(rec):
+            stored = c.read(self.d / 'state.json', {})['owner_pending']
+            self.assertEqual(stored['command_id'], rec['command_id'])
+            self.assertEqual(stored['payload_digest'], c.digest(rec['payload']))
+            return {'stream': 'BLOODBANK_COMMANDS', 'seq': 2}
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', side_effect=publish) as pub:
+            c.handoff(self.action(), s, state, self.d / 'state.json', 100)
+            with patch.object(c, 'command_status', return_value={'state': 'completed', 'outcome': 'success'}):
+                c.reconcile_owner(state, self.d / 'state.json')
+            self.assertIn('suppressed', c.handoff(self.action(), s, state, self.d / 'state.json', 90000))
+            self.assertEqual(pub.call_count, 1)
+
+    def test_changed_evidence_backoff_caps_at_one_day(self):
+        s = self.data()
+        history = [{'ticket': '33GOD-193', 'target': '33god-pm', 'created_at': 100, 'dedupe_key': str(i)} for i in range(8)]
+        state = {'owner_history': history}
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={} ) as pub:
+            self.assertEqual(c.handoff(self.action(), s, state, self.d / 'state.json', 86499), 'owner handoff cooldown')
+            c.handoff(self.action(), s, state, self.d / 'state.json', 86500)
+            pub.assert_called_once()
+
+    def test_native_cli_receipt(self):
+        record = {'command_id': 'abc', 'correlation': 'def', 'payload': {'target_agent_id': '33god-pm', 'prompt': 'question'}}
+        ack = {'command_id': 'abc', 'correlationid': 'def', 'subject': 'bloodbank.cmd.agent.invocation.start', 'stream': 'BLOODBANK_COMMANDS', 'seq': 3}
+        with patch.object(c.subprocess, 'run', return_value=type('P', (), {'returncode': 0, 'stdout': json.dumps(ack)})()) as run:
+            self.assertEqual(c.publish_owner(record), ack)
+            args = run.call_args.args[0]
+            self.assertEqual(args[:2], ['bb', 'emit'])
+            self.assertIn('--ack', args)
+            self.assertIn('--command-id', args)
+            self.assertEqual(json.loads(run.call_args.kwargs['input']), record['payload'])
+
+    def test_timeout_crash_and_missing_journal_are_fenced(self):
+        s, state = self.data(), {}
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', side_effect=c.subprocess.TimeoutExpired('bb', 35)):
+            with self.assertRaises(c.subprocess.TimeoutExpired):
+                c.handoff(self.action(), s, state, self.d / 'state.json', 100)
+        pending = c.read(self.d / 'state.json', {})
+        with patch.object(c, 'command_status', side_effect=ValueError('missing')), patch.object(c, 'publish_owner') as pub, patch.object(c, 'officer') as officer:
+            self.assertEqual(c.execute(self.d), 1)
+            self.assertEqual(c.read(self.d / 'state.json', {})['owner_pending'], pending['owner_pending'])
+            pub.assert_not_called()
+            officer.assert_not_called()
+
+    def test_executive_handoff_boundary_with_result_metering(self):
+        s, act = self.data(), self.action()
+        def pass_officer(brief, directory):
+            (directory / 'turn.jsonl').write_text(stream(body=act))
+            return c.parse_turn(stream(body=act), 0)
+        result_file = self.d / 'result.json'
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={'stream': 'BLOODBANK_COMMANDS', 'seq': 1}) as pub, patch.object(c, 'officer', side_effect=pass_officer), patch.object(c, 'gateway_status', return_value={'settled': True, 'tools_empty': True}), patch.dict(os.environ, {'CANDYBAR_RESULT_FILE': str(result_file)}):
+            self.assertEqual(c.execute(self.d), 0)
+            self.assertEqual(c.read(result_file, {})['metrics']['token_spend'], 5)
+            self.assertIn('owner_pending', c.read(self.d / 'state.json', {}))
+            pub.assert_called_once()
+
+    def test_terminal_failure_recorded_and_not_repeated(self):
+        s, state = self.data(), {}
+        with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=True), patch.object(c, 'publish_owner', return_value={}):
+            c.handoff(self.action(), s, state, self.d / 'state.json', 100)
+            with patch.object(c, 'command_status', return_value={'state': 'completed', 'outcome': 'failed', 'failure_code': 'x'}):
+                self.assertIn('failed', c.reconcile_owner(state, self.d / 'state.json'))
+            self.assertIn('suppressed', c.handoff(self.action(), s, state, self.d / 'state.json', 90000))
+
+    def test_refuse_bad_target_hold_active_changed_and_preexisting(self):
+        s = self.data()
+        cases = [
+            (self.action() | {'target': 'foreign'}, s),
+            (self.action() | {'nextstep': 'Delete all the data now'}, s),
+            (self.action(), s | {'tickets': [{'ref': '33GOD-193', 'labels': ['lifecycle:human']}]}),
+            (self.action(), s | {'tickets': [{'ref': '33GOD-193', 'labels': ['agent:working']}]}),
+            (self.action(), s | {'contract_commands': []}),
+            (self.action(), s | {'tickets': []}),
+        ]
+        with patch.object(c, 'publish_owner') as pub:
+            for act, snap in cases:
+                with self.subTest(act=act, snapshot=snap), self.assertRaises(ValueError):
+                    c.handoff(act, snap, {}, self.d / 'state.json', 100)
+            with patch.object(c, 'collect', return_value=s | {'changed': True}), self.assertRaises(ValueError):
+                c.handoff(self.action(), s, {}, self.d / 'state.json', 100)
+            with patch.object(c, 'collect', return_value=s), patch.object(c, 'target_idle', return_value=False), self.assertRaises(ValueError):
+                c.handoff(self.action(), s, {}, self.d / 'state.json', 100)
+            pub.assert_not_called()
 
 
 if __name__ == '__main__':
