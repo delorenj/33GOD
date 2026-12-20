@@ -8,16 +8,17 @@ marked "operator".
 The operator's reasoning: the branch changes only when a child or parent is added, so it is an ideal cache. Content,
 comments and state changes never alter it.
 
-**Identity.** Every key uses a workspace-qualified, immutable ticket identity (`<workspace>/<plane-issue-uuid>`), never
-a display ref like `HOLOC-121`: refs change when a ticket moves project, and a board prefix is not unique across
-workspaces. An alias table maps display refs (current and historical) to identities, so `px lineage HOLOC-121` keeps
-working after a move. A deleted ticket keeps its identity in the record, marked deleted, so old reports stay reproducible.
+**Identity.** Every key uses Plane's immutable issue id (`<plane-issue-uuid>`), never a display ref like `HOLOC-121`:
+refs change when a ticket moves project. Everything lives in the one 33GOD workspace (operator, 2026-12-20), so the id
+needs no workspace prefix. An alias table maps display refs (current and historical) to ids, so `px lineage HOLOC-121`
+keeps working after a move. A deleted ticket keeps its id in the record, marked deleted, so old reports stay
+reproducible.
 
 **Provenance record.** The authoritative store of edges, root claims, evidence and history, owned by the lineage owner
 (A2). Plane's parent field can only express a same-board edge, so:
 
 - A same-board edge is written to both the record and Plane's parent field.
-- A cross-board or cross-workspace edge lives only in the record; px is the surface that edits it.
+- A cross-board edge lives only in the record; px is the surface that edits it.
 - A same-board parent change made in the Plane UI is applied to the record when the actor is an operator identity. An
   agent identity's UI change is reverted and reported (FR-2 applies to edges too).
 - On disagreement the record wins, and reconciliation reports the conflict.
@@ -57,6 +58,12 @@ carries `parent` on every update is the first thing architecture verifies (PRD F
 | Value report | Grolf (`33god-pm`) | named by the operator |
 | Value queue, return reports | Holocene | control-plane display |
 | Sweep scoring | client-portal gateway (`ops/strategy-sweep.py`) | consumer |
+| Session intake hook (FR-19, FR-20): cwd to board, first-prompt detection, the one-line context, the warning | Bloodbank hook-hub (a handler in `services/hook-hub/handlers.toml`, fanned out by `hooks.master.json`) | Bloodbank owns hook intake (`features.toml [atoms]`) |
+| cwd to project and board | pjangler (`project.identity`) | the registry already holds every `.project.json`; a resolve-by-cwd endpoint is planned, so read the registry until it lands |
+| Native session id, resume and subagent lineage | ASM (`agent.session`) | owns session identity; BB-33 (empty session ids) must be fixed first |
+| Session binding (FR-21): the durable record and its decisions | Krebs, beside `ticket.lineage` | the ticket-lifecycle owner; consumes ASM and pjangler, never the reverse |
+| Prompt-to-ticket matching | TypeSafe Jev (SystemOne), called by the intake | the typed decision model already used by the gateway classifier and Wax |
+| Spend through bindings | Candystore, a new top rung in `spend.py` attribution | owns `llm.spend.attribution` |
 
 Adding `ticket.lineage` to `features.toml [atoms]` happens when architecture accepts an owner, not before.
 
@@ -66,6 +73,9 @@ Adding `ticket.lineage` to `features.toml [atoms]` happens when architecture acc
 - `bloodbank.ticket.lineage.changed` (root identities touched, versions): the invalidation signal.
 - `bloodbank.llm.task.annotated` already exists. Split its kinds into `effort` (Fibonacci) and `value_grade` /
   `value_report`, and stop mirroring Plane size as "value".
+- `bloodbank.session.ticket.bound` (event id, harness, native session id, parent session id if any, ticket id, effective
+  turn and time, source `explicit|dispatch|link|child|root|correction`, Jev confidence, binding version): the binding
+  fact. Candystore and the gateway read models materialize it; replaying it is idempotent.
 
 ## A4. Why value is hindsight-only (operator, with analysis)
 
@@ -118,3 +128,61 @@ For each role and window (the sweep's existing window):
 
 Tests: a mixed-arm ticket, a zero-cost arm, a missing estimate, a cancelled ticket, a rework child, and a role that falls
 back.
+
+## A7. Session intake and binding (operator, 2026-12-20; FR-19..FR-21)
+
+The operator's words: "This only works if we are diligent about ensuring a ticket ties to everything", so it must be
+"as seamless and frictionless as possible". Survey of 2026-12-20 (workflow `wf_ecf9eb4b-023`):
+
+**What exists.**
+- `bloodbank/services/agent-hooks/hooks.master.json` maps session-start and prompt-submit hooks for Claude Code, Codex,
+  Kimi Code, Gemini CLI, Hermes and OpenCode, and the installed configs carry them. Pi has extension events
+  (`session_start`, `before_agent_start`) but no canonical mapping: adding one is part of this work.
+- Hermes's prompt mapping is `pre_llm_call`, which can fire more than once per human turn. The intake must dedupe by
+  turn.
+- The hook-hub's prompt path has a ~14 s shared synchronous budget (`hook-hub/README.md`), already used by Hindsight
+  recall (self-limited near 4 s) and the Crank tagger.
+- The common adapter extracts a native session id from `session_id|sessionId|sessionID|thread_id|threadId`
+  (`clients/base.py:207-226`) and preserves state on `source=resume` (`core/publisher.py:264-270`). Its fallback,
+  a shared per-adapter file when no id is present, cannot tell concurrent sessions apart and must not be used for
+  bindings.
+- The gateway reads `X-AutomaticAI-Task` and parent-session headers (`request_facts.go:64-99`), but headers are fixed
+  at launch: a hook cannot change its running parent's environment. Hence bindings are joined server-side by session
+  id, not sent as headers.
+- Candystore already attributes by task ref, prompt and branch patterns, parent session and invocation lineage
+  (`spend.py:296-330`); a binding rung goes on top.
+- Jev (TypeSafe SystemOne) answers typed `choice`/`noul`/`score` questions; historically about 250 ms warm, 4 s cold and
+  $0.00003 per gateway decision (`AUTO-ROUTER.md:1373-1386`). Wax's project extraction ranks candidates the same way.
+  No ticket-matching accuracy exists yet: calibrate before fixing thresholds.
+- `px task create --parent --json` exists and is idempotent. A failed size write after create means a retry must look
+  for the ticket before creating again.
+- The registry (2026-12-20): 60 projects; 52 Plane boards on `33god`, 2 on `automaticai` (client-portal, james-brennan),
+  2 Trello, 4 with no board (codegraph-voyage, docsidian, legofirst, vinyl). `GET /v1/resolve?cwd=` is planned, not
+  live (404); px resolves the nearest `.project.json`.
+
+**Flow.**
+
+1. *Session start*: resolve cwd to project and board (nearest `.project.json`, cross-checked with the registry). Unbound
+   → one warning line with the reason, done. Bound → look up an existing binding for (harness, native session id); a
+   resumed thread finds its binding here.
+2. *First operator prompt* (a session start has no prompt yet, so classification waits for it). Precedence: a ref in the
+   prompt, then a binding already held (dispatch, `px claim`), then Jev.
+3. *Jev*: shortlist the bound board's open tickets (recent and in-progress first, bounded, title and description), ask
+   one `choice` including "none", and one `noul` per top candidate for "is this the same task" against "is this a
+   subtask". Link above the link threshold, child above the child threshold with a clear parent, otherwise ask.
+4. *Ask*: the hook adds context telling the agent to ask the operator one question (new root on <board>?). Harnesses
+   that can block or prompt natively may ask directly; either way the session is never stopped. Yes → px creates the
+   root with the prompt as directive evidence (session id, message id, text hash). A Crank-tagged prompt defers the
+   question to the next operator prompt.
+5. *Bind*: Krebs records the binding and emits `bloodbank.session.ticket.bound`. The hook adds the one-line context.
+6. *Later prompts*: a binding exists, so nothing runs but the lookup. Subagents carry the parent session id; the
+   binding applies to them through ASM's parent edge.
+7. *Correction*: `px bind <ref>` (name to be settled) rebinds from the next turn and records a Jev miss (SM-7).
+
+**Budgets.** Intake within 2 s of the prompt on a warm path `[proposal]`, inside the hook-hub budget; on timeout the
+session continues unbound and the next prompt retries. Creating a ticket can finish after the turn starts: the binding
+takes effect from the turn it was recorded, and earlier requests of that turn stay unattributed.
+
+**Proof per harness.** For each of the seven: start, first prompt, resume, continue, compaction, a subagent, two
+sessions in one directory, hook failure (fail-open), and the gateway join of the session id. Tests use a throwaway
+`redis-server` and fixture boards; never production Redis or real boards.

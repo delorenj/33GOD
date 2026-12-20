@@ -1,6 +1,6 @@
 ---
 title: "I-19: Ticket provenance, effort and hindsight value"
-status: final
+status: draft
 created: 2026-12-20
 updated: 2026-12-20
 project: 33GOD
@@ -25,7 +25,8 @@ Holocene), and the architecture step that follows. It is a requirements baseline
 It builds on the operator's drawing (`operator-spec.png`) and a cited read-only survey of the current system
 (`research/ticket-provenance-value-2026-12-20/`). On 2026-12-20 the operator accepted the survey's recommendations D1-D9
 subject to two changes: the lineage tree is cached in Redis (FR-6, FR-7), and value is a hindsight grade on human roots
-only (§4.5). Where this PRD goes beyond those words, the point is tagged `[ASSUMPTION]` and indexed in §9. Terms in §3
+only (§4.5). The same day the operator answered the open questions: no Trello, one Plane workspace (33GOD), no adoption
+of existing trees, a cheap model for Grolf's reports, and frictionless session intake (FR-19..FR-21). Where this PRD goes beyond those words, the point is tagged `[ASSUMPTION]` and indexed in §9. Terms in §3
 are used exactly. Mechanism and technology detail lives in `addendum.md`.
 
 ## 1. Vision
@@ -49,6 +50,10 @@ pipeline". It adds depth to every return calculation from the first graded root 
 predict it. Together, effort and value make return on tokens measurable, and any agent can read its own place in that
 picture with one cheap command.
 
+None of this works unless a ticket ties to nearly everything, and that only happens if it costs nobody any effort. So
+the operator just works: every interactive session starts in a directory bound to a board, its first prompt is matched
+to a ticket (or becomes a new one), and the whole thread stays on it.
+
 ## 2. Target users
 
 ### 2.1 Jobs to be done
@@ -66,7 +71,8 @@ picture with one cheap command.
 ### 2.2 Non-users (v1)
 
 - Clients and client-facing portals. This is internal fleet accounting, not billing (Milkshake owns money).
-- Boards outside the operator's Plane workspaces until Trello participation is decided (§8 Q1).
+- Trello boards, and any board outside the 33GOD Plane workspace (operator, 2026-12-20).
+- Trees that existed before the cutover. Only trees created from the cutover on count.
 
 ### 2.3 Key journeys
 
@@ -90,13 +96,22 @@ picture with one cheap command.
 - **UJ-5. The router learns, and the operator decides.** The hourly sweep moves arms on dollars per effort point. A
   monthly report shows value per dollar by mode and strategy across graded roots, and proposes mode or budget changes
   where the difference is backed by enough roots. The operator decides whether to apply them.
+- **UJ-6. The operator just starts working.** The operator opens Claude Code in `~/code/33GOD/holocene` and types "the
+  headroom cards should sort by tier". The directory is bound to the HOLOC board, so the intake reads the prompt and
+  finds an open ticket about headroom ordering. The session starts with one line of context, "Ticket HOLOC-131 (matched
+  by Jev)", and every request from then on, subagents included, lands on HOLOC-131. The next morning they resume the
+  thread and say "now do the same for the Modes grid"; it stays on HOLOC-131 without asking. In another session, a
+  prompt about something new matches nothing, so the agent asks one question: "New root ticket on HOLOC?" The operator
+  says yes, and the root is created from that prompt. In `~/tmp` the session opens with a warning that the directory is
+  not bound to a board, and carries on.
 
 ## 3. Glossary
 
-- **Ticket** — a Plane issue (or, if Q1 says so, a Trello card) on any 33GOD board. A ticket's identity is
-  workspace-qualified and survives renames and moves (addendum A1).
-- **Provenance parent** — the one ticket a ticket was derived from. At most one per ticket. It may be on another board
-  or in another workspace. Distinct from epic membership and, across boards, from Plane's own parent field.
+- **Ticket** — a Plane issue on any board in the 33GOD workspace. All 33GOD projects in the pjangler registry are on
+  that one workspace. A ticket's identity is Plane's immutable issue id, which survives renames and moves between
+  boards (addendum A1).
+- **Provenance parent** — the one ticket a ticket was derived from. At most one per ticket. It may be on another board.
+  Distinct from epic membership and, across boards, from Plane's own parent field.
 - **Provenance record** — the authoritative store of provenance parents, human-root claims, their evidence and their
   change history. Plane's parent field mirrors it where Plane can (same board).
 - **Epic membership** — the existing many-to-many grouping across boards. Informational; never part of provenance or
@@ -115,6 +130,13 @@ picture with one cheap command.
 - **Effort estimate** — a Fibonacci number from {1, 2, 3, 5, 8, 13, 21} on a ticket, for that ticket's own work.
 - **Rolled-up complexity** — a ticket's effort estimate plus the rolled-up complexity of its children.
 - **Attribution** — the link from an LLM request to the ticket being worked when it was made.
+- **Bound directory** — a directory inside a registered project whose board is in the 33GOD workspace.
+- **Interactive session** — an agent session the operator types into, on a supported harness (FR-19). A session Krebs
+  dispatches is not interactive; it already carries its ticket.
+- **Session binding** — the record that an interactive session (harness plus its native session id) works one ticket,
+  from a given turn. Later prompts, resumed threads and subagents inherit it.
+- **Intake** — the decision made on a session's first operator prompt: link an existing ticket, create a child under a
+  matched parent, or ask whether to create a new human root.
 - **Node spend** — tokens and dollars attributed directly to one ticket. **Subtree spend** — node spend summed over a
   ticket and its descendants in the current lineage tree.
 - **Development complete** — a human root whose work has reached the board's QA or review state, or Done.
@@ -134,7 +156,8 @@ picture with one cheap command.
 **Description:** Every ticket created after the cutover is either a human root or names its provenance parent. The
 operator's own tickets are human roots by construction. An agent may create a human root only when it carries an
 operator directive. Tickets that slip through without either become orphans and enter an adoption flow instead of
-blocking anyone. Existing tickets are grandfathered. Realizes UJ-2.
+blocking anyone. Tickets that existed before the cutover stay outside the experiment: they are never adopted into a
+tree. Realizes UJ-2, UJ-6.
 
 #### FR-1: Record provenance
 
@@ -145,7 +168,7 @@ the evidence, and every change to them.
 - A ticket created by an operator identity with no parent reads back as a human root with evidence `creator`.
 - A ticket created by an agent with an operator directive reads back as a human root with evidence `directive`, naming
   the session and message.
-- A provenance parent on another board or workspace reads back as such. Where both tickets share a board, Plane's parent
+- A provenance parent on another board reads back as such. Where both tickets share a board, Plane's parent
   field shows the same edge.
 - Every change of provenance parent or root claim is kept with who made it and when.
 - An edge that would create a cycle is refused.
@@ -176,7 +199,7 @@ for adoption.
 **Consequences (testable):**
 - An orphan appears in an adoption queue within one hour of creation.
 - Grolf can propose a provenance parent or a human-root claim for each orphan; the operator confirms or rejects.
-- Grandfathered tickets are never listed as orphans.
+- Tickets created before the cutover are never listed as orphans, and cannot be named as a provenance parent.
 
 ### 4.2 Lineage tree and `px lineage`
 
@@ -237,7 +260,7 @@ Rolled-up complexity is computed, never typed. Realizes UJ-1, UJ-2.
 #### FR-8: Fibonacci scale on every board
 
 **Consequences (testable):**
-- Every active Plane board in the operator's workspaces uses a points scheme with exactly 1, 2, 3, 5, 8, 13, 21.
+- Every active board in the 33GOD workspace uses a points scheme with exactly 1, 2, 3, 5, 8, 13, 21.
 - Existing sizes convert XS→1, S→2, M→3, L→5, XL→8, XXL→13, and the conversion is recorded per ticket.
 - `px estimate`, `px task create --size`, Krebs' pre-triage sizer and every reader accept and print points. A writer
   given a T-shirt value refuses it and prints the mapping.
@@ -267,18 +290,20 @@ From the cutover, an agent cannot move a leaf to In Progress while its effort es
 
 ### 4.4 Attribution per node
 
-**Description:** Every LLM request made while working a ticket carries that ticket's ref, set by the harness, not by the
-agent remembering to. Spend lands on the ticket being worked; the lineage tree supplies everything above it. A request
-whose ticket is not known is reported as unattributed, never given a stale or guessed ref. Realizes UJ-1.
+**Description:** This whole initiative only works if a ticket ties to nearly everything, so attribution must cost the
+operator and the agents nothing. Dispatched agents carry their ticket from launch. Interactive sessions get theirs from
+an intake on the first prompt and keep it for the whole thread. Spend lands on the ticket being worked; the lineage tree
+supplies everything above it. A request whose ticket is not known is reported as unattributed, never given a stale or
+guessed ref. Realizes UJ-1, UJ-6.
 
 #### FR-11: Automatic ticket ref on requests
 
 **Consequences (testable):**
 - An agent Krebs dispatches has its ticket ref on every gateway request it and its subagents make. Each runtime (Claude
   Code, Codex, OpenCode, Hermes) is proven on its own, including subagents.
-- An interactive session that claims a ticket through px carries that ref from the claim until release or close, and
-  no longer.
-- A process working two tickets in turn carries the current one only; a request made between claims is unattributed.
+- An interactive session's requests are attributed through its session binding (FR-21), not through a header the
+  session would have to be relaunched to change.
+- A process working two tickets in turn carries the current one only; a request made between them is unattributed.
 - The ref is the worked ticket (usually a leaf), not its root.
 - A runtime without a proven mechanism sends no ref; its requests count as unattributed.
 
@@ -292,8 +317,61 @@ whose ticket is not known is reported as unattributed, never given a stale or gu
   history (FR-1) can reproduce an older one.
 - Subtree spend equals the sum of its tickets' node spend; nothing is double-counted through epic membership.
 - Spend attributed by inference (branch name, prompt mention, session lineage) is labelled inferred, separately from
-  spend carrying an explicit ref.
+  spend carrying an explicit ref. Spend attributed through a session binding counts as explicit: the binding is a
+  recorded decision, not a guess.
 - Unattributed spend is reported as its own total.
+
+#### FR-19: Board-bound interactive sessions
+
+Every interactive session on a supported harness resolves its working directory to a board when it starts.
+
+**Consequences (testable):**
+- Supported harnesses are Claude Code, Codex, OpenCode, Kimi Code, Gemini CLI and Hermes; Pi joins when its hook
+  adapter exists. Each is proven on its own.
+- A session in a bound directory knows its board before the first prompt is answered.
+- A session in an unbound directory (outside a registered project, a project without a board, a Trello board, or a
+  board outside the 33GOD workspace) shows one warning that names the reason, then continues normally. Its requests
+  are unattributed.
+- Two sessions in the same directory are resolved and bound independently; nothing is keyed by directory alone.
+
+#### FR-20: First-prompt intake
+
+On an interactive session's first operator prompt in a bound directory, the intake ties the session to a ticket.
+
+**Consequences (testable):**
+- A ticket ref named in the prompt, or a ticket the session already holds (a Krebs dispatch, an earlier `px claim`),
+  wins without classification.
+- Otherwise Jev compares the prompt with the bound board's open tickets, with "none of these" always a possible answer,
+  and the intake does exactly one of:
+  - **link**: a clear match binds the session to that ticket;
+  - **child**: a clear parent but no matching ticket creates a new ticket under that parent, from the prompt, and binds
+    the session to it (the sizer then estimates it);
+  - **ask**: no clear match asks the operator one question, whether this is a new human root on the board. Yes creates
+    the root with the prompt as its operator directive; no lets the operator name a ticket, or skip and leave the
+    session unattributed.
+- The agent's context shows one line with the outcome (ticket ref, link or child, and Jev's confidence), so a wrong
+  match is visible at once.
+- The operator can correct the binding with one command; the correction applies from the next turn and is recorded as
+  a Jev miss.
+- A prompt typed by Crank can link or create a child, but never creates a root; the question waits for the operator.
+- The intake never blocks the session. If it fails or exceeds its time budget, the session continues unbound and the
+  intake tries again on the next prompt.
+- The thresholds for link and child are calibrated on the operator's first real sessions and published with their
+  measured accuracy. [ASSUMPTION: thresholds are set after calibration, not fixed in this PRD.]
+
+#### FR-21: Session binding for the whole thread
+
+Once bound, a session keeps its ticket for every later prompt, resumed thread and subagent.
+
+**Consequences (testable):**
+- Later prompts in the thread are attributed to the session's ticket without another classification.
+- Resuming or continuing the thread, and compaction, keep the binding, for each supported harness.
+- Subagents inherit their parent session's binding.
+- The binding is stored durably, keyed by harness and native session id, and survives a restart of any service.
+- Every gateway request whose session id joins to a binding is attributed to its ticket, from the turn the binding took
+  effect. A correction or rebind never moves spend made before it.
+- A request whose session id cannot be joined to a binding is unattributed, never assigned by guess.
+- Closing the bound ticket ends the binding; the next prompt runs the intake again.
 
 ### 4.5 Hindsight value
 
@@ -323,7 +401,8 @@ operator's grade is what makes value real; Grolf's report sharpens it but never 
 
 **Consequences (testable):**
 - When a human root becomes development-complete, a value report is started for it. Grolf files it within 24 hours, or
-  the root shows the report as missing, with the reason.
+  the root shows the report as missing, with the reason. Reports run on a cheap model: the experiment is low risk
+  (operator, 2026-12-20).
 - A root has at most one current report: a 1-5 grade, findings, and the evidence read (estimates against spend, reverts,
   follow-up defects, signs of use).
 - Grolf judges with knowledge of 33GOD and the main projects in its registry, and the report names any effect the work
@@ -383,19 +462,20 @@ The arm score and its fallback follow the rule in addendum A6.
 - Not billing: Milkshake owns money, and nothing here computes a client amount.
 - No value on non-root tickets, and no value forecast at intake in v1.
 - No replacement of Plane as the ticket store. Redis holds a read model only.
-- No retroactive gate on grandfathered tickets.
+- Nothing retroactive: no gate on, and no adoption of, tickets created before the cutover.
+- Never blocking a session: an unbound directory, a failed intake or an unattributed request warns and carries on.
 - No automatic mode or budget change driven by value.
 
 ## 6. MVP scope
 
 ### 6.1 In scope
 
-- FR-1..FR-18 for the operator's Plane workspaces.
-- One cutover date for FR-2 and FR-10, announced to every PM.
+- FR-1..FR-21 for the boards of the 33GOD workspace.
+- One cutover date for FR-2, FR-10 and FR-19..FR-21, announced to every PM.
 
 ### 6.2 Out of scope for MVP
 
-- Trello boards (pending Q1).
+- Trello boards, and boards outside the 33GOD workspace.
 - Predicting value from a root's description to choose a mode before work starts (v2, once enough graded roots exist).
 - Backfilling attribution for spend recorded before FR-11 ships.
 
@@ -405,35 +485,40 @@ The request population for SM-1 is every gateway request made with a 33GOD fleet
 own tools); client tokens are excluded.
 
 **Primary**
-- **SM-1:** share of that population carrying an explicit ticket ref: from 5.2% (353 of 6,847, 2026-12-20) to 80%
-  within 30 days of FR-11. Validates FR-11, FR-12.
+- **SM-1:** share of that population carrying an explicit ticket ref or a session binding: from 5.2% (353 of 6,847,
+  2026-12-20) to 80% within 30 days of FR-11 and FR-21. Validates FR-11, FR-12, FR-21.
 - **SM-2:** development-complete human roots with a value grade within 21 days: at least 60%. Validates FR-13, FR-14.
 
 **Secondary**
 - **SM-3:** agent transitions of unestimated leaves to In Progress after the cutover that stick: 0. Validates FR-10.
 - **SM-4:** warm `px lineage` p95 under 200 ms; reconciliation repairs per week trending to 0. Validates FR-5, FR-6.
 - **SM-5:** orphans older than 7 days: 0. Validates FR-3.
+- **SM-6:** interactive sessions in bound directories that are bound to a ticket after their first operator prompt: at
+  least 90%. Validates FR-19, FR-20.
+- **SM-7:** intake corrections (FR-20) per 100 bound sessions, trending down after calibration. Validates FR-20.
 
 **Counter-metrics (do not optimize)**
 - **SM-C1:** median effort estimate per ticket. Inflating estimates lowers dollars per point without any work getting
   cheaper. Grolf's estimate-honesty finding watches it. Counterbalances FR-17.
 - **SM-C2:** grading speed. A grade given before using the product is a guess, not hindsight. Counterbalances SM-2.
 - **SM-C3:** ticket count. Splitting work into more tickets to look productive adds tree noise. Counterbalances SM-1.
+- **SM-C4:** tickets the intake creates per day, and how many are later closed as duplicates. Binding every session by
+  creating a child each time would raise SM-6 while flooding the boards. Counterbalances SM-6.
 
 ## 8. Open questions
 
-None blocks architecture. Each has an owner and a revisit point in `.memlog.md`.
+None blocks architecture.
 
-1. Do Trello boards participate (custom-field estimates, the gate), or are they an explicit exception? Owner: operator,
-   at the first Trello-boarded root.
-2. How does an interactive Codex or OpenCode session that never claims through px get a ticket ref? Until answered, its
-   requests are unattributed (FR-11). Owner: architecture.
-3. Which grandfathered trees, if any, should be adopted into human roots so their history counts? Owner: Grolf, after
-   cutover.
-4. Which model budget do Grolf's value reports run on? Owner: Grolf, before FR-15 ships.
-5. Which identity reads both Plane workspaces (33god, automaticai) for cross-workspace edges? Owner: architecture.
+1. Two registered projects have boards in the `automaticai` workspace, not 33GOD: client-portal (AAI) and
+   james-brennan (2026-12-20 registry). Until they move to the 33GOD workspace, their sessions are unbound (FR-19).
+   Owner: operator, before the cutover.
 
-Resolved during review: the sweep does not use value (FR-17); value drives monthly mode and budget proposals (FR-18).
+Resolved:
+- The sweep does not use value (FR-17); value drives monthly mode and budget proposals (FR-18).
+- Trello does not take part; one workspace, 33GOD (operator, 2026-12-20).
+- Interactive sessions get their ticket from the intake and the session binding (FR-19..FR-21; operator, 2026-12-20).
+- No tree that existed before the cutover is adopted (operator, 2026-12-20).
+- Grolf's value reports run on a cheap model (operator, 2026-12-20).
 
 ## 9. Assumptions index
 
@@ -444,6 +529,9 @@ Resolved during review: the sweep does not use value (FR-17); value drives month
   value. The operator's change said Grolf's report is weighted with the operator's grade; excluding Grolf-only scoring
   is inferred.
 - FR-18: a root counts toward a mode at 60% of its attributed subtree spend.
+- FR-20: link and child thresholds are set by calibration on real sessions, not fixed here.
+- FR-21: every supported harness exposes a native session id that both its hooks and its gateway requests carry, so a
+  binding can be joined server-side. Verified in architecture per harness; a harness that fails stays unattributed.
 - §3 Human root: a root an agent created on an operator directive counts as human-created and can receive a value grade.
   The operator's "only the human-created root tickets" is read as "roots, not every ticket", since the drawing defines a
   root as created or explicitly derived by the operator.
