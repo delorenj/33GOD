@@ -1380,5 +1380,11 @@ atom, claim gate), pilot/px (surfaces), Candystore (spend), Bloodbank (events), 
 gateway (sweep; AAI-87..AAI-90) and Holocene (value queue, return reports). Architecture confirms the
 owners.
 
-**Status (2026-12-20):** PRD final at `prds/prd-33GOD-2026-12-20/` (FR-1..FR-18, addendum A1-A6).
-Next: `bmad-architecture`, then the component epics.
+Interactive sessions bind themselves: each starts in a board-bound directory (warn, never block),
+its first prompt is matched by Jev to a ticket, a new child or, after one question, a new root, and the
+whole thread stays on it, joined to gateway requests by session id. Only trees created from the cutover
+count; Trello is out; everything lives on the one 33GOD Plane workspace.
+
+**Status (2026-12-20):** PRD final at `prds/prd-33GOD-2026-12-20/` (FR-1..FR-21, addendum A1-A7).
+Prerequisite owned by the operator: move the client-portal (AAI) and james-brennan boards from the
+`automaticai` workspace to 33GOD before the cutover. Next: `bmad-architecture`, then the component epics.

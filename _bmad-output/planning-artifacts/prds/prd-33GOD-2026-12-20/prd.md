@@ -1,6 +1,6 @@
 ---
 title: "I-19: Ticket provenance, effort and hindsight value"
-status: draft
+status: final
 created: 2026-12-20
 updated: 2026-12-20
 project: 33GOD
@@ -99,7 +99,7 @@ to a ticket (or becomes a new one), and the whole thread stays on it.
 - **UJ-6. The operator just starts working.** The operator opens Claude Code in `~/code/33GOD/holocene` and types "the
   headroom cards should sort by tier". The directory is bound to the HOLOC board, so the intake reads the prompt and
   finds an open ticket about headroom ordering. The session starts with one line of context, "Ticket HOLOC-131 (matched
-  by Jev)", and every request from then on, subagents included, lands on HOLOC-131. The next morning they resume the
+  by Jev)", and every request of the session, the first turn and subagents included, lands on HOLOC-131. The next morning they resume the
   thread and say "now do the same for the Modes grid"; it stays on HOLOC-131 without asking. In another session, a
   prompt about something new matches nothing, so the agent asks one question: "New root ticket on HOLOC?" The operator
   says yes, and the root is created from that prompt. In `~/tmp` the session opens with a warning that the directory is
@@ -107,8 +107,8 @@ to a ticket (or becomes a new one), and the whole thread stays on it.
 
 ## 3. Glossary
 
-- **Ticket** — a Plane issue on any board in the 33GOD workspace. All 33GOD projects in the pjangler registry are on
-  that one workspace. A ticket's identity is Plane's immutable issue id, which survives renames and moves between
+- **Ticket** — a Plane issue on any board in the 33GOD workspace. Every 33GOD project in the pjangler registry belongs
+  on that one workspace; two boards still have to move there (§8). A ticket's identity is Plane's immutable issue id, which survives renames and moves between
   boards (addendum A1).
 - **Provenance parent** — the one ticket a ticket was derived from. At most one per ticket. It may be on another board.
   Distinct from epic membership and, across boards, from Plane's own parent field.
@@ -330,48 +330,64 @@ Every interactive session on a supported harness resolves its working directory 
   adapter exists. Each is proven on its own.
 - A session in a bound directory knows its board before the first prompt is answered.
 - A session in an unbound directory (outside a registered project, a project without a board, a Trello board, or a
-  board outside the 33GOD workspace) shows one warning that names the reason, then continues normally. Its requests
-  are unattributed.
+  board not yet on the 33GOD workspace) shows one warning that names the reason, then continues normally.
+- An unbound directory only removes the intake's default board. A ticket ref in a prompt, or a binding the session
+  already holds, still applies; otherwise the session's requests are unattributed.
 - Two sessions in the same directory are resolved and bound independently; nothing is keyed by directory alone.
 
 #### FR-20: First-prompt intake
 
-On an interactive session's first operator prompt in a bound directory, the intake ties the session to a ticket.
+On an interactive session's first operator prompt, the intake ties the session to a ticket.
 
 **Consequences (testable):**
 - A ticket ref named in the prompt, or a ticket the session already holds (a Krebs dispatch, an earlier `px claim`),
   wins without classification.
-- Otherwise Jev compares the prompt with the bound board's open tickets, with "none of these" always a possible answer,
-  and the intake does exactly one of:
-  - **link**: a clear match binds the session to that ticket;
+- Otherwise Jev compares the prompt with open tickets, the bound board's first and then a bounded shortlist from the
+  rest of the workspace, with "none of these" always a possible answer. The intake does exactly one of:
+  - **link**: a clear match binds the session to that ticket. Any open ticket can be linked, including one created
+    before the cutover: its spend is recorded, but it joins no tree;
   - **child**: a clear parent but no matching ticket creates a new ticket under that parent, from the prompt, and binds
-    the session to it (the sizer then estimates it);
-  - **ask**: no clear match asks the operator one question, whether this is a new human root on the board. Yes creates
-    the root with the prompt as its operator directive; no lets the operator name a ticket, or skip and leave the
-    session unattributed.
+    the session to it. Only a ticket eligible as a provenance parent (created after the cutover, not deleted) can be
+    the parent; otherwise the intake asks;
+  - **ask**: no clear match asks the operator one question, whether this is a new human root on the bound board. Yes
+    creates the root with the prompt as its operator directive; no lets the operator name a ticket, or skip and leave
+    the session unattributed.
+- The intake is one idempotent operation per session and prompt. A retry after a timeout or an uncertain Plane answer
+  finds the earlier outcome or the ticket it created; it never creates a second ticket or a competing binding.
 - The agent's context shows one line with the outcome (ticket ref, link or child, and Jev's confidence), so a wrong
   match is visible at once.
 - The operator can correct the binding with one command; the correction applies from the next turn and is recorded as
   a Jev miss.
-- A prompt typed by Crank can link or create a child, but never creates a root; the question waits for the operator.
-- The intake never blocks the session. If it fails or exceeds its time budget, the session continues unbound and the
-  intake tries again on the next prompt.
+- A prompt that contains a Crank tag anywhere (`[crank]` or `[crank relay]`) can link or create a child, but never
+  creates a root; the question waits for the next untagged prompt.
+- The intake never blocks the session, and it changes no ticket state. A ticket the intake creates is estimated by the
+  sizer afterwards; if sizing fails, the estimate stays unset and the roll-up shows it incomplete (FR-9). The claim gate
+  (FR-10) governs agent transitions, not the operator's interactive work.
+- If the intake fails or exceeds its time budget, the session continues and the intake tries again on the next prompt.
 - The thresholds for link and child are calibrated on the operator's first real sessions and published with their
   measured accuracy. [ASSUMPTION: thresholds are set after calibration, not fixed in this PRD.]
 
 #### FR-21: Session binding for the whole thread
 
-Once bound, a session keeps its ticket for every later prompt, resumed thread and subagent.
+Once bound, a session keeps its ticket for every later prompt, resumed thread and subagent, until the operator changes
+it.
 
 **Consequences (testable):**
 - Later prompts in the thread are attributed to the session's ticket without another classification.
 - Resuming or continuing the thread, and compaction, keep the binding, for each supported harness.
-- Subagents inherit their parent session's binding.
+- The binding outlives the ticket's state: work in the thread after the ticket closes still lands on it. Only an
+  explicit correction or rebind changes it.
+- Subagents inherit their parent session's binding where the harness exposes the parent-child link; a subagent whose
+  parent cannot be established is unattributed. Each harness is proven on its own, including subagents started before
+  the binding.
 - The binding is stored durably, keyed by harness and native session id, and survives a restart of any service.
-- Every gateway request whose session id joins to a binding is attributed to its ticket, from the turn the binding took
-  effect. A correction or rebind never moves spend made before it.
-- A request whose session id cannot be joined to a binding is unattributed, never assigned by guess.
-- Closing the bound ticket ends the binding; the next prompt runs the intake again.
+- The gateway records each harness's native session id on every request, so requests can be joined to bindings. Each
+  harness is proven to send the same id its hooks report.
+- A binding takes effect from the prompt that triggered it, by that prompt's submission time, so the first turn's
+  requests land on the ticket even when the intake finishes after they start. A correction or rebind takes effect from
+  the next prompt and never moves spend made before it.
+- A request whose session id cannot be joined to a binding is unattributed, never assigned by guess. A binding recorded
+  late is applied to already-ingested requests of its interval.
 
 ### 4.5 Hindsight value
 
@@ -472,6 +488,7 @@ The arm score and its fallback follow the rule in addendum A6.
 
 - FR-1..FR-21 for the boards of the 33GOD workspace.
 - One cutover date for FR-2, FR-10 and FR-19..FR-21, announced to every PM.
+- Before the cutover: every registered project with a Plane board has it on the 33GOD workspace (§8 Q1).
 
 ### 6.2 Out of scope for MVP
 
@@ -482,10 +499,11 @@ The arm score and its fallback follow the rule in addendum A6.
 ## 7. Success metrics
 
 The request population for SM-1 is every gateway request made with a 33GOD fleet token (agents, Hermes, the operator's
-own tools); client tokens are excluded.
+own tools); client tokens are excluded. A request counts as attributed when it carries an explicit ticket ref, or when
+its session had an effective binding at the request's time (FR-21).
 
 **Primary**
-- **SM-1:** share of that population carrying an explicit ticket ref or a session binding: from 5.2% (353 of 6,847,
+- **SM-1:** share of that population that is attributed: from 5.2% (353 of 6,847 carried an explicit ref,
   2026-12-20) to 80% within 30 days of FR-11 and FR-21. Validates FR-11, FR-12, FR-21.
 - **SM-2:** development-complete human roots with a value grade within 21 days: at least 60%. Validates FR-13, FR-14.
 
@@ -494,7 +512,8 @@ own tools); client tokens are excluded.
 - **SM-4:** warm `px lineage` p95 under 200 ms; reconciliation repairs per week trending to 0. Validates FR-5, FR-6.
 - **SM-5:** orphans older than 7 days: 0. Validates FR-3.
 - **SM-6:** interactive sessions in bound directories that are bound to a ticket after their first operator prompt: at
-  least 90%. Validates FR-19, FR-20.
+  least 90%. Sessions the operator chose to skip, and intake failures, are counted apart and not hidden in the rate.
+  Validates FR-19, FR-20.
 - **SM-7:** intake corrections (FR-20) per 100 bound sessions, trending down after calibration. Validates FR-20.
 
 **Counter-metrics (do not optimize)**
@@ -510,8 +529,9 @@ own tools); client tokens are excluded.
 None blocks architecture.
 
 1. Two registered projects have boards in the `automaticai` workspace, not 33GOD: client-portal (AAI) and
-   james-brennan (2026-12-20 registry). Until they move to the 33GOD workspace, their sessions are unbound (FR-19).
-   Owner: operator, before the cutover.
+   james-brennan (2026-12-20 registry). Moving them to the 33GOD workspace is a prerequisite of the cutover (§6.1);
+   until then their sessions get the FR-19 warning. Plane may not move a project across workspaces in place, so the
+   move may mean recreating the boards and updating each `.project.json`. Owner: operator.
 
 Resolved:
 - The sweep does not use value (FR-17); value drives monthly mode and budget proposals (FR-18).
@@ -531,7 +551,9 @@ Resolved:
 - FR-18: a root counts toward a mode at 60% of its attributed subtree spend.
 - FR-20: link and child thresholds are set by calibration on real sessions, not fixed here.
 - FR-21: every supported harness exposes a native session id that both its hooks and its gateway requests carry, so a
-  binding can be joined server-side. Verified in architecture per harness; a harness that fails stays unattributed.
+  binding can be joined server-side. Today the gateway records task, agent and parent-session headers but not a native
+  session id (`request_facts.go:64-99`), so recording it is new gateway work. Verified per harness in architecture; a
+  harness that fails stays unattributed.
 - §3 Human root: a root an agent created on an operator directive counts as human-created and can receive a value grade.
   The operator's "only the human-created root tickets" is read as "roots, not every ticket", since the drawing defines a
   root as created or explicitly derived by the operator.

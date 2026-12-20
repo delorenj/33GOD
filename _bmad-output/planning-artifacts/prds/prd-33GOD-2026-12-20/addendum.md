@@ -64,6 +64,7 @@ carries `parent` on every update is the first thing architecture verifies (PRD F
 | Session binding (FR-21): the durable record and its decisions | Krebs, beside `ticket.lineage` | the ticket-lifecycle owner; consumes ASM and pjangler, never the reverse |
 | Prompt-to-ticket matching | TypeSafe Jev (SystemOne), called by the intake | the typed decision model already used by the gateway classifier and Wax |
 | Spend through bindings | Candystore, a new top rung in `spend.py` attribution | owns `llm.spend.attribution` |
+| Native session id on every ledger row | client-portal gateway (`request_facts.go`) | the join key for bindings |
 
 Adding `ticket.lineage` to `features.toml [atoms]` happens when architecture accepts an owner, not before.
 
@@ -163,26 +164,43 @@ The operator's words: "This only works if we are diligent about ensuring a ticke
 **Flow.**
 
 1. *Session start*: resolve cwd to project and board (nearest `.project.json`, cross-checked with the registry). Unbound
-   → one warning line with the reason, done. Bound → look up an existing binding for (harness, native session id); a
+   → one warning line with the reason; a ref in a prompt or an existing binding still applies, but Jev has no default
+   board. Bound → look up an existing binding for (harness, native session id); a
    resumed thread finds its binding here.
 2. *First operator prompt* (a session start has no prompt yet, so classification waits for it). Precedence: a ref in the
    prompt, then a binding already held (dispatch, `px claim`), then Jev.
-3. *Jev*: shortlist the bound board's open tickets (recent and in-progress first, bounded, title and description), ask
-   one `choice` including "none", and one `noul` per top candidate for "is this the same task" against "is this a
-   subtask". Link above the link threshold, child above the child threshold with a clear parent, otherwise ask.
+3. *Jev*: shortlist open tickets, the bound board's first (recent and in-progress first), then a bounded title search
+   across the workspace; ask one `choice` including "none", and one `noul` per top candidate for "is this the same
+   task" against "is this a subtask". Link above the link threshold (any open ticket); child above the child threshold
+   with a parent created after the cutover; otherwise ask.
 4. *Ask*: the hook adds context telling the agent to ask the operator one question (new root on <board>?). Harnesses
    that can block or prompt natively may ask directly; either way the session is never stopped. Yes → px creates the
-   root with the prompt as directive evidence (session id, message id, text hash). A Crank-tagged prompt defers the
-   question to the next operator prompt.
+   root with the prompt as directive evidence (session id, message id, text hash). A prompt with a `[crank` tag anywhere
+   (`[crank]` or `[crank relay]`) defers the question to the next untagged prompt. Detection reads the raw prompt, not
+   the Crank tagger's output, so handler order does not matter.
 5. *Bind*: Krebs records the binding and emits `bloodbank.session.ticket.bound`. The hook adds the one-line context.
 6. *Later prompts*: a binding exists, so nothing runs but the lookup. Subagents carry the parent session id; the
-   binding applies to them through ASM's parent edge.
+   binding applies to them through ASM's parent edge where the harness reports one, and they stay unattributed where it
+   does not.
 7. *Correction*: `px bind <ref>` (name to be settled) rebinds from the next turn and records a Jev miss (SM-7).
 
-**Budgets.** Intake within 2 s of the prompt on a warm path `[proposal]`, inside the hook-hub budget; on timeout the
-session continues unbound and the next prompt retries. Creating a ticket can finish after the turn starts: the binding
-takes effect from the turn it was recorded, and earlier requests of that turn stay unattributed.
+**Idempotency.** The intake is one operation keyed by (harness, native session id, prompt id or prompt hash). Its
+pending and final outcomes are persisted before any Plane write, and px creates with an idempotency key derived from
+the same tuple. A retry after a timeout or an uncertain Plane answer reads the stored outcome, or finds the ticket by
+that key, before creating anything.
+
+**Timing.** Intake within 2 s of the prompt on a warm path `[proposal]`, inside the hook-hub budget; on timeout the
+session continues and the next prompt retries. A binding's effective start is the submission time of the prompt that
+triggered it, so the first turn's requests land on the ticket even when the intake finishes after they start.
+Candystore applies a binding that arrives after its requests were ingested to those requests (late binding), and
+binding versions order corrections.
+
+**Session id on gateway rows.** The gateway records task, agent and parent-session headers today, not each harness's
+native session id (`request_facts.go:64-99`). The join needs that id on every ledger row: new gateway work, one header
+or body field per harness (Claude Code, Codex and OpenCode already send session identifiers the gateway uses for
+sticky routing, `AUTO-ROUTER.md:375-394`; Kimi, Gemini, Hermes and Pi are unproven).
 
 **Proof per harness.** For each of the seven: start, first prompt, resume, continue, compaction, a subagent, two
-sessions in one directory, hook failure (fail-open), and the gateway join of the session id. Tests use a throwaway
+sessions in one directory, hook failure (fail-open), the gateway join of the session id, a late binding, and a retry after a
+timeout that must not duplicate a ticket. Tests use a throwaway
 `redis-server` and fixture boards; never production Redis or real boards.
