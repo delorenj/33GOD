@@ -1362,3 +1362,23 @@ delegations:
 depends_on: []
 related_to: [I-1, I-9, I-11, I-17]
 ```
+
+## I-19 Ticket provenance, effort and hindsight value
+
+**Outcome.** Every new ticket traces to a human root (operator-created, or created on a recorded
+operator directive). Every leaf an agent works carries a Fibonacci estimate before it can be claimed.
+Every LLM request carries the worked ticket's ref, so each node knows its own spend and its subtree's
+spend. `px lineage <ref>` returns the whole branch in one cheap call from a Redis cache of the tree's
+shape, invalidated only on structural change. Once the work is in use, the operator grades each human
+root 1-5 in hindsight, and Grolf adds an adversarial report (2/3 operator, 1/3 Grolf). The gateway
+sweep scores arms on dollars per effort point. Value drives monthly mode and budget proposals that
+the operator applies. Belsky level: every ticket on every 33GOD board, not one board's estimates.
+The operator drew it on 2026-12-20 (`research/ticket-provenance-value-2026-12-20/operator-spec.png`).
+
+**Owner:** `33god` (Grolf) for integrated acceptance. The proposed children are Krebs (`ticket.lineage`
+atom, claim gate), pilot/px (surfaces), Candystore (spend), Bloodbank (events), the client-portal
+gateway (sweep; AAI-87..AAI-90) and Holocene (value queue, return reports). Architecture confirms the
+owners.
+
+**Status (2026-12-20):** PRD final at `prds/prd-33GOD-2026-12-20/` (FR-1..FR-18, addendum A1-A6).
+Next: `bmad-architecture`, then the component epics.
