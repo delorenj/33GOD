@@ -1202,6 +1202,18 @@ integrations: [bloodbank:artifact-service, skillex:artifacts, skillex:artifact-s
 depends_on: []
 ```
 
+### I-16.1 — Hosted interactive artifacts from existing agents
+
+Jarad chose interactive hosted reports, dashboards, diagrams and small tools created by existing agents, not a conversational builder. Reuse OpenIntelligentUI authoring/design pieces where useful; the existing artifact service remains the only storage writer, and Holocene remains the catalog and review surface. Outcome: [33GOD-192](https://plane.delo.sh/33god/browse/33GOD-192/). Authoring: [SKRILL-75](https://plane.delo.sh/33god/browse/SKRILL-75/). Viewer compatibility: [HOLOC-129](https://plane.delo.sh/33god/browse/HOLOC-129/).
+
+Seam acceptance:
+- An existing agent creates a useful interactive HTML document, publishes through the existing command client, and hands over a verified terminal receipt and working URL.
+- The document works after reload at its own URL and inside the existing isolated Holocene preview, on desktop and phone. Controls, calculations, reset, metadata and ordinary links work without an open chat or provider keys.
+- Local interaction does not invoke a model or dispatch work. Existing project identity, publication facts, preserved review revisions, annotations and explicit feedback remain intact.
+- Adapt upstream's parent-dependent bridge and workspace packaging rather than adopting another agent runtime, publisher, registry or global MCP installation. Keep upstream provenance and license; the authoring owner chooses the maintained source home.
+
+Decision basis: Dogfood the Platform and Build LEGO, Not Statues; an Adapter into the existing artifact path rather than a second artifact platform.
+
 ## I-17 Seats — one agent per project across every harness
 
 **Outcome.** A project's PM is one person, and every session in that project is the
