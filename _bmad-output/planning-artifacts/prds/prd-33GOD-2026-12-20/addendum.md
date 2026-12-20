@@ -204,3 +204,16 @@ sticky routing, `AUTO-ROUTER.md:375-394`; Kimi, Gemini, Hermes and Pi are unprov
 sessions in one directory, hook failure (fail-open), the gateway join of the session id, a late binding, and a retry after a
 timeout that must not duplicate a ticket. Tests use a throwaway
 `redis-server` and fixture boards; never production Redis or real boards.
+
+## A8. Parallel evidence sequencing (operator, 2026-12-20)
+
+I-19 architecture is next and owns the shared identity, lineage and spend-attribution contract; the
+ownership proposals in A2 remain proposals until architecture resolves them. Agent Lake may begin its
+local metadata-only 20–30-run capture and join-coverage audit and source-linked timeline work in parallel.
+Its historical cohort is descriptive only and never enters I-19's post-cutover provenance trees. Outcome
+linkage waits for that contract and independent outcome receipts, not for the value queue, monthly report
+or fleet cutover. Evidence-to-outcome associations may be many-to-many but cannot create provenance
+parents or duplicate I-19 spend. Reuse Bloodbank, Candystore, Waybill, Holocene and existing Jev where
+appropriate; no new parallel recorder/hooks or LangSmith migration. Optional evaluators follow reproducible
+evidence, never substitute for receipts or change FR-16's value formula. The detailed gates and delegations
+are in the [integration build flow](../../value-evidence-build-flow.md).

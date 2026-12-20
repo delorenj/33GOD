@@ -1375,7 +1375,8 @@ sweep scores arms on dollars per effort point. Value drives monthly mode and bud
 the operator applies. Belsky level: every ticket on every 33GOD board, not one board's estimates.
 The operator drew it on 2026-12-20 (`research/ticket-provenance-value-2026-12-20/operator-spec.png`).
 
-**Owner:** `33god` (Grolf) for integrated acceptance. The proposed children are Krebs (`ticket.lineage`
+**Owner:** `33god` (Grolf) for integrated acceptance; coordination outcome
+[33GOD-193](https://plane.delo.sh/33god/browse/33GOD-193/). The proposed children are Krebs (`ticket.lineage`
 atom, claim gate), pilot/px (surfaces), Candystore (spend), Bloodbank (events), the client-portal
 gateway (sweep; AAI-87..AAI-90) and Holocene (value queue, return reports). Architecture confirms the
 owners.
@@ -1385,6 +1386,47 @@ its first prompt is matched by Jev to a ticket, a new child or, after one questi
 whole thread stays on it, joined to gateway requests by session id. Only trees created from the cutover
 count; Trello is out; everything lives on the one 33GOD Plane workspace.
 
-**Status (2026-12-20):** PRD final at `prds/prd-33GOD-2026-12-20/` (FR-1..FR-21, addendum A1-A7).
-Prerequisite owned by the operator: move the client-portal (AAI) and james-brennan boards from the
-`automaticai` workspace to 33GOD before the cutover. Next: `bmad-architecture`, then the component epics.
+**Status (2026-12-20):** PRD final at [I-19 PRD](prds/prd-33GOD-2026-12-20/prd.md) (FR-1..FR-21,
+addendum A1-A8). Prerequisite owned by the operator: move the client-portal (AAI) and james-brennan
+boards from the `automaticai` workspace to 33GOD before the cutover. Next: `bmad-architecture`, then
+the component epics in their owning repos. [I-20](#i-20-agent-lake--reproducible-evidence-and-outcomes)
+starts its independent audit and timeline work in parallel; only outcome linkage waits for the shared
+identity/attribution contract and independent receipts. The value queue, monthly report and fleet cutover
+are not prerequisites for that linkage. [Integration build flow](value-evidence-build-flow.md).
+
+## I-20 Agent Lake — reproducible evidence and outcomes
+
+**Outcome.** For every participating project's recorded agent work, the operator can inspect a reproducible,
+source-linked timeline and distinguish what an agent asserted from tool observations and independently
+verified outcomes. Begin with one fixed, local, metadata-only cohort of 20–30 runs, including successful,
+recovered and failed examples where available; publish coverage and unknowns, not a claim of fleet coverage.
+Belsky level: evidence for participating recorded work across projects, starting with one bounded cohort.
+
+**Owner:** `33god` (Grolf) for cross-project acceptance; coordination outcome
+[33GOD-194](https://plane.delo.sh/33god/browse/33GOD-194/). Candystore PM owns durable history and proposed
+projection/export; Bloodbank PM owns existing fact contracts and intake; Waybill owner supplies replay and
+source references; Holocene PM owns evidence display; Krebs PM retains dispatch and review authority.
+I-19 architecture owns the shared ticket identity/lineage/spend contract; other owners consume it. The
+local audit intake is [CANDYS-91](https://plane.delo.sh/33god/browse/CANDYS-91/), linked to 33GOD-194.
+PMs reconcile existing Candystore CANDYS-74 and CANDYS-4/21 work before creating overlapping tasks, and each
+owns planning and execution in its own repo. This initiative does not itself dispatch implementation.
+
+**Integration gates.** The initial local descriptive audit and evidence timeline preparation may proceed
+alongside I-19 architecture. Outcome linkage requires the I-19 shared identity/attribution contract and
+independent receipts for each claimed outcome; missing or conflicting evidence remains unknown. Many-to-many
+outcome evidence must not change I-19's single-parent provenance tree or duplicate spend. Historical runs
+are local audit material, not pre-cutover tickets adopted into I-19. An optional evaluator follows
+reproducible evidence; predictions are neither independent proof nor closure authority. Effort, evidence
+of success and I-19's root-only hindsight value are separate facts; I-19 FR-16 remains unchanged.
+Reuse Bloodbank, Candystore, Waybill, Holocene and Jev; no LangSmith migration or parallel hooks.
+
+**Build and acceptance:** [parallel value/evidence build flow](value-evidence-build-flow.md). It specifies
+owner handoffs, gate receipts and the planned ten-minute Candybar followthrough; no second sprint/status
+record is created. No architecture or implementation completion is implied by this entry.
+
+```yaml
+owner_project: 33god
+project_home: candystore
+depends_on: [] # the shared I-19 contract gates outcome linkage, not the initial audit
+related_to: [I-19, I-10.1, I-10.2]
+```

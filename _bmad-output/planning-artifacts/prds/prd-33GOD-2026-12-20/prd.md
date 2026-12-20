@@ -29,6 +29,17 @@ only (§4.5). The same day the operator answered the open questions: no Trello, 
 of existing trees, a cheap model for Grolf's reports, and frictionless session intake (FR-19..FR-21). Where this PRD goes beyond those words, the point is tagged `[ASSUMPTION]` and indexed in §9. Terms in §3
 are used exactly. Mechanism and technology detail lives in `addendum.md`.
 
+**Parallel sequencing amendment (operator, 2026-12-20).** I-19 remains the single authority for ticket
+identity, single-parent provenance and per-node/subtree token and USD attribution. Agent Lake (I-20) starts
+in parallel with a local, metadata-only coverage audit of 20–30 recorded runs and source-linked evidence
+work; it does not wait for I-19's value queue, monthly report or fleet cutover. Joining runs to outcomes
+requires the shared I-19 identity/attribution contract and independent outcome receipts; an evaluator is
+optional only after reproducible evidence. Historical audit runs are descriptive and local, never adopted
+into a pre-cutover provenance tree. Many-to-many evidence links do not change the single-parent tree or
+count spend twice. Effort, success evidence and the existing human-root hindsight value remain distinct;
+FR-16's operator/Grolf weighting is unchanged. See the [integration build flow](../../value-evidence-build-flow.md)
+and [I-20](../../initiatives.md#i-20-agent-lake--reproducible-evidence-and-outcomes).
+
 ## 1. Vision
 
 The operator runs a fleet of agents that create most of their own tickets. Today nothing guarantees that agent work
