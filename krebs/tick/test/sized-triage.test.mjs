@@ -154,23 +154,11 @@ test("applier: lifecycle:triaged is the last write, and never after a failed wri
   assert.equal(again.at(-1), "label add T-1 lifecycle:triaged");
 });
 
-test("sizer write: a board with no t-shirt scheme yet is provisioned once and the write retried", () => {
+test("sizer write: no_scheme is not retried or provisioned by the runner", () => {
   const calls = [];
-  let provisioned = false;
-  const pxImpl = (args) => {
-    calls.push(args.join(" "));
-    if (args[0] === "estimate" && args[1] === "setup") return (provisioned = true), { ok: true, setup: { boards: [{ status: "ok", action: "created" }] } };
-    return provisioned ? { ok: true, estimate: { changed: true, size: "S" } } : { ok: false, code: "no_scheme", error: "NEW has no t-shirt estimate scheme" };
-  };
-  const r = writeSize("NEW-1", "S", "[triage-size:v1 x] S: basis", { projectPath: "/repo", pxImpl });
-  assert.equal(r.provisioned, "created");
-  assert.equal(r.wrote.ok, true);
-  assert.deepEqual(calls, ["estimate NEW-1 S --if-unset -m [triage-size:v1 x] S: basis", "estimate setup --apply", "estimate NEW-1 S --if-unset -m [triage-size:v1 x] S: basis"]);
-  // Any other refusal is not retried, and a board that has a scheme is never set up again.
-  const other = [];
-  const r2 = writeSize("T-1", "S", "m", { pxImpl: (a) => (other.push(a.join(" ")), { ok: false, code: "cross_scope_write", error: "no" }) });
-  assert.equal(r2.provisioned, null);
-  assert.equal(other.length, 1);
+  const r = writeSize("NEW-1", "S", "basis", { pxImpl: (a) => (calls.push(a), { document: { ok: false, code: "no_scheme" }, status: 1 }) });
+  assert.equal(r.document.code, "no_scheme");
+  assert.deepEqual(calls, [["estimate", "NEW-1", "S", "--if-unset", "-m", "basis"]]);
 });
 
 test("launcher: a transient user unit named for the ticket and command, running the runner", () => {
