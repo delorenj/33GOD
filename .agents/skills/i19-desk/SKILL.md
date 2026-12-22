@@ -29,8 +29,9 @@ The directory sits under the ignored skill projection `/.agents/skills`, so stag
 - `33god-pm` (Grolf) is the coordinator. It owns the root workstream (Krebs lineage, binding and the
   start gate; the Grolf value report; Waybill) and runs the analyze-and-decide pass.
 - Jarad approved the I-19 and I-20 build on 2026-12-20. Nothing goes back to him for re-approval,
-  review or sign-off. Only operator-only facts, spending, credentials and the AAI/james-brennan board
-  move belong under Needs Jarad.
+  review or sign-off. Only operator-only facts, spending and credentials belong under Needs
+  Jarad. (The AAI/james-brennan board move is gone: on 2026-12-21 both repos were rebound to new
+  33god boards PORTAL and BRENNAN; the old automaticai boards are abandoned history.)
 
 ## Files
 

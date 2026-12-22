@@ -189,7 +189,8 @@ unset, run `px whoami --json` from the bound repo and resolve the credential
 the same way `px` does rather than guessing at config paths. The script honors
 `PLANE_PROJECT_ID` / `PLANE_WORKSPACE_SLUG` as overrides, and the fleet shell
 can export both for ANOTHER board (observed 33GOD values pointing the
-JIMB-defaulted script at the wrong project → HTTP 404, JIMB-407, 2026-10-09).
+JIMB-defaulted script at the wrong project → HTTP 404, JIMB-407, 2026-10-09; since
+2026-12-21 the script has no hardcoded board and defaults to the nearest `.project.json`).
 Prefix every run with the bound board's values
 (`PLANE_PROJECT_ID=<board uuid> PLANE_WORKSPACE_SLUG=<slug>`) rather than
 trusting the script's default. Verify all preserved fields and the
