@@ -2,7 +2,7 @@
 title: '33GOD-196: Stop triage on unresolved estimate writes'
 type: 'bugfix'
 created: '2026-12-21'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'd57f8b8c86457416bf3d3e62d6a5856bc1deb566'
 review_loop_iteration: 0
@@ -60,12 +60,12 @@ A runner-local guard reuses Pilot's CAS (`belsky-doctrine`, `dogfood-the-platfor
 
 ## Verification
 
-Set TMPDIR to `/home/delorenj/.hermes/profiles/33god-pm/cache/scratch`, `KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot`, `KREBS_BLOODBANK_N8N_DIR=/home/delorenj/code/33GOD/bloodbank/integrations/n8n-nodes-bloodbank`, and `TRIAGE_HUB_DIR=/home/delorenj/code/skillex/all-skills/triage`. From `krebs`, run focused estimate, sized, size, intent-retry and child-retry tests; run `node --check tick/triage-runner.mjs`, `git diff --check`, and full `npm test` if feasible. No production network or model. Independent quality review and source landing to root main remain the parent's responsibility; no deployment is authorized. Shared checkout updates may activate source automatically.
+Set TMPDIR to `/home/delorenj/.hermes/profiles/33god-pm/cache/scratch`, `KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot`, `KREBS_BLOODBANK_N8N_DIR=/home/delorenj/code/33GOD/bloodbank/integrations/n8n-nodes-bloodbank`, and `TRIAGE_HUB_DIR=/home/delorenj/code/skillex/all-skills/triage`. From `krebs`, run focused estimate, sized, size, intent-retry and child-retry tests; run `node --check tick/triage-runner.mjs`, `git diff --check`, and full `npm test` if feasible. No production network or model. Independent final quality review passed; source landing follows the current authorized delivery. No deployment is authorized. Shared checkout updates may activate source automatically.
 
 ## Implementation Notes
 
 - Independent source quality review of `6687e3d64be60d5271633a52e0fa795eeebf6611` returned REVISE: matching absent/null identity let malformed show and estimate receipts through. Require nonempty resolved and receipt/readback `ref` and `id`; fail malformed initial show as `ticket_identity_invalid` before sizing, and treat invalid readback identity as unknown. Real-runner tests cover absent, null, blank and mismatched identities, no model/stamp, and failure journal.
-- Candidate was merged with fetched origin/main `a61bc242c29fe15c93fa9aa1d1aa902d6413deb0` before the fix; no conflict. On the resulting source, isolated focused tests passed 60/60 and full suite 331/331, none skipped; Node v26.5.0. Independent re-review and parent-owned landing remain pending. The earlier reviewer reported 40/57 focused tests passing in their sandbox, with detached fake Hermes spawning denied `EACCES`; that is not a passing result and this separate successful run does not explain the environmental difference.
+- Candidate was merged with fetched origin/main `a61bc242c29fe15c93fa9aa1d1aa902d6413deb0` before the fix; no conflict. On the resulting source, isolated focused tests passed 60/60 and full suite 331/331, none skipped; Node v26.5.0. Independent final re-review passed; source landing is the next step. The earlier reviewer reported 40/57 focused tests passing in their sandbox, with detached fake Hermes spawning denied `EACCES`; that is not a passing result and this separate successful run does not explain the environmental difference.
 - Reproduction on this host: from `krebs`, run `bash /home/delorenj/.hermes/profiles/33god-pm/cache/scratch/33GOD-196-sandbox-test.sh focused` or the same command with `full`. Script uses `heavy bwrap --unshare-user --unshare-net --ro-bind / /`, scratch-only writable bind, a scratch HOME with Worktrunk `worktree-path = "{{ repo_path }}/.worktrees/{{ branch | sanitize }}"`, and local dependency paths. Scratch logs `33GOD-196-focused-final.log` and `33GOD-196-full-final.log` and matching `.exit` files record actual results; scratch may be pruned. No live board or model tested.
 
 ## Spec Change Log
@@ -74,4 +74,5 @@ Set TMPDIR to `/home/delorenj/.hermes/profiles/33god-pm/cache/scratch`, `KREBS_P
 
 ## Review Triage Log
 
-- Independent specification review: REVISE, all 12 corrections adopted; source quality review remains pending.
+- Independent specification review: REVISE, corrections adopted in implementation.
+- Independent final source quality re-review: PASS on `060b91187584fb90411d0578838328e599293a98`; original missing-ID probe stops before sizing/model/stamp, independent focused suite 60/60 with no skips. The historical 40/57 sandbox failure had detached fake-Hermes `EACCES`; the later exact worker sandbox passed. An initial worker full run missing Worktrunk configuration had 30 failures also reproduced against base; with fixture configuration the full suite passed 331/331. Source review is not deployment or live-provider proof.
