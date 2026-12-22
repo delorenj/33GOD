@@ -111,6 +111,7 @@ runtime/
 !/.agents/skills/
 /.agents/skills/*
 !/.agents/skills/33god-merge-forward/
+!/.agents/skills/i19-desk/
 
 # PJAN-82: generated skill projections are never tracked
 # sync-skills.py, provision-packs.py and bmad-method rewrite these on every
@@ -119,6 +120,7 @@ runtime/
 .cursor/skills
 .agents/skills/*
 !.agents/skills/33god-merge-forward/
+!.agents/skills/i19-desk/
 
 # Canonical agent config lives in .agents; generated skill projections stay local.
 /.agents/skills

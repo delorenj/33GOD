@@ -1,0 +1,129 @@
+{
+  "desk": "i19-desk",
+  "initiative": "I-19 ticket provenance, effort and hindsight value + I-20 Agent Lake",
+  "kickoff_rev": "2026-12-21a",
+  "coordinator": "33god-pm",
+  "roots": ["33GOD-193", "33GOD-194"],
+  "dashboard": {"project": "33god", "date": "2026-12-21", "name": "i19-desk"},
+  "docs": {
+    "prd": "/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/prds/prd-33GOD-2026-12-20/prd.md",
+    "addendum": "/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/prds/prd-33GOD-2026-12-20/addendum.md",
+    "spine": "/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/architecture/architecture-i19-value-evidence-2026-12-20/ARCHITECTURE-SPINE.md",
+    "build_flow": "/home/delorenj/code/33GOD/_bmad-output/planning-artifacts/value-evidence-build-flow.md"
+  },
+  "workstreams": [
+    {
+      "id": "root",
+      "name": "Krebs lineage, binding and start gate; Grolf value report; Waybill",
+      "agent": "33god-pm",
+      "board": "33GOD",
+      "repo": "/home/delorenj/code/33GOD",
+      "epics_path": "/home/delorenj/code/33GOD/krebs/_bmad-output/planning-artifacts/i19-lineage-binding/epics.md",
+      "decisions": ["AD-1", "AD-2", "AD-3", "AD-4", "AD-6", "AD-7", "AD-9"],
+      "frs": "FR-1..FR-10, FR-14..FR-15, FR-19..FR-21 (binding record)",
+      "seam": "Krebs owns the ticket.lineage atom: provenance record, Redis structural cache and invalidation, reconciliation, the durable session binding record and the one In Progress start boundary (sizer on Fibonacci points). Grolf writes the hindsight value report. Waybill supplies replay and source references for I-20.",
+      "contract_ref": "33GOD-195",
+      "seeds": ["33GOD-195", "33GOD-196"]
+    },
+    {
+      "id": "pilot",
+      "name": "Pilot (px): creation rule, lineage, estimates, claim",
+      "agent": "pilot-pm",
+      "board": "PX",
+      "repo": "/home/delorenj/code/33GOD/pilot",
+      "epics_path": "/home/delorenj/code/33GOD/pilot/_bmad-output/planning-artifacts/i19-provider-lineage/epics.md",
+      "decisions": ["AD-1", "AD-2", "AD-4"],
+      "frs": "FR-1..FR-3, FR-6..FR-10",
+      "seam": "Plane writes and the operator surface: px lineage, px estimate on Fibonacci points, px claim through the Krebs start boundary, the human-root creation rule.",
+      "contract_ref": "PX-54",
+      "seeds": ["PX-53", "PX-54"]
+    },
+    {
+      "id": "candystore",
+      "name": "Candystore: spend attribution, value projection, evidence snapshots",
+      "agent": "candystore-pm",
+      "board": "CANDYS",
+      "repo": "/home/delorenj/code/33GOD/candystore",
+      "epics_path": "/home/delorenj/code/33GOD/candystore/_bmad-output/planning-artifacts/i19-spend-evidence-contract/epics.md",
+      "decisions": ["AD-5", "AD-7", "AD-8"],
+      "frs": "FR-11..FR-18, I-20 timelines",
+      "seam": "Per-request spend projected once per logical request with corrections, the binding rung in spend attribution, node and subtree totals, the value projection, reproducible evidence snapshots.",
+      "contract_ref": "CANDYS-94",
+      "seeds": ["CANDYS-92", "CANDYS-91", "CANDYS-94"]
+    },
+    {
+      "id": "bloodbank",
+      "name": "Bloodbank: event contracts, session intake hook, ASM session id",
+      "agent": "bloodbank-pm",
+      "board": "BB",
+      "repo": "/home/delorenj/code/33GOD/bloodbank",
+      "epics_path": "/home/delorenj/code/33GOD/bloodbank/_bmad-output/planning-artifacts/i19-events-intake/epics.md",
+      "decisions": ["AD-1", "AD-6", "AD-8"],
+      "frs": "FR-19..FR-21, addendum A3 and A7",
+      "seam": "Provenance, lineage.changed and session.ticket.bound facts; the hook-hub session intake handler (board-bound cwd, first-prompt Jev link/child/root, thread attribution); ASM native session id (BB-33).",
+      "contract_ref": "BB-97",
+      "seeds": ["BB-97", "BB-98", "BB-33"]
+    },
+    {
+      "id": "pjangler",
+      "name": "PJangler: cwd to project and board identity",
+      "agent": "pjangler-pm",
+      "board": "PJAN",
+      "repo": "/home/delorenj/code/33GOD/pjangler",
+      "epics_path": "/home/delorenj/code/33GOD/pjangler/_bmad-output/planning-artifacts/i19-project-context/epics.md",
+      "decisions": ["AD-6"],
+      "frs": "FR-19",
+      "seam": "Resolve a session's cwd to its project and board (project.identity) for the intake hook; warn-and-continue when unbound.",
+      "contract_ref": "PJAN-256",
+      "seeds": ["PJAN-256", "PJAN-257", "PJAN-258"]
+    },
+    {
+      "id": "gateway",
+      "name": "Gateway: request ledger identity, native session id, sweep on $/point",
+      "agent": "client-portal-pm",
+      "board": "AAI",
+      "repo": "/home/delorenj/code/client-portal",
+      "epics_path": "/home/delorenj/code/client-portal/_bmad-output/planning-artifacts/i19-gateway-ledger/epics.md",
+      "decisions": ["AD-5", "AD-6", "AD-7"],
+      "frs": "FR-11, FR-17, FR-21",
+      "seam": "Logical request id and corrections on the ledger, each harness's native session id on every ledger row, strategy sweep scored on USD per effort point (addendum A6).",
+      "contract_ref": "AAI-93",
+      "seeds": ["AAI-91", "AAI-93", "AAI-97", "AAI-87"]
+    },
+    {
+      "id": "holocene",
+      "name": "Holocene: value queue, grades, returns, evidence views",
+      "agent": "holocene-pm",
+      "board": "HOLOC",
+      "repo": "/home/delorenj/code/33GOD/holocene",
+      "epics_path": "/home/delorenj/code/33GOD/holocene/_bmad-output/planning-artifacts/value-evidence-2026-12-20/epics.md",
+      "decisions": ["AD-7", "AD-8"],
+      "frs": "FR-13..FR-18, I-20 views",
+      "seam": "The ungraded human-root queue with grade and dismiss, value-per-dollar returns in the Gateway tab, frozen evidence timelines and receipts.",
+      "contract_ref": "HOLOC-132",
+      "seeds": ["HOLOC-132"]
+    },
+    {
+      "id": "monitoring",
+      "name": "Monitoring: spend exporter",
+      "agent": "monitoring-pm",
+      "board": "MONI",
+      "repo": "/home/delorenj/code/33GOD/monitoring",
+      "epics_path": "/home/delorenj/code/33GOD/monitoring/_bmad-output/planning-artifacts/i19-exporter-contract/epics.md",
+      "decisions": ["AD-5"],
+      "frs": "FR-12 (numeric series only)",
+      "seam": "Prometheus series for attributed spend without per-request or per-session labels; consumes Candystore and gateway identities.",
+      "contract_ref": null,
+      "seeds": []
+    }
+  ],
+  "gates": [
+    {"id": "krebs-contract", "label": "Krebs lineage, binding and start authority contract", "kind": "ticket", "ref": "33GOD-195", "unblocks": "Candystore, Bloodbank, Pilot and gateway shared seams"},
+    {"id": "spend-contract", "label": "Spend, binding and evidence contract", "kind": "ticket", "ref": "CANDYS-94", "unblocks": "attribution, node and subtree spend"},
+    {"id": "event-contract", "label": "Plane, binding and evidence event contracts", "kind": "ticket", "ref": "BB-97", "unblocks": "provenance and binding facts"},
+    {"id": "pilot-contract", "label": "Pilot provider, lineage and start contract", "kind": "ticket", "ref": "PX-54", "unblocks": "px lineage, claim, estimate"},
+    {"id": "gateway-contract", "label": "Gateway ledger identity contract", "kind": "ticket", "ref": "AAI-93", "unblocks": "native session id and corrections"},
+    {"id": "asm-session", "label": "ASM native session ids (BB-33)", "kind": "ticket", "ref": "BB-33", "unblocks": "per-harness session binding proof"},
+    {"id": "board-move", "label": "AAI and james-brennan boards moved to the 33GOD workspace", "kind": "workspace", "ref": "AAI-91", "want": "33god", "owner": "Jarad", "unblocks": "full cutover"}
+  ]
+}

@@ -1,0 +1,12 @@
+[candybar]
+name = "i19-desk"
+description = "I-19/I-20 coordination desk: read owner boards, republish the dashboard on change, send the coordinator an analyze-and-decide pass when boards moved. Replaces 33god-value-evidence-crank. Retire when 33GOD-193 and 33GOD-194 are Done."
+schedule = "*/10 * * * *"
+timezone = "America/New_York"
+enabled = false
+noise = false
+
+[candybar.runner]
+kind = "exec"
+argv = ["/usr/bin/python3", "-I", ".agents/skills/i19-desk/scripts/desk.py", "tick"]
+timeout_s = 300

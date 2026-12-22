@@ -1,3 +1,5 @@
+> **Superseded 2026-12-21 by the `i19-desk` project skill and Candybar.** This row is paused. Its pending run `a384c03d...` timed out without a session id, so every later pass refused with "previous exact gateway session not confirmed idle". Archive the row and this desk when I-19 closes.
+
 # I-19 / Agent Lake scoped executive
 
 Candybar is the sole clock; this is not a pane binding. The registration stays paused until parent technical review and any required attended tool approval. Do not manually invoke `run`; first live execution must be scheduled. Publication remains blocked by the earlier unattended refusal.
