@@ -23,8 +23,7 @@ no board reads, no other files.
    to finish planning.
 5. **Unblock.** When a contract ticket closed, ask each dependant to drop its `lifecycle:blocked` hold
    and move the work to Todo.
-6. **Needs Jarad.** Only operator-only facts, spending, credentials, logins and the AAI/james-brennan
-   board move. The list you write replaces the old one, so carry forward what is still open. Never a
+6. **Needs Jarad.** Only operator-only facts, spending, credentials and logins. The list you write replaces the old one, so carry forward what is still open. Never a
    review, sign-off, playtest or approval: Jarad approved the build, and his checks count as passed.
 
 Do nothing that adds an evidence loop, a review handback or a re-approval. If nothing needs doing,
@@ -43,7 +42,7 @@ write a plan with an empty `actions` list.
     {"kind": "ask", "agent": "33god-pm", "ref": "33GOD-195", "text": "Post the Krebs cut, binding and fencing answer on 33GOD-195 ..."},
     {"kind": "promote", "ref": "PJAN-257", "reason": "local work, no seam dependency"},
     {"kind": "comment", "ref": "33GOD-193", "text": "Desk pass: ..."},
-    {"kind": "needs_jarad", "text": "Move AAI (james-brennan) boards into the 33god workspace; unblocks full cutover."}
+    {"kind": "needs_jarad", "text": "<an operator-only fact, a spend or a credential only Jarad holds>"}
   ]
 }
 ```

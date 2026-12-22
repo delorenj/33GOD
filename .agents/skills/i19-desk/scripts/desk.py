@@ -465,7 +465,7 @@ def gateway_active(agent: str) -> list:
 CALLBACK = """
 Desk callback (do all four before you end the turn):
 0. Commit and push every file you wrote (epics doc, contract answer) in your repo. An uncommitted plan is invisible to the other owners.
-1. Link every I-19 or I-20 epic and story you create to 33GOD-193 (I-20 work: 33GOD-194) with `px link add <yours> 33GOD-193`, so the desk finds it. If the link is refused because your board is in another Plane workspace (AAI is in automaticai), make the stories sub-issues of your I-19 epic instead; the desk already follows that epic.
+1. Link every I-19 or I-20 epic and story you create to 33GOD-193 (I-20 work: 33GOD-194) with `px link add <yours> 33GOD-193`, so the desk finds it. If the link is refused because your board is in another Plane workspace, make the stories sub-issues of your I-19 epic instead; the desk already follows that epic.
 2. Post one status line on your I-19 epic (or the ticket named above): `px comment <ref> -m "[i19-desk:status] current: <ref> <short title>; next: <ref> <short title>; blocked-on: <ref or none>"`.
 3. Run `python3 -I /home/delorenj/code/33GOD/.agents/skills/i19-desk/scripts/desk.py refresh` so the dashboard picks it up.
 """
@@ -532,7 +532,7 @@ Do this:
 3. Split each story into one of two kinds. Local work that needs no other owner's agreement goes to Todo now so Krebs dispatches it. Work that consumes another owner's seam gets `lifecycle:blocked` and a blocks-link to the contract ticket it waits on ({contract}), and stays in Backlog.
 4. If your seam contract ticket is still open, write your exact answer or counterproposal on it in this turn. Do not wait on peers to restate theirs. The critical path today is the Krebs lineage, binding and start authority contract (33GOD-195); if you depend on it, say exactly which terms you need.
 
-Rules: Jarad gave standing approval for the I-19 and I-20 build. Do not ask him to re-approve, review or sign off. Reviews, playtests and looks count as passed. Merge, push and publish; no evidence loops. Only operator-only facts, spending, credentials and the AAI/james-brennan board move go to him.
+Rules: Jarad gave standing approval for the I-19 and I-20 build. Do not ask him to re-approve, review or sign off. Reviews, playtests and looks count as passed. Merge, push and publish; no evidence loops. Only operator-only facts, spending and credentials go to him.
 {callback}"""
 
 

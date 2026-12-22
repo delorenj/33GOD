@@ -81,14 +81,15 @@
       "id": "gateway",
       "name": "Gateway: request ledger identity, native session id, sweep on $/point",
       "agent": "client-portal-pm",
-      "board": "AAI",
+      "board": "PORTAL",
       "repo": "/home/delorenj/code/client-portal",
       "epics_path": "/home/delorenj/code/client-portal/_bmad-output/planning-artifacts/i19-gateway-ledger/epics.md",
       "decisions": ["AD-5", "AD-6", "AD-7"],
       "frs": "FR-11, FR-17, FR-21",
       "seam": "Logical request id and corrections on the ledger, each harness's native session id on every ledger row, strategy sweep scored on USD per effort point (addendum A6).",
-      "contract_ref": "AAI-93",
-      "seeds": ["AAI-91", "AAI-93", "AAI-97", "AAI-87"]
+      "contract_ref": null,
+      "seeds": [],
+      "note": "Rebound 2026-12-21 from the abandoned automaticai AAI board to 33god PORTAL. The I-19 tickets AAI-87/91/93/97 are history; client-portal-pm re-files them on PORTAL, then contract_ref, seeds and the gateway-contract gate take the new refs."
     },
     {
       "id": "holocene",
@@ -122,8 +123,7 @@
     {"id": "spend-contract", "label": "Spend, binding and evidence contract", "kind": "ticket", "ref": "CANDYS-94", "unblocks": "attribution, node and subtree spend"},
     {"id": "event-contract", "label": "Plane, binding and evidence event contracts", "kind": "ticket", "ref": "BB-97", "unblocks": "provenance and binding facts"},
     {"id": "pilot-contract", "label": "Pilot provider, lineage and start contract", "kind": "ticket", "ref": "PX-54", "unblocks": "px lineage, claim, estimate"},
-    {"id": "gateway-contract", "label": "Gateway ledger identity contract", "kind": "ticket", "ref": "AAI-93", "unblocks": "native session id and corrections"},
-    {"id": "asm-session", "label": "ASM native session ids (BB-33)", "kind": "ticket", "ref": "BB-33", "unblocks": "per-harness session binding proof"},
-    {"id": "board-move", "label": "AAI and james-brennan boards moved to the 33GOD workspace", "kind": "workspace", "ref": "AAI-91", "want": "33god", "owner": "Jarad", "unblocks": "full cutover"}
+    {"id": "gateway-contract", "label": "Gateway ledger identity contract (re-filing on PORTAL; was AAI-93)", "kind": "ticket", "ref": null, "unblocks": "native session id and corrections"},
+    {"id": "asm-session", "label": "ASM native session ids (BB-33)", "kind": "ticket", "ref": "BB-33", "unblocks": "per-harness session binding proof"}
   ]
 }
