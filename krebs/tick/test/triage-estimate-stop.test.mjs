@@ -25,6 +25,23 @@ test("Pilot-shaped set and concurrent winner receipts are strict", () => {
   assert.equal(confirmedSize(wrapped({ ok: true }), ticket, "S"), null);
 });
 
+test("receipt and readback require nonempty matching identities on both sides", () => {
+  const read = { ok: true, estimate: { ref: ticket.ref, id: ticket.id, status: "set", size: "S", estimate_point: "p" } };
+  for (const key of ["ref", "id"]) for (const value of [undefined, null, "", "  ", "other"]) {
+    const changed = { ...ticket, [key]: value };
+    const write = receipt("S", { [key]: value });
+    const snapshot = { ...read, estimate: { ...read.estimate, [key]: value } };
+    if (value !== "other") {
+      assert.equal(confirmedSize(wrapped(write), changed, "S"), null);
+      assert.equal(observedSize(wrapped(snapshot), changed), null);
+    }
+    assert.equal(confirmedSize(wrapped(write), ticket, "S"), null);
+    assert.equal(observedSize(wrapped(snapshot), ticket), null);
+    assert.equal(confirmedSize(wrapped(receipt()), changed, "S"), null);
+    assert.equal(observedSize(wrapped(read), changed), null);
+  }
+});
+
 test("initial metadata distinguishes unknown, inconsistent, supported and legacy", () => {
   assert.equal(initialEstimateValid(ticket), true);
   for (const e of [ { status: "unknown", point: "p", value: null }, { status: "unset", point: "p", value: null }, { status: "set", point: "p", value: "S" }, { status: "set", point: "p", value: "HUGE" } ]) assert.equal(initialEstimateValid({ ...ticket, estimate: e }), false);
@@ -99,6 +116,25 @@ test("mismatching diagnostic and initial unknown fail closed", () => {
   assert.equal(first.result.error_code, "estimate_unconfirmed_state_unknown"); assert.equal(first.state.modelCalls, 0);
   const initial = world({ ticket: { ...ticket, estimate: { status: "unknown", point: "p", value: null } } }).run();
   assert.equal(initial.result.error_code, "estimate_initial_unknown"); assert.equal(initial.state.modelCalls, 0); assert.ok(!initial.state.calls.some(a => a[0] === "estimate"));
+});
+
+test("malformed shown identity stops the real runner before estimate or model", () => {
+  for (const key of ["ref", "id"]) for (const value of [undefined, null, "", "  "]) {
+    const { result, state, journal } = world({ ticket: { ...ticket, [key]: value } }).run();
+    assert.equal(result.error_code, "ticket_identity_invalid", `${key}: ${value}`);
+    assert.equal(result.outcome, "failed"); assert.equal(state.modelCalls, 0);
+    assert.ok(!state.calls.some(a => a[0] === "estimate" || a[0] === "label"));
+    assert.equal(journal.at(-1).outcome, "failed"); assert.equal(journal.at(-1).error_code, result.error_code);
+  }
+});
+
+test("invalid receipt or diagnostic identity cannot admit the real runner", () => {
+  for (const key of ["ref", "id"]) for (const value of [undefined, null, "", "  ", "other"]) {
+    const readback = { ok: true, estimate: { id: ticket.id, ref: ticket.ref, status: "set", size: "S", estimate_point: "p", [key]: value } };
+    const { result, state } = world({ writeResponse: receipt("S", { [key]: value }), readback }).run();
+    assert.equal(result.error_code, "estimate_unconfirmed_state_unknown", `${key}: ${value}`);
+    assert.equal(state.modelCalls, 0); assert.ok(!state.ticket.label_names.includes("lifecycle:triaged"));
+  }
 });
 
 test("journal append failure is surfaced instead of claimed durable", () => {

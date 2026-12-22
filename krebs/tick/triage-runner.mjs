@@ -552,6 +552,7 @@ export function estimatePx(args, { cwd, session, spawnImpl = spawnSync } = {}) {
 
 const supportedEstimate = (size) => typeof size === "string" && [...SIZES, "XXL"].includes(size);
 const nonempty = (value) => typeof value === "string" && value.trim().length > 0;
+const validIdentity = (value) => nonempty(value?.ref) && nonempty(value?.id);
 const cleanExit = (result) => result?.status === 0 && !result.signal && !result.error;
 
 /** Validate the optional metadata supplied by Pilot's show; older providers may omit it. */
@@ -572,7 +573,7 @@ export function writeSize(ref, size, message, { projectPath, session, pxImpl = e
 
 export function confirmedSize(result, ticket, requested) {
   const d = result?.document, e = d?.estimate;
-  if (!cleanExit(result) || d?.ok !== true || !e || e.ref !== ticket.ref || e.id !== ticket.id || e.if_unset !== true ||
+  if (!cleanExit(result) || d?.ok !== true || !validIdentity(ticket) || !validIdentity(e) || e.ref !== ticket.ref || e.id !== ticket.id || e.if_unset !== true ||
       typeof e.changed !== "boolean" || !supportedEstimate(e.size) || !nonempty(e.estimate_point)) return null;
   if (e.changed) return e.size === requested && e.previous === null && e.reason === null && nonempty(e.comment_id) ? { size: e.size, source: "written" } : null;
   return e.reason === "already_sized" && e.previous === e.size ? { size: e.size, source: "existing" } : null;
@@ -581,7 +582,7 @@ export function confirmedSize(result, ticket, requested) {
 /** Readback is an observed current size only, never proof of who wrote it or why the request failed. */
 export function observedSize(result, ticket) {
   const e = result?.document?.estimate;
-  return cleanExit(result) && result.document?.ok === true && e?.ref === ticket.ref && e?.id === ticket.id &&
+  return cleanExit(result) && result.document?.ok === true && validIdentity(ticket) && validIdentity(e) && e.ref === ticket.ref && e.id === ticket.id &&
     e.status === "set" && supportedEstimate(e.size) && nonempty(e.estimate_point) ? e.size : null;
 }
 
@@ -719,6 +720,7 @@ export async function runTriage(opts) {
   const shown = px(["show", ref], { cwd: projectPath, session });
   if (!shown.ok) return { ...receipt, outcome: "failed", error_code: "ticket_unreadable", error: shown.error };
   let ticket = shown.ticket;
+  if (!validIdentity(ticket)) return { ...receipt, outcome: "failed", error_code: "ticket_identity_invalid", error: "resolved ticket must have a nonempty ref and id" };
   const shownIdentity = { id: ticket.id, project: ticket.project, ref: ticket.ref };
   receipt.ticket_id ??= ticket.id;
   // Every write goes through the checkout that owns the ticket's scope on a shared board.

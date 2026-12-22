@@ -64,6 +64,10 @@ Set TMPDIR to `/home/delorenj/.hermes/profiles/33god-pm/cache/scratch`, `KREBS_P
 
 ## Implementation Notes
 
+- Independent source quality review of `6687e3d64be60d5271633a52e0fa795eeebf6611` returned REVISE: matching absent/null identity let malformed show and estimate receipts through. Require nonempty resolved and receipt/readback `ref` and `id`; fail malformed initial show as `ticket_identity_invalid` before sizing, and treat invalid readback identity as unknown. Real-runner tests cover absent, null, blank and mismatched identities, no model/stamp, and failure journal.
+- Candidate was merged with fetched origin/main `a61bc242c29fe15c93fa9aa1d1aa902d6413deb0` before the fix; no conflict. On the resulting source, isolated focused tests passed 60/60 and full suite 331/331, none skipped; Node v26.5.0. Independent re-review and parent-owned landing remain pending. The earlier reviewer reported 40/57 focused tests passing in their sandbox, with detached fake Hermes spawning denied `EACCES`; that is not a passing result and this separate successful run does not explain the environmental difference.
+- Reproduction on this host: from `krebs`, run `bash /home/delorenj/.hermes/profiles/33god-pm/cache/scratch/33GOD-196-sandbox-test.sh focused` or the same command with `full`. Script uses `heavy bwrap --unshare-user --unshare-net --ro-bind / /`, scratch-only writable bind, a scratch HOME with Worktrunk `worktree-path = "{{ repo_path }}/.worktrees/{{ branch | sanitize }}"`, and local dependency paths. Scratch logs `33GOD-196-focused-final.log` and `33GOD-196-full-final.log` and matching `.exit` files record actual results; scratch may be pruned. No live board or model tested.
+
 ## Spec Change Log
 
 - Independent spec review REVISE: removed cross-attempt fence and outer setup retry; specified initial estimate consistency, real subprocess/receipt validation, diagnostic-only readback, escalation ordering and precise journal limits.
