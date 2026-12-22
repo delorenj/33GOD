@@ -547,6 +547,8 @@ None blocks architecture.
    james-brennan (2026-12-20 registry). Moving them to the 33GOD workspace is a prerequisite of the cutover (§6.1);
    until then their sessions get the FR-19 warning. Plane may not move a project across workspaces in place, so the
    move may mean recreating the boards and updating each `.project.json`. Owner: operator.
+   **Resolved 2026-12-21:** no move. Both repos were rebound to new 33god boards, client-portal to PORTAL and
+   james-brennan to BRENNAN; the old `automaticai` AAI and JIMB boards are abandoned history, neither migrated nor deleted.
 
 Resolved:
 - The sweep does not use value (FR-17); value drives monthly mode and budget proposals (FR-18).

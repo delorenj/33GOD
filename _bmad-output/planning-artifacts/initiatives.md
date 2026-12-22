@@ -1394,7 +1394,7 @@ starts its independent audit and timeline work in parallel; only outcome linkage
 identity/attribution contract and independent receipts. The value queue, monthly report and fleet cutover
 are not prerequisites for that linkage. [Integration build flow](value-evidence-build-flow.md).
 
-**Status (2026-12-21):** Architecture final ([spine](architecture/architecture-i19-value-evidence-2026-12-20/ARCHITECTURE-SPINE.md), AD-1..AD-9). Owner epics-and-stories kickoff sent to all eight owner PMs through the `i19-desk` project skill, which also publishes the [dashboard](https://s3.delo.sh/projects/33god/2026-12-21/i19-desk/index.html) and runs the analyze-and-decide pass every 10 minutes (Candybar `i19-desk`). Critical path: the Krebs lineage, binding and start authority contract (33GOD-195).
+**Status (2026-12-21):** Architecture final ([spine](architecture/architecture-i19-value-evidence-2026-12-20/ARCHITECTURE-SPINE.md), AD-1..AD-9). Owner epics-and-stories kickoff sent to all eight owner PMs through the `i19-desk` project skill, which also publishes the [dashboard](https://s3.delo.sh/projects/33god/2026-12-21/i19-desk/index.html) and runs the analyze-and-decide pass every 10 minutes (Candybar `i19-desk`). Critical path: the Krebs lineage, binding and start authority contract (33GOD-195). The operator board-move prerequisite is gone: on 2026-12-21 client-portal and james-brennan were rebound to new 33god boards PORTAL and BRENNAN (old `automaticai` AAI and JIMB boards abandoned, not migrated), and client-portal-pm re-files its I-19 gateway tickets (was AAI-87/91/93/97) on PORTAL.
 
 ## I-20 Agent Lake — reproducible evidence and outcomes
 

@@ -17,7 +17,7 @@ It is a projection of the boards. Nothing is entered on it.
 ## What the page shows
 
 1. Header: the roots (33GOD-193, 33GOD-194) and a tally of workstreams by phase.
-2. Needs Jarad: only operator-only items (the AAI board move, spending, credentials, logins).
+2. Needs Jarad: only operator-only items (spending, credentials, logins).
 3. Gates: each cross-owner contract ticket, its state and owner. These are the seams everything waits on.
 4. The latest decision pass: its summary, decisions and the actions the desk took.
 5. One card per workstream: phase, current task, next task, what the PM last said, contract, held
