@@ -26,8 +26,8 @@
 //      lifecycle:triaged LAST
 //   5. journal triage.end (outcome, tokens, session) and append a receipt
 //
-// --dry-run reads only: no size write, no model call, no ticket write; it prints the
-// size, the argv and the pack it would use.
+// --dry-run reads only: no size or ticket write and no Hermes triage call; the Jev
+// sizer may still run. It prints the size, the argv and the pack it would use.
 
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -539,23 +539,50 @@ function lock(ticketId, wallSeconds) {
   }
 }
 
-/**
- * The sizer's write: px estimate --if-unset (an existing size always wins). A board made after
- * the fleet-wide `px estimate setup --all --apply` (pj init and the PM hiring scripts create
- * boards straight through Plane's API, not px board create) has no t-shirt scheme yet: px
- * refuses with no_scheme, so the scheme is provisioned here, once, and the write retried. Every
- * new board gets estimates the first time one of its tickets is triaged. Returns {wrote, provisioned}.
- */
-export function writeSize(ref, size, message, { projectPath, session, pxImpl = px } = {}) {
-  const args = ["estimate", ref, size, "--if-unset", "-m", message];
-  let wrote = pxImpl(args, { cwd: projectPath, session });
-  let provisioned = null;
-  if (!wrote.ok && wrote.code === "no_scheme") {
-    const setup = pxImpl(["estimate", "setup", "--apply"], { cwd: projectPath, session });
-    provisioned = setup.ok ? setup.setup?.boards?.[0]?.action ?? "ok" : `failed: ${setup.error ?? "unknown"}`;
-    if (setup.ok) wrote = pxImpl(args, { cwd: projectPath, session });
-  }
-  return { wrote, provisioned };
+/** Estimate calls additionally need process status: success JSON from a killed or failed px is not a receipt. */
+export function estimatePx(args, { cwd, session, spawnImpl = spawnSync } = {}) {
+  const r = spawnImpl(PX, [...args, "--json"], {
+    cwd, encoding: "utf8", timeout: 180_000, maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, PX_AGENT_CLIENT: "krebs-triage", PX_AGENT_SESSION: session ?? "" },
+  });
+  let document = null;
+  try { document = JSON.parse(String(r.stdout ?? "").trim()); } catch { /* unconfirmed */ }
+  return { document, status: r.status, signal: r.signal ?? null, error: r.error?.message ?? null };
+}
+
+const supportedEstimate = (size) => typeof size === "string" && [...SIZES, "XXL"].includes(size);
+const nonempty = (value) => typeof value === "string" && value.trim().length > 0;
+const cleanExit = (result) => result?.status === 0 && !result.signal && !result.error;
+
+/** Validate the optional metadata supplied by Pilot's show; older providers may omit it. */
+export function initialEstimateValid(ticket) {
+  if (ticket.estimate === undefined) return ticket.size ? supportedEstimate(ticket.size) : ticket.estimate_point == null || ticket.estimate_point === "";
+  if (ticket.estimate === null) return false;
+  const e = ticket.estimate;
+  if (!e || typeof e !== "object" || Array.isArray(e)) return false;
+  if (e.status === "unset") return (ticket.size == null || ticket.size === "") && e.point == null && e.value == null && (ticket.estimate_point == null || ticket.estimate_point === "");
+  if (e.status !== "set" || !supportedEstimate(ticket.size) || e.value !== ticket.size || !nonempty(e.point)) return false;
+  return ticket.estimate_point === undefined || ticket.estimate_point === e.point;
+}
+
+/** A single conditional estimate request; Pilot owns any internal provisioning. */
+export function writeSize(ref, size, message, { projectPath, session, pxImpl = estimatePx } = {}) {
+  return pxImpl(["estimate", ref, size, "--if-unset", "-m", message], { cwd: projectPath, session });
+}
+
+export function confirmedSize(result, ticket, requested) {
+  const d = result?.document, e = d?.estimate;
+  if (!cleanExit(result) || d?.ok !== true || !e || e.ref !== ticket.ref || e.id !== ticket.id || e.if_unset !== true ||
+      typeof e.changed !== "boolean" || !supportedEstimate(e.size) || !nonempty(e.estimate_point)) return null;
+  if (e.changed) return e.size === requested && e.previous === null && e.reason === null && nonempty(e.comment_id) ? { size: e.size, source: "written" } : null;
+  return e.reason === "already_sized" && e.previous === e.size ? { size: e.size, source: "existing" } : null;
+}
+
+/** Readback is an observed current size only, never proof of who wrote it or why the request failed. */
+export function observedSize(result, ticket) {
+  const e = result?.document?.estimate;
+  return cleanExit(result) && result.document?.ok === true && e?.ref === ticket.ref && e?.id === ticket.id &&
+    e.status === "set" && supportedEstimate(e.size) && nonempty(e.estimate_point) ? e.size : null;
 }
 
 // ---- the run ------------------------------------------------------------------------------
@@ -749,6 +776,10 @@ export async function runTriage(opts) {
   receipt.mode = mode;
   let size;
   let sizeSource;
+  let autoSized = false;
+  if (mode !== "epic" && !opts.size && !initialEstimateValid(ticket)) {
+    return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", error: "initial estimate state is unknown or inconsistent" };
+  }
   if (mode === "epic") {
     size = "XL";
     sizeSource = "container";
@@ -765,17 +796,19 @@ export async function runTriage(opts) {
     receipt.sizer = { version: SIZER_VERSION, thresholds: policy.sizer?.version ?? "default", size: sized.size, source: sized.source, floor: sized.floor, basis: sized.basis, jev: sized.jev?.size ? { size: sized.jev.size, confidence: sized.jev.confidence, model: sized.jev.model, latency_ms: sized.jev.latency_ms } : { error: sized.jev?.error ?? null } };
     if (!dryRun) {
       const marker = `[${SIZER_VERSION} ${opts.triageId ?? ticket.id}]`;
-      const { wrote, provisioned } = writeSize(ref, size, `${marker} ${sized.basis}`, { projectPath, session });
-      if (provisioned) receipt.scheme_provisioned = provisioned;
-      if (wrote.ok && wrote.estimate) {
-        if (!wrote.estimate.changed && wrote.estimate.size) {
-          // Someone sized it between our read and our write: their size wins.
-          size = wrote.estimate.size === "XXL" ? "XL" : wrote.estimate.size;
-          sizeSource = "existing";
-        }
-      } else {
-        receipt.size_write_error = wrote.error ?? "estimate write failed";
+      const wrote = writeSize(ref, size, `${marker} ${sized.basis}`, { projectPath, session });
+      const confirmed = confirmedSize(wrote, ticket, size);
+      if (!confirmed) {
+        const readback = estimatePx(["estimate", ref], { cwd: projectPath, session });
+        const retained = observedSize(readback, ticket);
+        return { ...receipt, size, size_source: sizeSource, outcome: "failed",
+          error_code: retained ? "estimate_unconfirmed_current_size_retained" : "estimate_unconfirmed_state_unknown",
+          error: "estimate write was not confirmed", estimate_diagnostic: { write: wrote, current_size: retained } };
       }
+      if (wrote.document.estimate.scheme_provisioned) receipt.scheme_provisioned = wrote.document.estimate.scheme_provisioned;
+      size = confirmed.size === "XXL" ? "XL" : confirmed.size;
+      if (confirmed.source === "existing") sizeSource = "existing";
+      else autoSized = true;
     }
   }
   receipt.size = size;
@@ -876,6 +909,7 @@ export async function runTriage(opts) {
     if (proposal.verdict === "escalate") {
       const next = decideEscalation({ size, escalations, allowed: policy.escalations, mode, to: proposal.escalate_to });
       if (next) {
+        if (autoSized) return { ...receipt, outcome: "failed", error_code: "escalation_size_unprotected", error: "cannot safely replace an automatically written estimate" };
         escalations++;
         const note = `[${RUNNER_VERSION} ${ticket.ref} escalate] ${size} -> ${next}: ${proposal.escalate_reason || "the triage found more scope than its size"}`;
         // The marker comment is what counts the escalation across retries, so it is always posted.
