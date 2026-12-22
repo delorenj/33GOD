@@ -14,6 +14,9 @@ next.
 **It is temporary.** Retire it when 33GOD-193 and 33GOD-194 are Done: pause its Candybar row, remove
 this skill directory and its `.gitignore` exception, and say so on both tickets.
 
+The directory sits under the ignored skill projection `/.agents/skills`, so stage changes with
+`git add -f .agents/skills/i19-desk` (as `33god-merge-forward` does).
+
 ## Truth and ownership
 
 - Boards are the record. The dashboard is a projection of what the desk last read; it is never a
