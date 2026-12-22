@@ -62,6 +62,28 @@ class DeskTests(unittest.TestCase):
         roster = {'workstreams': [], 'coordinator': 'pm'}
         self.assertTrue(desk.validate_plan({'summary': 'x', 'actions': [{}] * 21}, {'tickets': {}}, roster))
 
+    def test_unrelated_board_churn_does_not_trigger_crawl(self):
+        old = {'PJAN': {'PJAN-1': 'a', 'PJAN-2': 'a'}}
+        self.assertFalse(desk.relevant_change(old, {'PJAN': {'PJAN-1': 'b', 'PJAN-2': 'a'}}, {'PJAN-2'}))
+        self.assertTrue(desk.relevant_change(old, {'PJAN': {'PJAN-1': 'a', 'PJAN-2': 'b'}}, {'PJAN-2'}))
+        self.assertTrue(desk.relevant_change(old, {'PJAN': {'PJAN-1': 'a', 'PJAN-2': 'a', 'PJAN-3': 'a'}}, set()))
+
+    def test_lost_dispatch_expires(self):
+        stale = desk.iso(desk.now() - desk.DISPATCH_EXPIRY - desk.dt.timedelta(minutes=1))
+        desk.append_jsonl(desk.STATE / 'dispatch.jsonl', {'at': stale, 'agent': 'pm', 'command_id': 'x', 'purpose': 'ask'})
+        with patch.object(desk, 'receipt', return_value=None):
+            desk.refresh_receipts()
+        self.assertEqual(desk.in_flight('pm'), [])
+
+    def test_skipped_analysis_is_not_recorded_as_a_pass(self):
+        desk.save_json(desk.STATE / 'snapshot.json', {'at': desk.iso(), 'roots': {}, 'gates': [], 'workstreams': [], 'tickets': {}})
+        state = {'snapshot_hash': 'h'}
+        with patch.object(desk, 'emit', return_value={'command_id': 'c', 'skipped': 'busy'}), \
+             patch.object(desk, 'brief', return_value='b'):
+            msg = desk.maybe_analyze({'coordinator': 'pm'}, state)
+        self.assertIn('not sent', msg)
+        self.assertNotIn('analysis', desk.load_json(desk.STATE / 'desk.json', {}))
+
 
 if __name__ == '__main__':
     unittest.main()

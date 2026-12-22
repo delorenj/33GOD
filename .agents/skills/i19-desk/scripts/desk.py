@@ -48,6 +48,9 @@ FULL_CRAWL_EVERY = dt.timedelta(minutes=60)
 ANALYSIS_MIN_GAP = dt.timedelta(minutes=60)
 ASK_DEDUPE = dt.timedelta(hours=12)
 CAPS = {"ask": 6, "promote": 5, "comment": 3}
+# A dispatch with no terminal gateway row after this long stops blocking its PM. Without it one lost
+# command would hold the agent forever (what stalled 33god-value-evidence-crank).
+DISPATCH_EXPIRY = dt.timedelta(hours=3)
 
 
 # ---------------------------------------------------------------- basics
@@ -251,6 +254,22 @@ def board_listing(roster: dict) -> dict:
     return out
 
 
+def relevant_change(old: dict | None, new: dict, known: set) -> bool:
+    """True when a ticket the desk tracks changed, or a ticket was created on a roster board.
+    Unrelated churn on busy boards (33GOD, PJAN) does not cost a full crawl."""
+    old = old or {}
+    for board, items in new.items():
+        before = old.get(board)
+        if items is None or before is None:
+            if items != before:
+                return True
+            continue
+        for ref, updated in items.items():
+            if ref not in before or (ref in known and before[ref] != updated):
+                return True
+    return False
+
+
 # ---------------------------------------------------------------- deriving state
 
 def git_last(path: str) -> str | None:
@@ -413,6 +432,11 @@ def refresh_receipts() -> list:
             changed = True
             if r["state"] in ("completed", "rejected_pre_start", "rejected_closed"):
                 d["terminal"] = True
+        at = parse_time(d.get("at"))
+        if not d.get("terminal") and at and now() - at > DISPATCH_EXPIRY:
+            d["terminal"] = True
+            d["expired"] = iso()
+            changed = True
     if changed:
         path = STATE / "dispatch.jsonl"
         tmp = path.with_suffix(".tmp")
@@ -917,9 +941,11 @@ def tick(roster: dict) -> dict:
         return {"skipped": "another tick is running"}
     state = load_json(STATE / "desk.json", {})
     listing = board_listing(roster)
+    known = set((load_json(STATE / "snapshot.json", {}) or {}).get("tickets") or {})
+    moved = relevant_change(state.get("listing"), listing, known)
     full_due = (not state.get("full_crawl_at") or now() - parse_time(state["full_crawl_at"]) > FULL_CRAWL_EVERY
-                or listing != state.get("listing"))
-    out = {"listing_changed": listing != state.get("listing")}
+                or moved)
+    out = {"listing_changed": moved}
     if full_due:
         out.update(refresh(roster))
     else:
@@ -938,7 +964,9 @@ def maybe_analyze(roster: dict, state: dict) -> str:
     an = state.get("analysis") or {}
     if an.get("command_id"):
         r = receipt(an["command_id"])
-        if r is None or r["state"] not in ("completed", "rejected_pre_start", "rejected_closed"):
+        sent = parse_time(an.get("sent_at"))
+        expired = sent is None or now() - sent > DISPATCH_EXPIRY
+        if (r is None or r["state"] not in ("completed", "rejected_pre_start", "rejected_closed")) and not expired:
             return "previous pass still running or delivery unknown"
     if an.get("analyzed_hash") == state.get("snapshot_hash"):
         return "no change since the last pass"
@@ -953,6 +981,8 @@ def maybe_analyze(roster: dict, state: dict) -> str:
     plan.parent.mkdir(parents=True, exist_ok=True)
     prompt = ANALYZE.format(pass_id=pass_id, plan=plan, brief=brief(snap, roster))
     rec = emit(roster["coordinator"], prompt, "analyze", pass_id)
+    if rec.get("skipped"):
+        return f"pass not sent: {rec['skipped']}"
     state["analysis"] = {"command_id": rec["command_id"], "sent_at": iso(), "pass_id": pass_id,
                          "analyzed_hash": state.get("snapshot_hash"), "published": rec.get("published")}
     save_json(STATE / "desk.json", state)
@@ -1013,7 +1043,7 @@ def main_locked(argv=None) -> int:
         result_file = os.environ.get("CANDYBAR_RESULT_FILE")
         if result_file:
             try:
-                Path(result_file).write_text(json.dumps({"note": str(res.get("analysis"))[:200]}))
+                Path(result_file).write_text(json.dumps({"status": "success", "message": str(res.get("analysis"))[:200]}))
             except OSError:
                 pass
     elif args.cmd == "analyze":
