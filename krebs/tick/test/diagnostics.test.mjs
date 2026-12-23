@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 const { fleet, nats, registry: bbRegistry } = loadBloodbank();
 const secret = "s3cret-value-EXAMPLE";
-const unknown = { status: "unknown", reason: "bounded_same_client_interface_unavailable" };
+const unknown = { status: "UNKNOWN", actor: null, failedRequestActor: "UNKNOWN" };
 
 function setup() {
   const registry = registryFixture();
@@ -97,7 +97,7 @@ test("changed Pilot fallback state after a failing board cannot misattribute tha
   await f.run();
   const receipts = f.journal.read().filter((x) => x.action === "tick.scope_error" && x.board_id === TOLT);
   assert.ok(receipts.length);
-  assert.ok(receipts.every((x) => x.identity.status === "unknown"));
+  assert.ok(receipts.every((x) => x.identity.status === "UNKNOWN"));
 });
 
 test("read-only planning has no identity probe or journal append; guards still dispatch only eligible work", async () => {

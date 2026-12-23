@@ -35,7 +35,7 @@ import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
 import { triageExecutor } from "./triage-launch.mjs";
-import { failureDiagnostic } from "./diagnostics.mjs";
+import { failureDiagnostic, observeFailureActor } from "./diagnostics.mjs";
 
 /** spec orphans: caps on what one tick does, so a backlog of orphans drains over a few ticks. */
 export const ORPHAN_RELEASE_SCOPE_CAP = 2;
@@ -448,14 +448,21 @@ export async function runTick({
     const key = `${ws}:${board}`;
     if (snapshots.has(key)) return snapshots.get(key);
     let snapshot;
-    const read = (operation, promise) => Promise.resolve(promise).catch((err) => {
-      throw { original: err, diagnostic: failureDiagnostic(operation, err) };
+    let firstFailure;
+    const read = (operation, invoke) => Promise.resolve().then(invoke).catch(async (err) => {
+      if (!firstFailure) {
+        firstFailure = (async () => {
+          const identity = summary && !dryRun ? await observeFailureActor(plane, err) : null;
+          return { original: err, diagnostic: failureDiagnostic(operation, err), identity };
+        })();
+      }
+      throw await firstFailure;
     });
     try {
       const [states, labels, issues] = await Promise.all([
-        read("states", stateReader(ws, board)),
-        read("labels", collection("labels", ws, board)),
-        read("issues", plane.issues({ ws, board, summary })),
+        read("states", () => stateReader(ws, board)),
+        read("labels", () => collection("labels", ws, board)),
+        read("issues", () => plane.issues({ ws, board, summary })),
       ]);
       const lanes = laneModel(states);
       const labelNameOf = new Map();
@@ -474,6 +481,7 @@ export async function runTick({
       snapshot = {
         error: `cannot read board ${identifier ?? board}: ${message(wrapped ? err.original : err)}`,
         diagnostic: wrapped ? err.diagnostic : failureDiagnostic("snapshot", err),
+        identity: wrapped && err.identity ? err.identity : { status: "UNKNOWN", actor: null, failedRequestActor: "UNKNOWN" },
       };
     }
     snapshots.set(key, snapshot);
@@ -596,7 +604,7 @@ export async function runTick({
     const snap = await loadBoard(ws, board, scope.identifier);
     if (snap.error) {
       out.errors.push(snap.error);
-      failedSnapshots.set(out, snap.diagnostic);
+      failedSnapshots.set(out, { failure: snap.diagnostic, identity: snap.identity });
       continue;
     }
     const ownerOf = (t) => {
@@ -1445,8 +1453,7 @@ export async function runTick({
     busy: report.scopes.filter((s) => s.boardTurnBusy).length,
     errors: report.scopes.reduce((n, s) => n + s.errors.length, 0),
   });
-  // Receipt retention cannot change lifecycle outcomes. Pilot has no bounded,
-  // cancellable, no-fallback same-client identity read, so do not issue one.
+  // Receipt retention cannot change lifecycle outcomes.
   if (!dryRun && !report.ok) {
     try {
       for (const out of report.scopes) {
@@ -1455,8 +1462,8 @@ export async function runTick({
           action: "tick.scope_error", trigger,
           board_id: out.boardId, board: out.identifier, agent_id: out.agentId,
           error_count: out.errors.length,
-          failure: failedSnapshots.get(out) ?? { operation: "scope", status: null, code: null, error: "unknown_error" },
-          identity: { status: "unknown", reason: "bounded_same_client_interface_unavailable" },
+          failure: failedSnapshots.get(out)?.failure ?? { operation: "scope", status: null, code: null, error: "unknown_error" },
+          identity: failedSnapshots.get(out)?.identity ?? { status: "UNKNOWN", actor: null, failedRequestActor: "UNKNOWN" },
         });
       }
     } catch {
