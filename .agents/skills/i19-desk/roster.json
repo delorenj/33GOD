@@ -87,9 +87,9 @@
       "decisions": ["AD-5", "AD-6", "AD-7"],
       "frs": "FR-11, FR-17, FR-21",
       "seam": "Logical request id and corrections on the ledger, each harness's native session id on every ledger row, strategy sweep scored on USD per effort point (addendum A6).",
-      "contract_ref": null,
-      "seeds": [],
-      "note": "Rebound 2026-12-21 from the abandoned automaticai AAI board to 33god PORTAL. The I-19 tickets AAI-87/91/93/97 are history; client-portal-pm re-files them on PORTAL, then contract_ref, seeds and the gateway-contract gate take the new refs."
+      "contract_ref": "PORTAL-3",
+      "seeds": ["PORTAL-1", "PORTAL-2", "PORTAL-3", "PORTAL-4"],
+      "note": "Rebound 2026-12-21 from the abandoned automaticai AAI board to 33god PORTAL; client-portal-pm re-filed AAI-87..97 there (PORTAL-1 ledger epic, PORTAL-2 sweep epic, PORTAL-3 contract)."
     },
     {
       "id": "holocene",
@@ -123,7 +123,7 @@
     {"id": "spend-contract", "label": "Spend, binding and evidence contract", "kind": "ticket", "ref": "CANDYS-94", "unblocks": "attribution, node and subtree spend"},
     {"id": "event-contract", "label": "Plane, binding and evidence event contracts", "kind": "ticket", "ref": "BB-97", "unblocks": "provenance and binding facts"},
     {"id": "pilot-contract", "label": "Pilot provider, lineage and start contract", "kind": "ticket", "ref": "PX-54", "unblocks": "px lineage, claim, estimate"},
-    {"id": "gateway-contract", "label": "Gateway ledger identity contract (re-filing on PORTAL; was AAI-93)", "kind": "ticket", "ref": null, "unblocks": "native session id and corrections"},
+    {"id": "gateway-contract", "label": "Gateway ledger identity contract (was AAI-93)", "kind": "ticket", "ref": "PORTAL-3", "unblocks": "native session id and corrections"},
     {"id": "asm-session", "label": "ASM native session ids (BB-33)", "kind": "ticket", "ref": "BB-33", "unblocks": "per-harness session binding proof"}
   ]
 }
