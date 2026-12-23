@@ -27,5 +27,7 @@ test("legacy guidance rejects rather than converts", () => {
 test("rollups distinguish unset and invalid estimates from a complete sum", () => {
   assert.deepEqual(rollupOwnWork([1, 2, 3]), { status: "complete", total: 6, known_points: 6, missing: 0 });
   assert.deepEqual(rollupOwnWork([1, null, "S", undefined]), { status: "incomplete", total: null, known_points: 1, missing: 3 });
+  assert.deepEqual(rollupOwnWork([1, , 3]), { status: "incomplete", total: null, known_points: 4, missing: 1 });
+  assert.deepEqual(rollupOwnWork(Array(3)), { status: "incomplete", total: null, known_points: 0, missing: 3 });
   assert.throws(() => rollupOwnWork(null), TypeError);
 });

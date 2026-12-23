@@ -35,7 +35,7 @@ export function ownWorkPoints(value) {
 /** Sum only known own-work values; incomplete never masquerades as a total. */
 export function rollupOwnWork(values) {
   if (!Array.isArray(values)) throw new TypeError("values must be an array");
-  const parsed = values.map(ownWorkPoints);
+  const parsed = Array.from(values, ownWorkPoints);
   const incomplete = parsed.filter((entry) => entry.status !== "set").length;
   const known = parsed.reduce((sum, entry) => sum + (entry.points ?? 0), 0);
   return { status: incomplete ? "incomplete" : "complete", total: incomplete ? null : known, known_points: known, missing: incomplete };

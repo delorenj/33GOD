@@ -59,6 +59,12 @@ Next: consume PX-57's real interface and migration evidence, provide actual own-
 
 ## Review Triage Log
 
+- Independent review of `ec0dfbab7b326bcbc966328f097f5d6fe2731faa` found sparse arrays could falsely produce a complete rollup. Normalize holes as unset and test both mixed and length-only arrays. These remain unexposed helper-level results, not live integration evidence.
+- Acceptance remains incomplete: no own-work point selection or user-visible output, no numeric Pilot read/write, no recorded migration evidence consumption, no exposed rollup, and no numeric-path process/receipt/identity, concurrent winner, failed-write, budget/hold or value-separation proof. Existing t-shirt runner remains unchanged.
+- Latest owner-provided live state: PX-57 is Todo and blocked by PX-56 (In Progress); Pilot owns the missing numeric writer and migration. Once PX-57 delivers, inspect its actual interface and evidence, integrate and exercise it, then obtain independent review. Preserve 33GOD-175/184 holds and candidates; do not land the inert partial helpers on main as a completed feature.
+
 ## Verification
 
 Run focused Node tests with scratch TMPDIR and report actual output. Independent review is performed by the parent on the candidate commit.
+
+Post-review sparse fix: `TMPDIR=/home/delorenj/.hermes/profiles/33god-pm/cache/scratch KREBS_BLOODBANK_N8N_DIR=/home/delorenj/code/33GOD/bloodbank/integrations/n8n-nodes-bloodbank KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot node --test krebs/tick/test/own-work-points.test.mjs krebs/tick/test/triage-size.test.mjs krebs/tick/test/triage-estimate-stop.test.mjs krebs/tick/test/sized-triage.test.mjs` exited 0: 46 passed, 0 failed, 0 skipped, Node v26.5.0. Sibling dependency overrides are not pinned to this candidate; runner tests exercise the legacy adapter, not PX-57 numeric integration.
