@@ -35,6 +35,7 @@ import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
 import { triageExecutor } from "./triage-launch.mjs";
+import { failureDiagnostic, observeIdentity } from "./diagnostics.mjs";
 
 /** spec orphans: caps on what one tick does, so a backlog of orphans drains over a few ticks. */
 export const ORPHAN_RELEASE_SCOPE_CAP = 2;
@@ -410,6 +411,7 @@ export async function runTick({
   let parksThisTick = 0;
   const triagePlans = []; // board turns {kind, scope, snap, out, entry, ticket}: picked per scope, capped tick-wide after the loop
   const inspected = []; // per scope {scope, out, snap, tickets()}, handed to `inspect` (krebs status) when the plan is complete
+  const failedSnapshots = new Map(); // keyed by report scope; no raw provider data is journaled
   const boards = new Map(); // snapshots for hold/dispatch, loaded in scope order
   const statesCache = new Map();
   const rankingBoards = new Map(); // prepass snapshots never feed hold/dispatch guards
@@ -446,11 +448,14 @@ export async function runTick({
     const key = `${ws}:${board}`;
     if (snapshots.has(key)) return snapshots.get(key);
     let snapshot;
+    const read = (operation, promise) => Promise.resolve(promise).catch((err) => {
+      throw { original: err, diagnostic: failureDiagnostic(operation, err), fellBack: Boolean(plane?.fellBack) };
+    });
     try {
       const [states, labels, issues] = await Promise.all([
-        stateReader(ws, board),
-        collection("labels", ws, board),
-        plane.issues({ ws, board, summary }),
+        read("states", stateReader(ws, board)),
+        read("labels", collection("labels", ws, board)),
+        read("issues", plane.issues({ ws, board, summary })),
       ]);
       const lanes = laneModel(states);
       const labelNameOf = new Map();
@@ -465,7 +470,12 @@ export async function runTick({
       const tickets = (issues ?? []).map((i) => normalizeTicket(i, ctx));
       snapshot = { ws, board, identifier, lanes, labelNameOf, labelIdOf, ctx, tickets, byId: new Map(tickets.map((t) => [t.id, t])) };
     } catch (err) {
-      snapshot = { error: `cannot read board ${identifier ?? board}: ${message(err)}` };
+      const wrapped = err && Object.hasOwn(err, "original") && Object.hasOwn(err, "diagnostic");
+      snapshot = {
+        error: `cannot read board ${identifier ?? board}: ${message(wrapped ? err.original : err)}`,
+        diagnostic: wrapped ? err.diagnostic : failureDiagnostic("snapshot", err),
+        fellBack: wrapped ? err.fellBack : Boolean(plane?.fellBack),
+      };
     }
     snapshots.set(key, snapshot);
     return snapshot;
@@ -587,6 +597,7 @@ export async function runTick({
     const snap = await loadBoard(ws, board, scope.identifier);
     if (snap.error) {
       out.errors.push(snap.error);
+      failedSnapshots.set(out, { diagnostic: snap.diagnostic, fellBack: snap.fellBack });
       continue;
     }
     const ownerOf = (t) => {
@@ -1435,5 +1446,26 @@ export async function runTick({
     busy: report.scopes.filter((s) => s.boardTurnBusy).length,
     errors: report.scopes.reduce((n, s) => n + s.errors.length, 0),
   });
+  // Best-effort diagnostics never influence lifecycle outcomes. The aggregate tick
+  // line is already written, even if identity lookup or receipt append fails.
+  if (!dryRun && !report.ok) {
+    try {
+      const identity = await observeIdentity(plane);
+      for (const out of report.scopes) {
+        if (!out.errors.length) continue;
+        const snap = failedSnapshots.get(out);
+        const sameActor = snap && snap.fellBack === Boolean(plane?.fellBack);
+        record({
+          action: "tick.scope_error", trigger,
+          board_id: out.boardId, board: out.identifier, agent_id: out.agentId,
+          error_count: out.errors.length,
+          failure: snap?.diagnostic ?? { operation: "scope", status: null, code: null, error: "unknown_error" },
+          identity: sameActor ? identity : { status: "unknown" },
+        });
+      }
+    } catch {
+      // Observation and retention are not permission gates.
+    }
+  }
   return report;
 }

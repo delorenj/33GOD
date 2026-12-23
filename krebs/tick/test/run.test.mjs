@@ -324,6 +324,7 @@ test("journal republish: a publish that failed is republished next tick with the
     ["dispatch.write", true],
     ["dispatch.publish", false],
     ["tick", false],
+    ["tick.scope_error", undefined],
   ]);
   assert.equal(pendingPublishes(lines).length, 1);
 
