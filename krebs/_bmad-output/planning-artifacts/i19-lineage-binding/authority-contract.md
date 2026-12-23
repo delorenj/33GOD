@@ -1,0 +1,514 @@
+# Krebs lineage, binding and start authority contract
+
+**Revision:** `krebs-i19-authority/3` (2026-12-23). **Owner:** Grolf / Krebs. **Ticket:** 33GOD-195.
+**Vectors:** `krebs-i19-authority/3-vectors/1` (section 9). **Supersedes as the working contract:**
+`krebs-i19-authority/1-counter1`, `krebs-i19-fields-routes/1-counter1`, `krebs-i19-vectors/1-counter1`
+and the r2 offer of 2026-12-22. Those stay as history; nothing in them is rewritten.
+
+## 0. Status: settled by operator direction
+
+Every affected owner accepted the Krebs semantics (PX-54 2026-12-22 00:41, CANDYS-94 00:42, BB-97 00:55,
+PORTAL-3 01:03, HOLOC-132 HC-K-1, PJAN-256). Each then asked for the same thing: a concrete store, callable
+routes, field paths and test cases instead of semantic names. The r2 terms only existed in a private
+checkpoint that no peer could read, so nobody could build. On 2026-12-23 Jarad directed the desk to push
+33GOD-195 through. This file is the settlement. It is a **design contract**: the store, routes and events
+below do not exist yet. Each one names the ticket that builds it, and those tickets start now.
+
+How the contract changes from here: a peer that finds a defect comments on its own contract ticket and on
+33GOD-195 with the section number, and keeps building against r3. Krebs answers with an r4 commit to this
+file. There is no re-approval round and nobody waits for one (`homelab-is-not-a-nasa-lab`,
+`reversible-beats-cautious`). Named owner holds stay in force: PX-30 and PX-36 (native Plane writer
+discovery and fencing) are not cleared by this file, and section 7 says exactly what that leaves unsupported.
+
+Governing decisions: AD-1..AD-9 in the
+[architecture spine](../../../../_bmad-output/planning-artifacts/architecture/architecture-i19-value-evidence-2026-12-20/ARCHITECTURE-SPINE.md),
+the PRD and its addendum (FR-1..FR-20, A3), and the [Krebs stories](epics.md). Pilot's
+[exact answer](../../../../pilot/_bmad-output/planning-artifacts/i19-provider-lineage/epics.md#exact-pilot-contract-answer),
+the [start-writer inventory](start-writers.md) and the [value rubric](value-report-rubric.md) keep their own
+boundaries.
+
+## 1. Authority store
+
+One SQLite database on one host. NEW, built by **33GOD-203**.
+
+| Item | Value |
+| --- | --- |
+| Path | `${KREBS_STATE_DIR:-$HOME/.local/state/krebs}/authority.sqlite3` on big-chungus |
+| Driver | Node's built-in `node:sqlite` (`DatabaseSync`; host runs Node 24). No new dependency. |
+| Pragmas at open | `journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000` |
+| Writes | Every mutation is one `BEGIN IMMEDIATE` … `COMMIT`. SQLite serialises writers across processes on the host. |
+| Host pin | `authority_meta.host_id` holds `/etc/machine-id` at init. A process on another host refuses every write and answers reads `unknown`. This is the split-brain rule: one host, enforced at open, not assumed. |
+| Incarnation | `authority_meta.incarnation` is a UUIDv4 minted by `krebs authority init`. A restore that cannot prove it holds the same database and WAL (an `sqlite3 .backup` copy restored with its `authority_meta` row and a matching `integrity_check`) mints a new incarnation. Consumers treat a changed incarnation as "every pinned revision from the old one is history, not head". |
+| Backup | `sqlite3 authority.sqlite3 ".backup <dest>"` only. Never copy the file while a writer is open. Scheduling a backup is a Candybar job owned by 33GOD-203. |
+
+Redis is a projection, never the authority (section 2.4).
+
+### 1.1 Tables
+
+Logical DDL. 33GOD-203 owns the exact SQL and migrations; it may add columns and indexes but not drop or
+rename these without an r4.
+
+```sql
+CREATE TABLE authority_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- incarnation, host_id, schema_version, created_at
+
+CREATE TABLE workspace_head (
+  workspace_key TEXT PRIMARY KEY,          -- 'plane:<workspace_uuid>'
+  revision      INTEGER NOT NULL           -- last committed cut; starts at 0
+);
+
+CREATE TABLE ticket (
+  ticket_key     TEXT PRIMARY KEY,         -- 'plane:<workspace_uuid>:<issue_uuid>' (immutable)
+  workspace_key  TEXT NOT NULL REFERENCES workspace_head,
+  project_uuid   TEXT NOT NULL,
+  origin         TEXT NOT NULL CHECK (origin IN ('human','agent','crank','unknown')),
+  origin_evidence TEXT NOT NULL,           -- JSON, see 2.1
+  human_root     INTEGER NOT NULL DEFAULT 0, -- 1 only for verified human origin with no parent
+  created_rev    INTEGER NOT NULL,
+  tombstoned_rev INTEGER                   -- set on provider deletion; row never deleted
+);
+
+CREATE TABLE ticket_alias (               -- 'BB-97', '33GOD-195'; display only, never identity
+  alias TEXT NOT NULL, ticket_key TEXT NOT NULL REFERENCES ticket,
+  valid_from_rev INTEGER NOT NULL, valid_to_rev INTEGER,
+  PRIMARY KEY (alias, valid_from_rev)
+);
+
+CREATE TABLE edge (                       -- revision-interval parent and root of every ticket
+  ticket_key TEXT NOT NULL REFERENCES ticket,
+  parent_key TEXT REFERENCES ticket,       -- NULL only for a root
+  root_key   TEXT NOT NULL REFERENCES ticket,
+  valid_from_rev INTEGER NOT NULL, valid_to_rev INTEGER, -- NULL = current
+  PRIMARY KEY (ticket_key, valid_from_rev)
+);
+
+CREATE TABLE root_version (
+  root_key TEXT NOT NULL REFERENCES ticket,
+  root_rev INTEGER NOT NULL,               -- per-root counter, +1 per cut that touches the root
+  workspace_rev INTEGER NOT NULL,
+  PRIMARY KEY (root_key, root_rev)
+);
+
+CREATE TABLE cut (
+  workspace_key TEXT NOT NULL, revision INTEGER NOT NULL,
+  incarnation TEXT NOT NULL, operation_id TEXT NOT NULL,
+  committed_at TEXT NOT NULL,              -- RFC 3339, informational only
+  root_vector TEXT NOT NULL,               -- JSON, see 2.2
+  PRIMARY KEY (workspace_key, revision)
+);
+
+CREATE TABLE history (
+  workspace_key TEXT NOT NULL, revision INTEGER NOT NULL, seq INTEGER NOT NULL,
+  ticket_key TEXT NOT NULL,
+  change TEXT NOT NULL CHECK (change IN ('create','reparent','root_claim','root_release','tombstone','alias')),
+  old_parent TEXT, new_parent TEXT, old_root TEXT, new_root TEXT,
+  actor TEXT NOT NULL, evidence TEXT NOT NULL, -- JSON
+  PRIMARY KEY (workspace_key, revision, seq)
+);
+
+CREATE TABLE operation (                  -- written only inside the committing transaction
+  operation_id TEXT PRIMARY KEY,           -- caller-minted UUIDv7
+  principal TEXT NOT NULL, kind TEXT NOT NULL,
+  payload_sha256 TEXT NOT NULL,            -- sha256 of canonical JSON (sorted keys, no whitespace)
+  target_keys TEXT NOT NULL,               -- JSON array of ticket/binding keys
+  incarnation TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('committed','refused','conflict','closed')),
+  revision INTEGER,                        -- the cut, when committed
+  result TEXT NOT NULL,                    -- the exact response body returned the first time
+  recorded_at TEXT NOT NULL
+);
+
+CREATE TABLE outbox (
+  event_id TEXT PRIMARY KEY,               -- uuid5(NS_KREBS, operation_id || ':' || type)
+  type TEXT NOT NULL, subject TEXT NOT NULL, ordering_key TEXT NOT NULL,
+  payload TEXT NOT NULL, workspace_key TEXT NOT NULL, revision INTEGER NOT NULL,
+  published_at TEXT                        -- NULL until Bloodbank acks
+);
+
+CREATE TABLE binding (
+  binding_key TEXT NOT NULL,               -- '<harness>:<native_session_id>:<session_incarnation>'
+  binding_rev INTEGER NOT NULL,            -- per-key counter
+  workspace_key TEXT NOT NULL,
+  ticket_key TEXT,                         -- NULL = explicitly unbound
+  source TEXT NOT NULL CHECK (source IN ('explicit','dispatch','claim','match','correction','inherited','late_repair')),
+  predecessor_rev INTEGER,
+  effective_from_turn INTEGER NOT NULL,    -- harness turn_seq, see 5.2
+  effective_to_turn INTEGER,               -- NULL = open
+  parent_binding_key TEXT,                 -- set for 'inherited'
+  evidence TEXT NOT NULL, operation_id TEXT NOT NULL,
+  PRIMARY KEY (binding_key, binding_rev)
+);
+
+CREATE TABLE start_decision (
+  operation_id TEXT PRIMARY KEY,
+  ticket_key TEXT NOT NULL, actor TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('permitted','refused','unknown')),
+  reasons TEXT NOT NULL,                   -- JSON array of reason codes, see 6
+  inputs TEXT NOT NULL,                    -- JSON: estimate, child set + cut rev, hold, provider read
+  policy_rev TEXT NOT NULL, writer TEXT NOT NULL,
+  provider_transition TEXT NOT NULL,       -- JSON: from_state, to_state, issue updated_at read
+  provider_receipt TEXT                    -- JSON, filled by Pilot after the PATCH, see 6
+);
+```
+
+## 2. Lineage semantics
+
+### 2.1 Identity, origin and human roots
+
+- A ticket's identity is `ticket_key`, built from Plane's workspace UUID and issue UUID. Workspace slugs,
+  project identifiers and sequence numbers (`33GOD-195`) are aliases with revision intervals. A rename adds an
+  alias row; it never changes identity.
+- `origin` comes from authenticated creation evidence: Plane's issue activity record
+  (`GET /api/v1/workspaces/{slug}/projects/{project_id}/issues/{issue_id}/activities/`, first `created`
+  entry) gives the creating member UUID. The member UUID maps to `human` only when it is the operator's Plane
+  member; every agent key maps to `agent`, and a crank-typed directive (Crank tag in the description, or a
+  crank principal) maps to `crank`. Anything else is `unknown`.
+- `human_root = 1` requires `origin = 'human'` **and** no parent. A crank or agent origin is never promoted to
+  a human root by inference. Promotion or demotion of a root is a `root_claim` / `root_release` mutation that
+  only an operator principal may make. Tickets that predate the cutover keep `origin = 'unknown'` unless the
+  activity record proves otherwise.
+- Deleting a Plane issue writes `tombstoned_rev`; the row, its aliases and its history stay forever.
+
+### 2.2 Revisions and cuts
+
+- `workspace_head.revision` advances by exactly 1 per committed mutation. It is serial within
+  `(workspace_key, incarnation)`. Consumers compare revisions only for equality and order, and only within
+  one incarnation.
+- A reparent inside one root advances that root's `root_rev` once. A move across roots advances both roots
+  in the same transaction and the same workspace revision.
+- `cut.root_vector` is the complete, sorted list of affected roots:
+
+  ```json
+  [{"root_key": "plane:…:…", "before_rev": 7, "after_rev": 8},
+   {"root_key": "plane:…:…", "before_rev": null, "after_rev": 1}]
+  ```
+
+  `before_rev: null` means the root did not exist before this cut; `after_rev: null` means the cut retired it.
+  There is no implicit side.
+- A mutation is reported as committed only after its transaction has written the cut, the history rows, the
+  operation row and the outbox rows together. A reader that asks for that revision gets all of them or
+  nothing.
+- Cycles, stale `expected_revision`, wrong incarnation, unknown tickets and unauthorised root changes are
+  refused inside the transaction. A refusal writes an `operation` row with `outcome = 'refused'` so its replay
+  returns the same refusal.
+
+### 2.3 Plane is never in the transaction
+
+Plane and SQLite never share a transaction. The order is fixed:
+
+1. The caller mints `operation_id` and persists its intent locally before sending anything (Pilot already
+   journals provider calls; 33GOD-203 adds the Krebs side).
+2. The authority mutation commits (or refuses) first.
+3. The provider effect, if any, is sent by Pilot with the same `operation_id` in its request journal.
+4. Provider outcome is recorded separately (`start_decision.provider_receipt`, or Pilot's own receipt for
+   parent writes). A provider timeout is `unknown` until Pilot reads the issue back and its activity record
+   shows this attempt's change by this principal. A matching end state alone is not proof that this attempt
+   made it.
+
+No blind retry with a new id, no adopting a coincidental state, no compensating write over a later operator
+edit.
+
+### 2.4 Redis projection
+
+NEW, built by **33GOD-204**. Keys on the production Redis `127.0.0.1:6379`, namespace `krebs:lin:`:
+
+| Key | Value |
+| --- | --- |
+| `krebs:lin:<incarnation>:head:<workspace_key>` | last projected workspace revision |
+| `krebs:lin:<incarnation>:root:<root_key>` | hash: `rev`, `members` (JSON list of ticket keys with parent), `projected_at_rev` |
+| `krebs:lin:<incarnation>:node:<ticket_key>` | hash: `parent`, `root`, `rev` |
+
+Rebuild is `krebs authority project --rebuild`: it reads cuts from SQLite in revision order and rewrites
+keys with `SCAN` + `DEL` of exact keys, never `FLUSH*`. Structural changes (create, reparent, root claim or
+release, tombstone) invalidate the affected roots; title, state, estimate and spend never touch the
+projection. A reader that finds `head` behind the revision it needs falls back to SQLite, or returns
+`pending`. The projection is never served as a complete head when it is behind.
+
+## 3. Callable routes
+
+Krebs is Node. Two equal entry points, same request and response bodies:
+
+- **CLI, for every component in any language:** `krebs authority <verb> --json`, request JSON on stdin,
+  response JSON on stdout. Exit codes: `0` ok, `3` refused or conflict, `4` unknown, `2` bad request,
+  `1` internal error. Bin: `~/code/33GOD/krebs/bin/krebs.mjs`; the verbs are added to
+  `krebs/krebs.usage.kdl` by the building ticket.
+- **Library, for Node callers such as Pilot:** `krebs/lineage/index.mjs`, `krebs/binding/index.mjs`,
+  `krebs/start/index.mjs`, each exporting the same verbs as functions that take and return the same objects.
+
+Principal: the caller passes `principal = {agent_id, plane_member_uuid}`. The authority checks `agent_id`
+against `~/.hermes/agents-registry.yaml` and the member UUID against that agent's enrolled Plane identity
+(`px identity`). This host has one OS user, so local process identity is the trust boundary. An operator
+principal is only accepted from evidence carried by a Plane activity record or webhook for the operator's
+member UUID, never from a self-declared flag.
+
+| Verb | Builds in | Request (beyond `principal`) | Response |
+| --- | --- | --- | --- |
+| `init` | 33GOD-203 | `workspace_key` | `{incarnation, revision: 0}` |
+| `mutate` | 33GOD-203 | `operation_id`, `workspace_key`, `incarnation`, `expected_revision`, `kind` (`create`\|`reparent`\|`root_claim`\|`root_release`\|`tombstone`\|`alias`), `targets[]`, `parent_key`, `evidence` | `{outcome: "committed", revision, root_vector, history[]}`, or `refused`/`conflict` with `reason`, or `unknown` |
+| `operation` | 33GOD-203 | `operation_id`, `payload_sha256` | the exact first response, or `{outcome: "unknown"}` |
+| `close` | 33GOD-203 | `operation_id`, `payload_sha256` | `{outcome: "closed"}` if no row existed (any later `mutate` with that id is then refused), or the existing committed result |
+| `snapshot` | 33GOD-203, 33GOD-204 | `workspace_key`, `incarnation`, `at` (`<revision>` or `"latest"`), `roots[]` or `ticket_key` | `{status: "complete"\|"pending"\|"unknown", incarnation, revision, head_revision, roots[{root_key, root_rev, human_root, members[{ticket_key, parent_key, aliases[], tombstoned_rev}]}], history[]}` |
+| `bind` | 33GOD-207 | `operation_id`, `binding_key`, `workspace_key`, `ticket_key`, `source`, `predecessor_rev`, `effective_from_turn`, `evidence` | `{outcome, binding_rev, effective_from_turn}` |
+| `binding` | 33GOD-207 | `binding_key`, `turn` (int) or `"current"`, optional `as_of_binding_rev` | `{status: "bound"\|"unbound"\|"pending"\|"unknown", ticket_key, source, binding_rev, effective_from_turn, effective_to_turn, evidence}` |
+| `start` | 33GOD-208 | `operation_id`, `ticket_key`, `actor`, `to_state`, `provider_read` (see 6) | `{decision: "permitted"\|"refused"\|"unknown", reasons[], policy_rev}` |
+| `start-receipt` | 33GOD-208 | `operation_id`, `provider_receipt` | `{recorded: true}` |
+| `project` | 33GOD-204 | `--rebuild` or none | projection status |
+| `publish` | 33GOD-203 | none | number of outbox rows sent |
+
+Replay rules for every verb that takes `operation_id`:
+
+- Same id, same `payload_sha256`, same principal: return the stored `result`, do nothing else.
+- Same id with any difference: `conflict`.
+- No row and the store is reachable: `unknown`. Missing never means "did not happen". The caller either
+  waits and asks again or calls `close`, which turns "maybe" into a durable "no" for that id.
+- Store unreachable, wrong host or wrong incarnation: `unknown`.
+- Operation rows are kept for as long as their cut is kept, which is forever: nothing is garbage-collected.
+
+`snapshot` with a number never substitutes head. `latest` returns head and sets `head_revision`. During a
+projection rebuild or after an uncertain restore, `status` is `pending` or `unknown`, never a mixed cut.
+
+## 4. Events
+
+Bloodbank owns names, schemas and transport (BB-97, then BB-101..107). This is the Krebs request, written
+against `bloodbank/docs/event-naming.md`. It needs one new domain, `ticket`, added to §6 and to
+`ALLOWED_DOMAINS` in `services/agent-hooks/core/validate.py` by BB-97. That is the domain the PRD addendum A3
+already sketched. A3's `lineage.changed` becomes `lineage.updated`, because `changed` is not in the §8.1
+action list.
+
+| Fact | `type` | Subject | Schema file (NEW) | Producer | `ordering_key` |
+| --- | --- | --- | --- | --- | --- |
+| A human-root claim, origin or parent assertion was committed | `bloodbank.ticket.provenance.recorded` | `bloodbank.evt.ticket.provenance.recorded` | `schemas/bloodbank/ticket/provenance.recorded.json` | Krebs outbox | `ticket:<ticket_key>` |
+| A lineage cut was committed | `bloodbank.ticket.lineage.updated` | `bloodbank.evt.ticket.lineage.updated` | `schemas/bloodbank/ticket/lineage.updated.json` | Krebs outbox | `workspace:<workspace_key>` |
+| A session binding revision was recorded (initial, correction, inherited, late repair) | `bloodbank.ticket.binding.recorded` | `bloodbank.evt.ticket.binding.recorded` | `schemas/bloodbank/ticket/binding.recorded.json` | Krebs outbox | `binding:<binding_key>` |
+| An agent-start decision was recorded | `bloodbank.ticket.start_decision.recorded` | `bloodbank.evt.ticket.start_decision.recorded` | `schemas/bloodbank/ticket/start_decision.recorded.json` | Krebs outbox | `ticket:<ticket_key>` |
+| A native Plane parent or estimate edit was observed | `bloodbank.ticket.parent.observed` | `bloodbank.evt.ticket.parent.observed` | `schemas/bloodbank/ticket/parent.observed.json` | Bloodbank Plane intake (BB-101) | `ticket:<ticket_key>` |
+
+The gateway's planned `bloodbank.session.ticket.bound` (PORTAL-3, FR-11) maps to
+`bloodbank.ticket.binding.recorded`. `session` is not a §6 domain, so the old name cannot pass the validator.
+
+Every Krebs-produced event carries the base envelope (`id` = `outbox.event_id`, `actor`, `ordering_key`,
+`correlationid` = `operation_id`, `causationid`) and these `data` fields:
+
+| Field | Type | All four | Notes |
+| --- | --- | --- | --- |
+| `data.contract` | string | yes | `krebs-i19-authority/3` |
+| `data.operation_id` | string | yes | |
+| `data.workspace_key` | string | yes | |
+| `data.incarnation` | string | yes | |
+| `data.revision` | integer | yes | workspace revision of the cut |
+| `data.evidence` | object | yes | `{source, ref, observed_at, actor_member_uuid}` |
+| `data.root_vector` | array | lineage, provenance | as in 2.2 |
+| `data.history` | array | lineage | the cut's history rows |
+| `data.ticket` | object | provenance, start | `{ticket_key, aliases[], origin, human_root}` |
+| `data.binding` | object | binding | `{binding_key, harness, native_session_id, session_incarnation, binding_rev, predecessor_rev, ticket_key, source, effective_from_turn, effective_to_turn, parent_binding_key}` |
+| `data.decision` | object | start | `{decision, reasons[], policy_rev, writer, provider_transition}` |
+
+`bloodbank.ticket.parent.observed` carries `data.ticket_key`, `data.parent` with explicit presence
+(`{"present": false}` = no assertion, `{"present": true, "value": null}` = parent removed,
+`{"present": true, "value": "<ticket_key>"}` = parent set), `data.actor_member_uuid` from the Plane
+activity record (not the webhook integration identity), `data.activity_id` and `data.provider_updated_at`.
+
+Delivery: `krebs authority publish` sends unpublished outbox rows in revision order through `bb emit --strict
+--ack` and marks `published_at` on ack. It runs at the end of every committing CLI call and at the start of
+every `krebs tick` (already scheduled by Candybar), so it adds no new clock. Delivery is at least once.
+Consumers deduplicate on `id`. A missing event never proves that a mutation did not commit; ask
+`snapshot` or `operation`.
+
+## 5. Native session binding
+
+### 5.1 Identity
+
+`binding_key = <harness>:<native_session_id>:<session_incarnation>`, scoped to a verified workspace.
+
+| Part | Source | Owner |
+| --- | --- | --- |
+| `harness` | `claude`, `codex`, `hermes`, `opencode`, `pi` | ASM (BB-33) |
+| `native_session_id` | the harness's own session id as its hooks report it (Claude Code hook `session_id`, Codex thread id, Hermes session id) | ASM (BB-33) |
+| `session_incarnation` | `<pid>:<process start time>` of the process that owns the session, so a resumed or reused id gets a new incarnation | ASM (BB-33) |
+
+Until BB-33 lands (ASM rows currently carry empty or duplicate session ids), a binding whose incarnation is
+not certified is recorded with `session_incarnation = "uncertified"` and every read of it answers `unknown`.
+It is still recorded, so the history is there when certification arrives.
+
+### 5.2 Turn order
+
+- `turn_seq` is a per-binding-key counter that starts at 1, advanced by the harness's prompt-submit hook
+  (Claude Code `UserPromptSubmit`; the equivalent hook elsewhere) and carried on ASM's session events with
+  the hook's `submitted_at`. ASM/BB-33 owns producing it; Krebs only consumes it.
+- Inside one session, order is `turn_seq`. Wall-clock time never orders two turns of the same session.
+- Joining a gateway request (on the VM) to a turn (on big-chungus) uses `submitted_at` of turn N and turn
+  N+1 on NTP-synced clocks with a ±2 s guard band. A request inside a guard band is attributed `unknown`
+  between the two bindings rather than guessed. PORTAL-3 and Candystore own that join.
+
+### 5.3 Precedence and corrections
+
+1. **Initial binding** (`effective_from_turn = 1`): verified explicit ticket intent (`--ticket`, a `px claim`
+   by this session, an explicit ticket header from Krebs dispatch for this session) wins over a held
+   dispatch or claim, which wins over matching context (pjangler project resolution, `pji-context-cases/2`).
+   An independently verified interactive binding beats a stale launch header. Two independently evidenced,
+   conflicting intents with no turn order between them give `unknown`.
+2. **Later mentions never rebind.** Saying another ticket's key in a prompt changes nothing.
+3. **Correction:** an authorised `bind` with `source = 'correction'` must name `predecessor_rev`. It closes
+   the predecessor at `effective_to_turn = T` and opens the new revision at `T + 1`, where `T` is the
+   session's latest `turn_seq` when the correction commits. It never rewrites turns that already happened.
+   Two corrections with the same predecessor: the second gets `conflict`.
+4. **Late first-turn repair:** if evidence for turn 1 arrives after turn 1 was attributed by matching, a
+   `late_repair` revision replaces the binding for turn 1 only, as a new revision. Old report revisions stay
+   readable as they were.
+5. **Children:** a verified parent-child native session edge (subagent spawn evidence from the harness) gives
+   the child an `inherited` binding over the child's proven interval, including when the edge is discovered
+   late. It never overwrites an explicit binding on the child or explicit attribution on a request.
+6. **Unbound context** (a session started outside any project) clears only a default board. Explicit and
+   earlier bindings survive.
+7. Binding and intake never start lifecycle work. Only `start` (section 6) does.
+
+Independently proven attribution (a request that carries a Krebs dispatch ticket header, or a direct
+dispatch record) is usable without any native-session join.
+
+## 6. Start authority
+
+`krebs authority start` is the single agent-start decision. NEW, built by **33GOD-208**; Pilot wires every
+Pilot start writer through it (PX-58).
+
+Inputs, read fresh from Plane by the caller immediately before the call and passed as `provider_read`:
+
+```json
+{"issue_updated_at": "…", "state": "Todo", "estimate_point": 3,
+ "children": [{"ticket_key": "…", "state_group": "started"}],
+ "labels": ["lifecycle:triaged"], "read_at": "…"}
+```
+
+Rules, evaluated inside one `BEGIN IMMEDIATE`:
+
+| Check | Refusal reason |
+| --- | --- |
+| Leaf ticket with estimate unset or not in `{1, 2, 3, 5, 8, 13, 21}` | `estimate_missing` |
+| The provider child set differs from the authority's child set at head | `children_mismatch` (the caller reconciles, then asks again) |
+| Ticket or an ancestor carries a human hold (`lifecycle:needs-input`, `lifecycle:blocked`, an operator-only assignee) | `held` |
+| `actor` unknown or not a registered agent | `actor_unknown` |
+| A `permitted` decision for this ticket exists with no `provider_receipt` yet | `start_in_flight` |
+| Authority unreachable, stale incarnation or uncertified actor | decision `unknown` |
+
+A verified operator move (operator member UUID in the Plane activity record) is not an agent start: it is
+exempt from the estimate rule and never needs a decision. An unknown actor is never treated as the operator.
+
+After a `permitted` decision Pilot sends the state PATCH, reads the issue back and its activity list, and
+calls `start-receipt` with `{patched_at, activity_id, interleaved: bool}`. `interleaved = true` means another
+writer changed the issue between `issue_updated_at` and the PATCH. The decision then stays recorded, the
+receipt says the start is `unknown`, and Krebs parks the ticket in `lifecycle:needs-input` instead of
+reversing anything.
+
+This is read-decide-write-verify. It is not a fence, because Plane has no conditional write. Section 7
+lists what that leaves uncovered.
+
+Writer coverage (inventory in [start-writers.md](start-writers.md)):
+
+| Writer | Path | Status under r3 |
+| --- | --- | --- |
+| Krebs tick and watch dispatch | `krebs/tick/select.mjs`, `run.mjs` | must call `start` (33GOD-208) |
+| Pilot claim, move, create, override, lifecycle callers, landing sweep | Pilot (PX-58) | must call `start` |
+| Operator in the Plane UI | native | exempt (operator move) |
+| Plane automation, imports, bulk edits, other API keys | native | detected only, through `ticket.parent.observed` and Krebs tick; held under PX-30/PX-36 |
+
+## 7. Unsupported, with owners
+
+These are stated as unsupported so that nobody builds as if they work.
+
+| Capability | Why | Owner |
+| --- | --- | --- |
+| Preventing a native Plane writer from starting or reparenting a ticket between the read and the PATCH | Plane has no conditional write. r3 detects the interleave and parks the ticket. | Infrastructure/Plane under PX-30 and PX-36 (holds stay) |
+| Discovering every external Plane writer (automations, imports, other keys) | not enumerated yet | Infrastructure/Plane, PX-30 and PX-36 |
+| Certified session incarnation and `turn_seq` | ASM identity is broken | Bloodbank/ASM, BB-33 |
+| More than one authority host, or failover | single host by design | Krebs; a change needs an r4 |
+| Gateway per-attempt to logical-request mapping when the retry id is lost | gateway ledger may not carry it | gateway, PORTAL-5 and PORTAL-6 |
+| As-of spend composition and frozen snapshots | Candystore's projection | Candystore, CANDYS-95..99 |
+| Value grade writer and display formula | not in this contract | Grolf (33GOD-209) and Holocene |
+
+## 8. What each owner asked for, and where it is answered
+
+| Owner | Asked for | Answer | They build |
+| --- | --- | --- | --- |
+| Pilot PX-54 | 1. Actual source and callable mutate/lookup/snapshot/start/bind routes | §1, §3 (CLI + Node library) | PX-56 adapter on the library |
+| | 2. Serial revisions, same-root once, complete old/new cut before success, provider separate | §2.2, §2.3 | PX-59 composition reads `snapshot` |
+| | 3. Payload-bound operation id, lost-response lookup, exact-attempt closure, deleted targets | §3 replay rules, `operation`, `close`; tombstones §2.1 | Pilot journals `operation_id` before every send |
+| | 4. Authenticated editor and old/new parent, absent/null/value, correction preserving later edits | §4 `ticket.parent.observed`; §2.3 no compensation | PX-57 activity-record mapping |
+| | 5. One fresh estimate/children/hold/transition decision for every start writer, operator exemption | §6 | PX-58 wires every start writer |
+| | 6. Session incarnation, turn and child order, predecessor, late repair, next-turn correction | §5 | none (consumes) |
+| Bloodbank BB-97 | 1. Authority transaction plus authenticated operation lookup with stable replay | §1, §3 | none |
+| | 2. Complete old/new root versions and a read-visible cut barrier, provider separate | §2.2, `snapshot` | none |
+| | 3. Native session incarnation and prompt order, late children, child overrides | §5.1, §5.2, §5.3 items 4-5 | BB-33 `turn_seq` and incarnation |
+| | 4. Authenticated editor and parent evidence, real provider/start capability | §4 `actor_member_uuid` from the activity record; §6, §7 | BB-101 Plane intake producing `ticket.parent.observed` |
+| | 5. Canonical schema paths, routes and vectors | §4 table, §9 | BB-97 allocates the `ticket` domain and five schemas, then BB-101..107 |
+| Candystore CANDYS-94 | 1. Durable authority source, callable authorised pinned snapshot, serial revision, complete same-root/two-root cut manifest | §1, §3 `snapshot`, §2.2 `root_vector` | Candystore pins `(incarnation, revision)` with each usage and attribution revision |
+| | 2. Durable history with every affected root read-visible, separate outcomes, same-operation crash recovery | §2.2, §2.3, §3 replay rules | none |
+| | 3. Session incarnation, request-to-turn order, verified child edges, interval revisions, late repair, next-turn correction | §5, `binding` with `as_of_binding_rev` | Candystore attributes from `ticket.binding.recorded` |
+| Gateway PORTAL-3 | Six accepted terms | kept as written: logical request id separate from delivery id; operator > completed totals > provisional > heuristic; retained as-of inputs; binding beats a stale header (§5.3.1); join on `(harness, native session id)` with next-turn correction (§5.3.3); effort-only sweep per A6 | gateway ledger emits `binding_key` and `turn_seq` when known |
+| | Counterproposal A: per-attempt retry rows map to one logical request | **accepted**: the gateway owns that mapping; lost mappings are `unknown` and never summed twice (§7) | PORTAL-5, PORTAL-6 |
+| | Counterproposal B: Candystore `/spend/strategy` splits effort credit from value | **accepted**: Candystore owns it; this contract supplies no value figures | Candystore |
+| | Canonical carrier | `bloodbank.ticket.binding.recorded` replaces `bloodbank.session.ticket.bound` (§4) | PORTAL-7 consumes the new type |
+| Pjangler PJAN-256 | Krebs as the sole durable binding and start authority | §5, §6 | none |
+| | Lookup by harness/native session with qualified ticket, source, evidence, version | `binding` verb | pj calls `krebs authority binding --json` |
+| | Native prompt and turn order with submission time | §5.2 (`turn_seq`, `submitted_at`) | none |
+| | Explicit > held dispatch/claim > matching; later mentions never rebind | §5.3 items 1-2 | `pji-context-cases/2` supplies the matching tier's reasons |
+| | Authorised next-turn correction with retained intervals; idempotent intake; uncertain-result recovery | §5.3 item 3, §3 replay rules | intake mints `operation_id` per intake |
+| Holocene HOLOC-132 | Verified workspace, issue and project identity; root and completion eligibility with evidence | §2.1, `snapshot.roots[].human_root`, `ticket.origin_evidence` | none |
+| | Opaque incarnation and revision; coherent retained cut covering both roots and history | §2.2, §3 `snapshot` | none |
+| | Pinned versus latest, pending and unknown, separate provider outcomes | §3 `snapshot` statuses, §2.3 | Holocene renders the three statuses |
+| | Certified native turn intervals | §5 | none |
+| | Grolf names the concrete authenticated read source and test revision | `krebs authority snapshot --json` and `binding --json`; vectors `krebs-i19-authority/3-vectors/1` | Holocene reads through Candystore/Pilot projections, never a new command producer |
+| ASM BB-33 | (provider of identity, not a requester) | §5.1, §5.2 name exactly what Krebs consumes | BB-33: certified `session_id`, incarnation and `turn_seq` |
+
+## 9. Vectors `krebs-i19-authority/3-vectors/1`
+
+Required cases. 33GOD-203/204/207/208 turn them into `krebs/test/authority/*.test.mjs`, run against a
+throwaway SQLite file and a throwaway `redis-server` on a random port, never production Redis. Peers reuse the
+case ids in their own tests.
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| V01 | Root R rev 3 with children A, B | reparent B under A | one cut, R rev 4, workspace rev +1, one history row |
+| V02 | Roots R1 rev 2, R2 rev 5; C under R1 | move C under R2 | one cut; `root_vector` holds R1 2→3 and R2 5→6; `snapshot` at that revision shows C under R2 and both roots |
+| V03 | A under B | reparent B under A | `refused`, reason `cycle`; operation row stored; replay gives the same refusal |
+| V04 | Two writers both read workspace rev 9 | both `mutate` with `expected_revision: 9` | one commits at 10, the other is refused `stale_revision` |
+| V05 | Process killed after `BEGIN IMMEDIATE`, before `COMMIT` | `operation` for that id | `unknown`; no cut, no history, no outbox row |
+| V06 | `mutate` committed; response lost | same request again | stored result returned unchanged; revision not advanced; no new outbox row |
+| V07 | Same `operation_id`, different payload | `mutate` | `conflict` |
+| V08 | No operation row for id X | `close` X, then `mutate` X | `closed`, then `refused` `closed_operation` |
+| V09 | Outbox row sent twice (ack lost) | consumer reads both | same `id`; consumer keeps one |
+| V10 | Projection rebuilding, head 20, projected 14 | `snapshot` `latest` | served from SQLite, or `pending`; never a mixed cut |
+| V11 | Report pinned at rev 12; reparent at rev 13 | `snapshot` at 12 | returns rev 12 membership unchanged |
+| V12 | Plane PATCH times out | Pilot reads back, activity shows another member's edit | provider outcome `unknown`; no retry under a new id; no reversal |
+| V13 | `parent.observed` with `present: false`, then `value: null`, then a value | Krebs reconciles | no change; parent removed; parent set; each needs `actor_member_uuid` |
+| V14 | Session turn 1 matched by context; explicit claim arrives at turn 1 | `bind` explicit | explicit wins for turn 1 |
+| V15 | Bound to T1 since turn 1; correction to T2 committed during turn 4 | `binding` at turns 4 and 5 | turn 4 is T1, turn 5 is T2; revision 1 is still readable |
+| V16 | Two corrections, same predecessor | both `bind` | first commits, second `conflict` |
+| V17 | Turn 1 attributed by matching; dispatch evidence for turn 1 arrives at turn 6 | `bind` `late_repair` | turn 1 re-attributed in a new revision; turns 2-6 unchanged; the old report revision is still readable |
+| V18 | Child session found late; child has an explicit binding for turns 3+ | inherit from parent | child turns 1-2 inherited; 3+ keep their explicit binding |
+| V19 | Leaf with no estimate | `start` | `refused` `estimate_missing` |
+| V20 | Provider shows a child the authority lacks | `start` | `refused` `children_mismatch` |
+| V21 | `permitted`; another writer edits before the PATCH | `start-receipt` with `interleaved: true` | start `unknown`; ticket parked `lifecycle:needs-input`; nothing reversed |
+| V22 | Operator drags the ticket to In Progress in the Plane UI | Krebs observes | no decision required; no estimate refusal |
+| V23 | Gateway request inside the ±2 s band between turns 4 and 5 that have different bindings | Candystore attributes | `unknown` between the two, not summed into either |
+| V24 | Request carries a Krebs dispatch ticket header; no session join | Candystore attributes | attributed to the header's ticket |
+| V25 | Retry attempts with no logical-request mapping | Candystore sums | attempts `unknown`, counted once at most |
+
+## 10. Unblock map
+
+33GOD-195 closes with this commit. Each blocked ticket then follows its own remaining links:
+
+| Ticket | Now |
+| --- | --- |
+| 33GOD-203 authority store and cuts | **Todo now.** Builds §1, §2, §3 lineage verbs, outbox, V01-V13. |
+| 33GOD-206 Fibonacci triage sizing | **Todo now.** 33GOD-196 is Done; uses the §6 estimate scale. |
+| 33GOD-209 Grolf value reports | waits for 203 (new link: it needs real `snapshot` data); 33GOD-201 is Done |
+| 33GOD-210 Waybill replay | waits for 203 (new link: it replays pinned cuts by `(incarnation, revision)`); 33GOD-202 is Done |
+| 33GOD-204 Redis projection | waits for 203 (link stays) |
+| 33GOD-205 native parent reconcile | waits for 204 (link stays) |
+| 33GOD-207 session bindings | waits for 203 (link stays) |
+| 33GOD-208 start decision | waits for 206 (link stays) |
+| PJAN-256 | unblocked; Pjangler maps `pji-context-cases/2` onto §5.3 and closes its contract ticket |
+| BB-97 | unblocked; allocates the `ticket` domain and the five §4 schemas, then releases BB-101..107 |
+| PX-54 | unblocked; Pilot builds PX-56..59 against §3 and §6. PX-30 and PX-36 stay held. |
+| CANDYS-94 | unblocked; Candystore pins cuts and consumes `ticket.binding.recorded` |
+| HOLOC-132 | unblocked; Holocene renders `complete`, `pending` and `unknown` from §3 |
+| PORTAL-3 | unblocked; PORTAL-5/6/7 build against §4, §5.2 and the accepted counterproposals |
