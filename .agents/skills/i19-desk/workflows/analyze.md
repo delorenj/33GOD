@@ -11,8 +11,8 @@ no board reads, no other files.
 
 ## Decide, in this order
 
-1. **Critical path first.** Name the one gate everything waits on (today 33GOD-195, the Krebs lineage,
-   binding and start authority contract). If its owner has not answered, the first action is an ask to
+1. **Critical path first.** Name the one gate everything waits on (today 33GOD-203, the Krebs authority store; 33GOD-195 was settled
+   2026-12-23 as krebs-i19-authority/3). If its owner has not answered, the first action is an ask to
    that owner with the exact terms the dependants named.
 2. **Unanswered contracts.** For each open gate ticket, ask the owner who has not posted an answer or
    counterproposal. One ask per owner per pass, naming the ticket and the specific question.
