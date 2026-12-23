@@ -35,7 +35,7 @@ import { QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
 import { triageExecutor } from "./triage-launch.mjs";
-import { failureDiagnostic, observeIdentity } from "./diagnostics.mjs";
+import { failureDiagnostic } from "./diagnostics.mjs";
 
 /** spec orphans: caps on what one tick does, so a backlog of orphans drains over a few ticks. */
 export const ORPHAN_RELEASE_SCOPE_CAP = 2;
@@ -449,7 +449,7 @@ export async function runTick({
     if (snapshots.has(key)) return snapshots.get(key);
     let snapshot;
     const read = (operation, promise) => Promise.resolve(promise).catch((err) => {
-      throw { original: err, diagnostic: failureDiagnostic(operation, err), fellBack: Boolean(plane?.fellBack) };
+      throw { original: err, diagnostic: failureDiagnostic(operation, err) };
     });
     try {
       const [states, labels, issues] = await Promise.all([
@@ -474,7 +474,6 @@ export async function runTick({
       snapshot = {
         error: `cannot read board ${identifier ?? board}: ${message(wrapped ? err.original : err)}`,
         diagnostic: wrapped ? err.diagnostic : failureDiagnostic("snapshot", err),
-        fellBack: wrapped ? err.fellBack : Boolean(plane?.fellBack),
       };
     }
     snapshots.set(key, snapshot);
@@ -597,7 +596,7 @@ export async function runTick({
     const snap = await loadBoard(ws, board, scope.identifier);
     if (snap.error) {
       out.errors.push(snap.error);
-      failedSnapshots.set(out, { diagnostic: snap.diagnostic, fellBack: snap.fellBack });
+      failedSnapshots.set(out, snap.diagnostic);
       continue;
     }
     const ownerOf = (t) => {
@@ -1446,21 +1445,18 @@ export async function runTick({
     busy: report.scopes.filter((s) => s.boardTurnBusy).length,
     errors: report.scopes.reduce((n, s) => n + s.errors.length, 0),
   });
-  // Best-effort diagnostics never influence lifecycle outcomes. The aggregate tick
-  // line is already written, even if identity lookup or receipt append fails.
+  // Receipt retention cannot change lifecycle outcomes. Pilot has no bounded,
+  // cancellable, no-fallback same-client identity read, so do not issue one.
   if (!dryRun && !report.ok) {
     try {
-      const identity = await observeIdentity(plane);
       for (const out of report.scopes) {
         if (!out.errors.length) continue;
-        const snap = failedSnapshots.get(out);
-        const sameActor = snap && snap.fellBack === Boolean(plane?.fellBack);
         record({
           action: "tick.scope_error", trigger,
           board_id: out.boardId, board: out.identifier, agent_id: out.agentId,
           error_count: out.errors.length,
-          failure: snap?.diagnostic ?? { operation: "scope", status: null, code: null, error: "unknown_error" },
-          identity: sameActor ? identity : { status: "unknown" },
+          failure: failedSnapshots.get(out) ?? { operation: "scope", status: null, code: null, error: "unknown_error" },
+          identity: { status: "unknown", reason: "bounded_same_client_interface_unavailable" },
         });
       }
     } catch {
