@@ -15,6 +15,31 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const SIZES = ["XS", "S", "M", "L", "XL"];
+
+// Own-work points are independent of the t-shirt workflow and its token budgets.
+export const OWN_WORK_POINTS = Object.freeze([1, 2, 3, 5, 8, 13, 21]);
+export const LEGACY_POINT_GUIDANCE = Object.freeze({ XS: 1, S: 2, M: 3, L: 5, XL: 8, XXL: 13 });
+
+/** Validate an explicit point value. Legacy sizes are guidance, never a conversion. */
+export function ownWorkPoints(value) {
+  if (typeof value === "number" && OWN_WORK_POINTS.includes(value)) {
+    return { status: "set", points: value, warning: value === 21 ? "21 points: consider splitting the work" : null };
+  }
+  if (value === null || value === undefined) return { status: "unset", points: null, warning: null };
+  const legacy = typeof value === "string" && Object.hasOwn(LEGACY_POINT_GUIDANCE, value);
+  return { status: "invalid", points: null, warning: null,
+    error: !legacy ? "unsupported own-work points; use 1, 2, 3, 5, 8, 13 or 21" :
+      `legacy size ${value} is not points; migration guidance: XS=1, S=2, M=3, L=5, XL=8, XXL=13` };
+}
+
+/** Sum only known own-work values; incomplete never masquerades as a total. */
+export function rollupOwnWork(values) {
+  if (!Array.isArray(values)) throw new TypeError("values must be an array");
+  const parsed = values.map(ownWorkPoints);
+  const incomplete = parsed.filter((entry) => entry.status !== "set").length;
+  const known = parsed.reduce((sum, entry) => sum + (entry.points ?? 0), 0);
+  return { status: incomplete ? "incomplete" : "complete", total: incomplete ? null : known, known_points: known, missing: incomplete };
+}
 export const SIZER_VERSION = "triage-size:v1";
 export const JEV_URL = process.env.JEV_SYSTEMONE_URL ?? "https://jev.delo.sh/typesafe/v1/systemone";
 export const JEV_TIMEOUT_MS = 1500;
