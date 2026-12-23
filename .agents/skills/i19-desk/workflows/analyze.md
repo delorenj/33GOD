@@ -16,6 +16,8 @@ no board reads, no other files.
    that owner with the exact terms the dependants named.
 2. **Unanswered contracts.** For each open gate ticket, ask the owner who has not posted an answer or
    counterproposal. One ask per owner per pass, naming the ticket and the specific question.
+   An answer that only names a private checkpoint, Hermes memory or packet is unanswered: ask its owner to
+   commit the terms as a file in their repo and link the commit URL on the ticket.
 3. **Momentum.** A workstream whose open work sits only in Backlog with no hold label and no seam
    dependency: promote its next ticket to Todo so Krebs dispatches it (`promote`). Never promote an
    epic, a held ticket or one that waits on an open contract.

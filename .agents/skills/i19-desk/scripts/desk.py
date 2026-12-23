@@ -465,6 +465,7 @@ def gateway_active(agent: str) -> list:
 CALLBACK = """
 Desk callback (do all four before you end the turn):
 0. Commit and push every file you wrote (epics doc, contract answer) in your repo. An uncommitted plan is invisible to the other owners.
+   A contract answer, offer or acceptance is a committed file in your repo, linked on the ticket by commit URL. Never answer by naming a private checkpoint, Hermes memory or coordination packet: other owners cannot read those, and an answer they cannot read does not count.
 1. Link every I-19 or I-20 epic and story you create to 33GOD-193 (I-20 work: 33GOD-194) with `px link add <yours> 33GOD-193`, so the desk finds it. If the link is refused because your board is in another Plane workspace, make the stories sub-issues of your I-19 epic instead; the desk already follows that epic.
 2. Post one status line on your I-19 epic (or the ticket named above): `px comment <ref> -m "[i19-desk:status] current: <ref> <short title>; next: <ref> <short title>; blocked-on: <ref or none>"`.
 3. Run `python3 -I /home/delorenj/code/33GOD/.agents/skills/i19-desk/scripts/desk.py refresh` so the dashboard picks it up.
