@@ -34,12 +34,12 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: JetStream bloodbank.cmd.agent.invocation.start (fleet gate)
-  evidence: ~/code/genesis/genesis/adapters.py:269
+  evidence: ~/code/genesis/genesis/adapters.py:314
   anchor: return envelope
 - to: agent-hooks
   kind: calls
   via: import services/agent-hooks core.envelope.build_envelope
-  evidence: ~/code/genesis/genesis/adapters.py:228
+  evidence: ~/code/genesis/genesis/adapters.py:273
   anchor: 'def observed(key):'
 evidence:
 - /home/delorenj/code/genesis
