@@ -367,7 +367,9 @@ export function validateProposal(raw, size, policy, boardLabels = [], { mode = "
   const known = new Map(boardLabels.map((l) => [l.toLowerCase(), l]));
   const labels = strings(raw.labels_add, 8)
     .map((l) => l.toLowerCase())
-    .filter((l) => !/^(?:lifecycle:|agent:|repo:)/.test(l) && known.has(l))
+    // epic / epic:<slug> make a ticket a container that krebs never dispatches (lifecycle.isContainer);
+    // a triage result never adds one: epic membership is a relation (px epic add), not a label.
+    .filter((l) => !/^(?:lifecycle:|agent:|repo:)/.test(l) && !isContainer([l]) && known.has(l))
     .map((l) => known.get(l));
   const big = size === "L" || size === "XL";
   const rule = big ? childRule(policy, size, mode) : null;
@@ -818,7 +820,7 @@ export async function runTriage(opts) {
 
   // ---- context the packs share --------------------------------------------------------------
   const schema = px(["schema", "export"], { cwd: projectPath, session });
-  const boardLabels = (schema.labels ?? []).map((l) => l.name).filter((n) => n && !/^(?:lifecycle:|agent:|repo:)/i.test(n));
+  const boardLabels = (schema.labels ?? []).map((l) => l.name).filter((n) => n && !/^(?:lifecycle:|agent:|repo:)/i.test(n) && !isContainer([n.toLowerCase()]));
   const listed = px(["task", "list"], { cwd: projectPath, session });
   const neighbours = (listed.issues ?? [])
     .filter((i) => i.id !== ticket.id && (i.state_group === "unstarted" || i.state_group === "started"))

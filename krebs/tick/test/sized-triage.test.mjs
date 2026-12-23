@@ -123,6 +123,8 @@ test("runner: guards, JSON extraction and size-shaped validation", () => {
   assert.equal(v.ok, true);
   assert.equal(v.proposal.acceptance_criteria.length, 4, "XS keeps at most 4");
   assert.deepEqual(v.proposal.labels_add, ["bug"], "only existing board labels, never lifecycle ones");
+  const epicLabels = validateProposal({ verdict: "triaged", acceptance_criteria: ["a", "b", "c", "d"], labels_add: ["epic:n1-core", "Epic", "bug"] }, "M", policy, ["bug", "epic", "epic:n1-core"]);
+  assert.deepEqual(epicLabels.proposal.labels_add, ["bug"], "never an epic label: it would make a story an undispatchable container (EARS-142/143)");
   assert.deepEqual(v.proposal.risks, [], "XS carries no risks");
   assert.equal(v.proposal.priority, "high");
   assert.equal(validateProposal({ verdict: "triaged", acceptance_criteria: [] }, "S", policy).ok, false);
