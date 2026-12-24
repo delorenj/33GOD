@@ -27,7 +27,7 @@ function withDb(opts, fn) {
 function transaction(db,fn) { db.exec('BEGIN IMMEDIATE'); try {const x=fn(); db.exec('COMMIT'); return x;} catch(e) { db.exec('ROLLBACK'); throw e; } }
 function evidenceOk(e) { return e && typeof e === 'object' && ['source','ref','observed_at','actor_member_uuid'].every(k => typeof e[k] === 'string' && e[k]); }
 function identity(req) { return parseBindingKey(req.binding_key); }
-function checkPrincipal(req,ctx) { return principalRefusal(req.principal,req.evidence,ctx); }
+function checkPrincipal(req,ctx) { return principalRefusal(req.principal,req.evidence,ctx) ?? (req.evidence.actor_member_uuid!==req.principal.plane_member_uuid ? 'evidence_actor_mismatch' : null); }
 function validateBase(req) {
   if (!req || !validPrincipalShape(req.principal)) return 'principal required';
   if (!isUuid(req.operation_id)) return 'operation_id must be UUID';
@@ -72,10 +72,10 @@ export function bindDetailed(req,opts={}) {
   return withDb(opts,(db,ctx)=>transaction(db,()=>{
     ctx.opts=opts;
     if(req.incarnation!==ctx.incarnation) return {response:unknown('wrong_incarnation')};
+    const why=checkPrincipal(req,ctx); if(why) return {response:{outcome:'refused',reason:why}};
     const prior=db.prepare('SELECT * FROM operation WHERE operation_id=?').get(req.operation_id);
     if(prior) return {response:replayExisting(prior,principalString(req.principal),hash)};
     const refuse=reason=>{const response={outcome:'refused',reason,operation_id:req.operation_id}; putOperation(db,req,ctx,hash,'refused',response); return {response};};
-    const why=checkPrincipal(req,ctx); if(why) return {response:{outcome:'refused',reason:why}};
     const head=db.prepare('SELECT revision FROM workspace_head WHERE workspace_key=?').get(req.workspace_key);
     if(!head) return {response:unknown('unknown_workspace')};
     const rows=db.prepare('SELECT * FROM binding WHERE binding_key=? ORDER BY binding_rev').all(req.binding_key);

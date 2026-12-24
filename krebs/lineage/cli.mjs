@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { VERBS, exitCodeFor, mutateDetailed, publish } from "./index.mjs";
 import { defaultDbPath } from "./store.mjs";
 import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
-import { submit } from "../binding/submit.mjs";
+import { submit, submitDetailed } from "../binding/submit.mjs";
 
 export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
 
@@ -84,8 +84,8 @@ export async function authorityMain(args, { env = process.env, stdout = process.
   try {
     let response;
     let committed = false;
-    if (verb === "mutate" || verb === "bind") {
-      const d = verb === "mutate" ? mutateDetailed(req, opts) : bindDetailed(req, opts);
+    if (verb === "mutate" || verb === "bind" || verb === "submit") {
+      const d = verb === "mutate" ? mutateDetailed(req, opts) : verb === "bind" ? bindDetailed(req, opts) : submitDetailed(req, opts);
       response = d.response ?? d;
       committed = Boolean(d.committed);
     } else {
