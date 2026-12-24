@@ -106,6 +106,9 @@ cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON
     cmd snapshot help="The lineage at a workspace revision or latest: complete, pending or unknown" {
         flag --json help="Machine-readable (always on)"
     }
+    cmd submit help="Consume a certified native prompt and qualified initial binding candidates" {
+        flag --json help="Machine-readable (always on)"
+    }
     cmd bind help="Append a revisioned session binding assertion" {
         flag --json help="Machine-readable (always on)"
     }

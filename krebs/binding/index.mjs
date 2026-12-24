@@ -114,6 +114,24 @@ export function bindDetailed(req,opts={}) {
     return {response,committed:true};
   }));
 }
+// Atomically retain the payload and exact prepared bind before invoking the authority.
+export function prepareSubmission(req, prepared, opts={}) {
+  const problem=validateBase({...req, operation_id:prepared.operation_id});
+  if(problem) return {outcome:'bad_request',reason:problem};
+  return withDb(opts,(db,ctx)=>transaction(db,()=>{
+    if(req.incarnation!==ctx.incarnation) return unknown('wrong_incarnation');
+    const why=checkPrincipal(req,ctx); if(why) return {outcome:'refused',reason:why};
+    db.exec('CREATE TABLE IF NOT EXISTS binding_submission (submission_id TEXT PRIMARY KEY, payload TEXT NOT NULL, request TEXT NOT NULL)');
+    const {operation_id:ignored,payload_sha256:ignoredHash,...payload}=req;
+    const normalized=canonicalJson(payload);
+    const old=db.prepare('SELECT * FROM binding_submission WHERE submission_id=?').get(prepared.operation_id);
+    if(old) return old.payload===normalized ? {outcome:'ok',request:JSON.parse(old.request)} : {outcome:'conflict',reason:'submission_payload_changed'};
+    const max=db.prepare('SELECT MAX(binding_rev) n FROM binding WHERE binding_key=?').get(req.binding_key).n ?? null;
+    const request={...prepared,predecessor_rev:max};
+    db.prepare('INSERT INTO binding_submission VALUES (?,?,?)').run(prepared.operation_id,normalized,canonicalJson(request));
+    return {outcome:'ok',request};
+  }));
+}
 export function bind(req,opts={}) { const d=bindDetailed(req,opts); return d.response ?? d; }
 export function binding(req,opts={}) {
   if(!req || !identity(req)) return {status:'unknown',reason:'unsupported_identity'};

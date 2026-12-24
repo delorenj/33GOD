@@ -25,6 +25,7 @@ Verbs (request JSON on stdin, response JSON on stdout):
   binding       {binding_key, turn: N|"current", as_of_binding_rev?} read a binding interval
   bind          {principal, operation_id, workspace_key, incarnation, binding_key, ticket_key,
                  source, predecessor_rev, from_turn, to_turn, evidence} append assertion
+  submit        {principal, workspace_key, incarnation, binding_key, prompt_id, turn_seq, evidence, candidates}
   observe-turn  {principal, operation_id, workspace_key, incarnation, binding_key, turn_seq, evidence}
   publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
   backup        {dest}                                      SQLite online backup (marked restore_pending)

@@ -55,11 +55,21 @@ test('real CLI bind and binding with isolated store',()=>{
 import * as fs from 'node:fs';
 function awaitImport(){return fs;}
 
+test('real CLI submit replays the retained initial request across processes',()=>{
+ const a=fixture(); const r=req(a); const env={...process.env,KREBS_AUTHORITY_PUBLISH:'0',KREBS_AUTHORITY_MACHINE_ID_FILE:`${a.dir}/machine`,KREBS_AUTHORITY_REGISTRY:`${a.dir}/registry`};
+ fs.writeFileSync(env.KREBS_AUTHORITY_MACHINE_ID_FILE,'host-big-chungus'); fs.writeFileSync(env.KREBS_AUTHORITY_REGISTRY,'agents:\n  grolf:\n');
+ const run=body=>spawnSync(process.execPath,['--no-warnings','bin/krebs.mjs','authority','submit','--db',a.dbPath,'--json'],{cwd:new URL('../../',import.meta.url),env,input:JSON.stringify(body),encoding:'utf8'});
+ const s={...r,prompt_id:'cli-p1',turn_seq:1,candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
+ const first=run(s), replay=run(s); assert.equal(first.status,0,first.stdout+first.stderr); assert.equal(replay.status,0,replay.stdout+replay.stderr); assert.deepEqual(JSON.parse(first.stdout),JSON.parse(replay.stdout));
+ const changed=run({...s,candidates:{match:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}}}); assert.equal(changed.status,3,changed.stdout+changed.stderr);
+});
+
 test('review regressions: provenance, turn conflict, backdating, future and prompt submission',()=>{
  const a=fixture(), r=req(a), opts=a.opts;
  const s={...r,prompt_id:'p1',turn_seq:1,candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
  assert.equal(submit(s,opts).outcome,'committed');
  assert.equal(submit(s,opts).outcome,'committed', 'identical prompt replay must not conflict');
+ assert.equal(submit({...s,candidates:{match:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}}},opts).reason,'submission_payload_changed');
  assert.equal(observeTurn({...r,turn_seq:1,evidence:agentEvidence({certified:true,ref:'other'})},opts).reason,'turn_fact_conflict');
  assert.equal(binding({binding_key:r.binding_key,turn:2},opts).status,'pending');
  assert.equal(submit({...s,prompt_id:'p2',turn_seq:2,evidence:agentEvidence({certified:true}),candidates:{explicit:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}}},opts).action,'unchanged');

@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 function dbOpen(opts) {const db=openDb(opts.dbPath ?? defaultDbPath(opts.env)); try {checkStore(db,opts.hostId ?? readHostId(opts.env)); return db;} catch(e){db.close(); throw e;} }
 function tx(db,fn){db.exec('BEGIN IMMEDIATE');try {const x=fn();db.exec('COMMIT');return x;}catch(e){db.exec('ROLLBACK');throw e;}}
-function schema(db){db.exec(`CREATE TABLE IF NOT EXISTS binding_intake (operation_id TEXT PRIMARY KEY, principal TEXT NOT NULL, payload_sha256 TEXT NOT NULL, request TEXT NOT NULL, phase TEXT NOT NULL, provider_result TEXT, result TEXT); CREATE TABLE IF NOT EXISTS binding_intake_claim (operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, pid INTEGER NOT NULL, start TEXT NOT NULL)`);}
+function schema(db){db.exec(`CREATE TABLE IF NOT EXISTS binding_intake (operation_id TEXT PRIMARY KEY, principal TEXT NOT NULL, payload_sha256 TEXT NOT NULL, request TEXT NOT NULL, phase TEXT NOT NULL, provider_result TEXT, result TEXT); CREATE TABLE IF NOT EXISTS binding_intake_claim (operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, pid INTEGER NOT NULL, start TEXT NOT NULL); CREATE TABLE IF NOT EXISTS binding_intake_attempt (operation_id TEXT PRIMARY KEY, request TEXT NOT NULL)`);}
 function processStart(pid) {try {return readFileSync(`/proc/${pid}/stat`,'utf8').split(') ')[1].split(' ')[19];}catch{return null;}}
 const unknown = reason=>({outcome:'unknown',reason});
 /**
@@ -59,13 +59,10 @@ export async function intake(req,adapter,opts={}) {
     let result;
     for(let attempt=0;attempt<=3;attempt++) {
       const operation_id=attempt===0?req.operation_id:uuid5(NS_KREBS,`${req.operation_id}:attempt:${attempt}`);
-      const {storedResult}=await import('../lineage/index.mjs');
-      const stored=storedResult(operation_id,req.principal,opts);
-      if(stored?.outcome==='committed') {result=stored;break;}
-      if(stored?.outcome==='refused' && stored.reason==='stale_revision') {result=stored;continue;}
-      if(stored) {result=stored;break;}
       const latest=storeInfo(opts); if(latest.outcome!=='ok') return latest;
-      const request={principal:req.principal,operation_id,workspace_key:req.workspace_key,incarnation:req.incarnation,expected_revision:attempt===0?req.expected_revision:latest.heads[req.workspace_key],kind:'create',targets:[issue.ticket_key],parent_key:req.parent_key??null,ticket:{project_uuid:req.project_uuid,...origin,aliases:issue.aliases??[]},evidence:origin.origin_evidence};
+      const proposed={principal:req.principal,operation_id,workspace_key:req.workspace_key,incarnation:req.incarnation,expected_revision:attempt===0?req.expected_revision:latest.heads[req.workspace_key],kind:'create',targets:[issue.ticket_key],parent_key:req.parent_key??null,ticket:{project_uuid:req.project_uuid,...origin,aliases:issue.aliases??[]},evidence:origin.origin_evidence};
+      const d=dbOpen(opts); let request;
+      try { request=tx(d,()=>{const old=d.prepare('SELECT request FROM binding_intake_attempt WHERE operation_id=?').get(operation_id); if(old) return JSON.parse(old.request); d.prepare('INSERT INTO binding_intake_attempt VALUES (?,?)').run(operation_id,canonicalJson(proposed)); return proposed;}); } finally {d.close();}
       result=mutate(request,opts);
       if(result.outcome!=='refused' || result.reason!=='stale_revision') break;
     }
