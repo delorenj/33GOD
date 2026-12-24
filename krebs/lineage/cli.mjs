@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { VERBS, exitCodeFor, mutateDetailed, publish } from "./index.mjs";
 import { defaultDbPath } from "./store.mjs";
 import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
+import { submit } from "../binding/submit.mjs";
 
 export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
 
@@ -64,7 +65,7 @@ export async function authorityMain(args, { env = process.env, stdout = process.
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown flag ${a}` }) + "\n");
     return 2;
   }
-  const fn = ({ ...VERBS, bind: (r, o) => bindDetailed(r, o).response, binding, "observe-turn": observeTurn })[verb];
+  const fn = ({ ...VERBS, bind: (r, o) => bindDetailed(r, o).response, binding, submit, "observe-turn": observeTurn })[verb];
   if (!fn) {
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown verb ${verb}; use krebs authority --help` }) + "\n");
     return 2;

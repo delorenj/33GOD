@@ -1,4 +1,4 @@
-import { CONTRACT, eventId, isUuid, payloadSha256, TICKET_KEY_RE, WORKSPACE_KEY_RE, workspaceOfTicket } from '../lineage/canonical.mjs';
+import { CONTRACT, canonicalJson, eventId, isUuid, payloadSha256, TICKET_KEY_RE, WORKSPACE_KEY_RE, workspaceOfTicket } from '../lineage/canonical.mjs';
 import { checkStore, openDb, defaultDbPath, readHostId, AuthorityUnavailable, getMeta } from '../lineage/store.mjs';
 import { defaultRegistryPath, loadRegistryIds, loadIdentities, principalRefusal, principalString, validPrincipalShape } from '../lineage/principal.mjs';
 import { replayExisting } from '../lineage/mutate.mjs';
@@ -50,13 +50,15 @@ export function observeTurn(req,opts={}) {
     if(req.incarnation!==ctx.incarnation) return unknown('wrong_incarnation');
     const why=checkPrincipal(req,ctx); if(why) return {outcome:'refused',reason:why};
     if(!db.prepare('SELECT 1 FROM workspace_head WHERE workspace_key=?').get(req.workspace_key)) return unknown('unknown_workspace');
-    db.exec('CREATE TABLE IF NOT EXISTS binding_turn (binding_key TEXT PRIMARY KEY, workspace_key TEXT NOT NULL, turn_seq INTEGER NOT NULL, evidence TEXT NOT NULL)');
-    const old=db.prepare('SELECT * FROM binding_turn WHERE binding_key=?').get(req.binding_key);
-    if(old && old.workspace_key!==req.workspace_key) return {outcome:'conflict',reason:'workspace_mismatch'};
-    if(old && old.turn_seq===req.turn_seq) return {outcome:'ok',turn_seq:old.turn_seq};
+    db.exec('CREATE TABLE IF NOT EXISTS binding_turn_fact (binding_key TEXT NOT NULL, workspace_key TEXT NOT NULL, incarnation TEXT NOT NULL, turn_seq INTEGER NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(binding_key,incarnation,turn_seq), UNIQUE(binding_key,incarnation,evidence))');
+    const old=db.prepare('SELECT * FROM binding_turn_fact WHERE binding_key=? AND incarnation=? AND turn_seq=?').get(req.binding_key,ctx.incarnation,req.turn_seq);
+    const evidence=canonicalJson(req.evidence);
+    if(old) return old.workspace_key===req.workspace_key && old.evidence===evidence ? {outcome:'ok',turn_seq:req.turn_seq} : {outcome:'conflict',reason:'turn_fact_conflict'};
+    const last=db.prepare('SELECT MAX(turn_seq) AS n FROM binding_turn_fact WHERE binding_key=? AND incarnation=?').get(req.binding_key,ctx.incarnation).n ?? 0;
     if(db.prepare('SELECT 1 FROM binding WHERE binding_key=? AND workspace_key<>?').get(req.binding_key,req.workspace_key)) return {outcome:'conflict',reason:'workspace_mismatch'};
-    if(req.turn_seq!==(old?.turn_seq ?? 0)+1) return unknown('turn_gap_or_reordering');
-    db.prepare('INSERT INTO binding_turn VALUES (?, ?, ?, ?) ON CONFLICT(binding_key) DO UPDATE SET turn_seq=excluded.turn_seq,evidence=excluded.evidence').run(req.binding_key,req.workspace_key,req.turn_seq,JSON.stringify(req.evidence));
+    if(req.turn_seq!==last+1) return unknown('turn_gap_or_reordering');
+    if(db.prepare('SELECT 1 FROM binding_turn_fact WHERE binding_key=? AND incarnation=? AND evidence=?').get(req.binding_key,ctx.incarnation,evidence)) return {outcome:'conflict',reason:'duplicate_turn_fact'};
+    db.prepare('INSERT INTO binding_turn_fact VALUES (?, ?, ?, ?, ?)').run(req.binding_key,req.workspace_key,ctx.incarnation,req.turn_seq,evidence);
     return {outcome:'ok',turn_seq:req.turn_seq};
   }));
 }
@@ -69,9 +71,9 @@ export function bindDetailed(req,opts={}) {
   const hash=payloadSha256(req), id=identity(req);
   return withDb(opts,(db,ctx)=>transaction(db,()=>{
     ctx.opts=opts;
+    if(req.incarnation!==ctx.incarnation) return {response:unknown('wrong_incarnation')};
     const prior=db.prepare('SELECT * FROM operation WHERE operation_id=?').get(req.operation_id);
     if(prior) return {response:replayExisting(prior,principalString(req.principal),hash)};
-    if(req.incarnation!==ctx.incarnation) return {response:unknown('wrong_incarnation')};
     const refuse=reason=>{const response={outcome:'refused',reason,operation_id:req.operation_id}; putOperation(db,req,ctx,hash,'refused',response); return {response};};
     const why=checkPrincipal(req,ctx); if(why) return {response:{outcome:'refused',reason:why}};
     const head=db.prepare('SELECT revision FROM workspace_head WHERE workspace_key=?').get(req.workspace_key);
@@ -81,12 +83,21 @@ export function bindDetailed(req,opts={}) {
     const max=rows.at(-1)?.binding_rev ?? null;
     if(req.predecessor_rev!==max) return {response:{outcome:'conflict',reason:'stale_predecessor'}};
     if(req.ticket_key!==null && !db.prepare('SELECT 1 FROM ticket WHERE ticket_key=? AND workspace_key=? AND tombstoned_rev IS NULL').get(req.ticket_key,req.workspace_key)) return refuse('unknown_ticket');
-    if(req.source==='inherited' && (!req.parent_binding_key || req.evidence.verified_parent_edge!==true)) return refuse('parent_edge_unverified');
+    let turn; try {turn=db.prepare('SELECT * FROM binding_turn_fact WHERE binding_key=? AND incarnation=? ORDER BY turn_seq DESC LIMIT 1').get(req.binding_key,ctx.incarnation);} catch {}
+    if (['dispatch','claim'].includes(req.source) && (req.evidence.verified!==true || req.evidence.held!==true)) return refuse('dispatch_or_claim_unverified');
+    if(req.source==='inherited') {
+      if(!parseBindingKey(req.parent_binding_key) || req.evidence.verified_parent_edge!==true || !positive(req.evidence.parent_turn)) return refuse('parent_edge_unverified');
+      const parentRows=db.prepare('SELECT * FROM binding WHERE binding_key=? ORDER BY binding_rev').all(req.parent_binding_key).map(r=>({...r,evidence:JSON.parse(r.evidence)}));
+      if(!parentRows.length || parentRows.some(r=>r.workspace_key!==req.workspace_key)) return refuse('parent_binding_unavailable');
+      let observed; try { observed=db.prepare('SELECT 1 FROM binding_turn_fact WHERE binding_key=? AND incarnation=? AND turn_seq=?').get(req.parent_binding_key,ctx.incarnation,req.evidence.parent_turn); } catch {}
+      const parent=resolveBinding({binding_key:req.parent_binding_key,turn:req.evidence.parent_turn,as_of_binding_rev:req.evidence.parent_binding_rev},parentRows);
+      if(!observed || parent.status!=='bound' || parent.ticket_key!==req.ticket_key) return refuse('parent_binding_mismatch');
+    }
     if(req.source!=='inherited' && req.parent_binding_key != null) return refuse('unexpected_parent');
-    if(req.source==='late_repair' && (req.from_turn!==1 || req.to_turn!==2)) return refuse('invalid_late_repair');
-    if(['match','dispatch','claim'].includes(req.source) && (req.from_turn!==1 || req.to_turn!==null)) return refuse('invalid_initial_interval');
+    if(req.source==='late_repair' && (req.from_turn!==1 || req.to_turn!==2 || req.evidence.first_turn!==true)) return refuse('invalid_late_repair');
+    if(['match','dispatch','claim'].includes(req.source) && (req.from_turn!==1 || req.to_turn!==null || (turn?.turn_seq??0)>1)) return refuse('invalid_initial_interval');
+    if(req.source==='explicit' && (req.to_turn!==null || (req.from_turn!==1 && !(req.evidence.independent_child===true && req.from_turn>(turn?.turn_seq??0))) || ((turn?.turn_seq??0)>1 && (req.evidence.independent_child!==true || req.from_turn<=(turn?.turn_seq??0))))) return refuse('invalid_initial_interval');
     if(req.source==='correction') {
-      let turn; try {turn=db.prepare('SELECT * FROM binding_turn WHERE binding_key=?').get(req.binding_key);} catch {}
       if(!turn || turn.workspace_key!==req.workspace_key || req.evidence.certified!==true || req.from_turn!==turn.turn_seq+1 || req.to_turn!==null) return {response:unknown('uncertified_turn')};
     } else if(id.session_incarnation!=='uncertified' && req.evidence.certified!==true) return {response:unknown('uncertified_identity_or_order')};
     let ticket=req.ticket_key;
@@ -106,10 +117,13 @@ export function bindDetailed(req,opts={}) {
 export function bind(req,opts={}) { const d=bindDetailed(req,opts); return d.response ?? d; }
 export function binding(req,opts={}) {
   if(!req || !identity(req)) return {status:'unknown',reason:'unsupported_identity'};
+  if(identity(req).session_incarnation==='uncertified') return {status:'unknown',reason:'uncertified_identity'};
   const out=withDb(opts,(db,ctx)=>{
     if(req.incarnation!==undefined && req.incarnation!==ctx.incarnation) return {status:'unknown',reason:'wrong_incarnation'};
     let turn=req.turn;
-    if(turn==='current') {try {turn=db.prepare('SELECT turn_seq FROM binding_turn WHERE binding_key=?').get(req.binding_key)?.turn_seq;} catch {turn=undefined;} }
+    let latest=0; try {latest=db.prepare('SELECT MAX(turn_seq) AS n FROM binding_turn_fact WHERE binding_key=? AND incarnation=?').get(req.binding_key,ctx.incarnation).n ?? 0;} catch {}
+    if(turn==='current') turn=latest;
+    if(positive(turn) && turn>latest) return {status:'pending',reason:'turn_not_observed'};
     const rows=db.prepare('SELECT * FROM binding WHERE binding_key=? ORDER BY binding_rev').all(req.binding_key).map(r=>({...r,evidence:JSON.parse(r.evidence)}));
     return resolveBinding({...req,turn},rows);
   });
