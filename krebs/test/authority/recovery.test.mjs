@@ -115,7 +115,7 @@ test("V27 restore mints a new incarnation; old revisions read as history; the ol
   assert.deepEqual([A.snapshot({ workspace_key: atBackup.workspace_key, incarnation: old, at: "latest" }, a.opts).reason], ["incarnation_superseded"]);
   assert.equal(A.snapshot({ workspace_key: atBackup.workspace_key, incarnation: old, at: 3 }, a.opts).status, "unknown", "the lost cut is not invented");
   const stale = a.m("create", T("Z"), { parent_key: T("R"), ticket: { project_uuid: "p", origin: "agent" } });
-  assert.deepEqual([stale.outcome, stale.reason], ["refused", "wrong_incarnation"]);
+  assert.deepEqual([stale.outcome, stale.reason], ["unknown", "wrong_incarnation"]);
   a.incarnation = restored.incarnation;
   a.rev = 2;
   const next = a.create("B2", "R");

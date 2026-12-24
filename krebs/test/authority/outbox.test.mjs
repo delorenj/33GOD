@@ -100,7 +100,7 @@ test("bbEmitter shells bb-emit --strict --ack with the row id, type, ordering ke
   a.create("R");
   const argvLog = join(a.dir, "argv.json");
   const fake = join(a.dir, "bb-emit");
-  writeFileSync(fake, `#!/usr/bin/env node\nrequire("fs").appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2)) + "\\n");\nprocess.exit(process.argv.includes("bloodbank.ticket.provenance.recorded") ? 3 : 0);\n`);
+  writeFileSync(fake, `#!/usr/bin/env node\nconst fs = require("fs");\nconst data = fs.readFileSync(0, "utf8");\nfs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2).concat(["<stdin>", data])) + "\\n");\nprocess.exit(process.argv.includes("bloodbank.ticket.provenance.recorded") ? 3 : 0);\n`);
   chmodSync(fake, 0o755);
   const out = await A.publish({}, { ...a.opts, emit: A.bbEmitter({ command: fake }) });
   assert.equal(out.status, "stopped", "a strict-validation refusal leaves the row unpublished");
@@ -111,7 +111,8 @@ test("bbEmitter shells bb-emit --strict --ack with the row id, type, ordering ke
   assert.ok(argv.includes("--strict") && argv.includes("--ack"));
   assert.equal(flag("--type"), "bloodbank.ticket.lineage.updated");
   assert.equal(flag("--ordering-key"), `workspace:${WS}`);
-  assert.equal(JSON.parse(flag("--data")).contract, "krebs-i19-authority/3");
+  assert.ok(!argv.includes("--data"), "data travels on stdin, never argv");
+  assert.equal(JSON.parse(flag("<stdin>")).contract, "krebs-i19-authority/3");
   assert.equal(countRows(a.dbPath, "outbox", "published_at IS NULL"), 1);
 });
 
@@ -129,7 +130,7 @@ test("CLI: krebs authority <verb> --json, stdin in, stdout out, exit 0/2/3/4", (
   const registry = join(a.dir, "agents-registry.yaml");
   writeFileSync(registry, "schema_version: 1\ngateways:\n  bloodbank:\n    scope: fleet\nagents:\n  grolf:\n    repo: 33god\n    plane:\n      board: x\n  pilot-pm:\n    repo: pilot\n");
   const env = { KREBS_STATE_DIR: a.dir + "/cli", KREBS_AUTHORITY_MACHINE_ID_FILE: machineId, KREBS_AUTHORITY_REGISTRY: registry, KREBS_AUTHORITY_PUBLISH: "0", KREBS_OPERATOR_MEMBER_UUIDS: "" };
-  const init = cli(["init", "--json"], { workspace_key: WS, operator_member_uuids: ["member-operator"] }, env);
+  const init = cli(["init", "--json"], { workspace_key: WS, operator_member_uuids: ["member-operator"], agent_identities: { grolf: AGENT.plane_member_uuid } }, env);
   assert.equal(init.code, 0);
   const req = { principal: AGENT, operation_id: "0193f000-0000-7000-8000-0000000000a1", workspace_key: WS, incarnation: init.body.incarnation, expected_revision: 0, kind: "create", targets: [T("R")], parent_key: null, ticket: { project_uuid: "p", origin: "agent" }, evidence: { source: "plane_activity", ref: "a", observed_at: "t", actor_member_uuid: AGENT.plane_member_uuid } };
   const m = cli(["mutate", "--json"], req, env);
@@ -163,7 +164,7 @@ test("CLI: a committing mutate publishes the outbox before it exits", () => {
   writeFileSync(fake, `#!/usr/bin/env node\nrequire("fs").appendFileSync(${JSON.stringify(emitted)}, JSON.stringify({type: process.argv[process.argv.indexOf("--type") + 1]}) + "\\n");\n`);
   chmodSync(fake, 0o755);
   const env = { KREBS_STATE_DIR: a.dir + "/cli", KREBS_AUTHORITY_MACHINE_ID_FILE: machineId, KREBS_AUTHORITY_REGISTRY: registry, KREBS_BB_EMIT: fake, KREBS_AUTHORITY_PUBLISH: "1" };
-  const init = cli(["init", "--json"], { workspace_key: WS }, env);
+  const init = cli(["init", "--json"], { workspace_key: WS, agent_identities: { grolf: AGENT.plane_member_uuid } }, env);
   const req = { principal: AGENT, operation_id: "0193f000-0000-7000-8000-0000000000b1", workspace_key: WS, incarnation: init.body.incarnation, expected_revision: 0, kind: "create", targets: [T("R")], ticket: { project_uuid: "p", origin: "agent" }, evidence: { source: "plane_activity", ref: "a", observed_at: "t", actor_member_uuid: AGENT.plane_member_uuid } };
   assert.equal(cli(["mutate", "--json"], req, env).code, 0);
   assert.deepEqual(readLines(emitted).map((e) => e.type), ["bloodbank.ticket.lineage.updated", "bloodbank.ticket.provenance.recorded"]);

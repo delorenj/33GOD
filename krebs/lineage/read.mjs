@@ -1,7 +1,7 @@
 // operation, close and snapshot (contract krebs-i19-authority/3, section 3).
 
 import { WORKSPACE_KEY_RE, TICKET_KEY_RE, isUuid } from "./canonical.mjs";
-import { principalString, validPrincipalShape } from "./principal.mjs";
+import { principalRefusal, principalString, validPrincipalShape } from "./principal.mjs";
 import { BadRequest, replayExisting } from "./mutate.mjs";
 import { incarnations } from "./store.mjs";
 
@@ -23,8 +23,21 @@ export function operationInDb(db, req, { incarnation }) {
   return JSON.parse(row.result);
 }
 
+/**
+ * The stored first response for an id held by this principal, whatever payload
+ * it was sent with. Only for a caller that derives its own ids (the reconciler):
+ * a stored stale_revision refusal for its attempt n is safe to move past, and a
+ * stored commit for the same fact is that fact already applied.
+ */
+export function storedResultInDb(db, { operation_id, principal }) {
+  const row = db.prepare("SELECT principal, result FROM operation WHERE operation_id = ?").get(operation_id);
+  if (!row) return null;
+  if (row.principal !== principalString(principal)) return { outcome: "conflict", reason: "operation_id_reused", operation_id };
+  return JSON.parse(row.result);
+}
+
 /** close: turn "maybe" into a durable "no" for an id, or return what already happened. */
-export function closeInDb(db, req, { incarnation, nowIso, hooks }) {
+export function closeInDb(db, req, { incarnation, nowIso, hooks, registry, identities, operators }) {
   validateLookup(req);
   if (req.incarnation !== undefined && req.incarnation !== incarnation) return { outcome: "unknown", reason: "wrong_incarnation", operation_id: req.operation_id };
   const principal = principalString(req.principal);
@@ -35,6 +48,9 @@ export function closeInDb(db, req, { incarnation, nowIso, hooks }) {
     let response;
     if (row) {
       response = row.principal === principal && row.payload_sha256 === req.payload_sha256 ? JSON.parse(row.result) : replayExisting(row, principal, req.payload_sha256);
+    } else if ((response = principalRefusal(req.principal, req.evidence ?? null, { registry, identities, operators }))) {
+      // only a verified principal may occupy an unused id; nothing is stored
+      response = { outcome: "refused", reason: response, operation_id: req.operation_id };
     } else {
       response = { outcome: "closed", operation_id: req.operation_id };
       db.prepare("INSERT INTO operation (operation_id, principal, kind, payload_sha256, target_keys, incarnation, outcome, revision, result, recorded_at) VALUES (?, ?, ?, ?, '[]', ?, 'closed', NULL, ?, ?)").run(req.operation_id, principal, typeof req.kind === "string" ? req.kind : "close", req.payload_sha256, incarnation, JSON.stringify(response), nowIso);

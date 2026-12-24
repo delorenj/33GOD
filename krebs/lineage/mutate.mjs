@@ -59,6 +59,7 @@ export function validateMutateRequest(req) {
   }
   if (req.kind === "alias" && (typeof req.alias !== "string" || !req.alias)) throw new BadRequest("alias kind needs alias");
   if (req.evidence !== undefined && (req.evidence === null || typeof req.evidence !== "object" || Array.isArray(req.evidence))) throw new BadRequest("evidence must be an object");
+  if (req.kind === "create" && req.ticket?.origin_evidence !== undefined && (req.ticket.origin_evidence === null || typeof req.ticket.origin_evidence !== "object")) throw new BadRequest("ticket.origin_evidence must be an object");
   const hash = payloadSha256(req);
   if (req.payload_sha256 !== undefined && req.payload_sha256 !== hash) throw new BadRequest("payload_sha256 does not match the request");
   return hash;
@@ -143,6 +144,13 @@ export function mutateInDb(db, req, hash, ctx) {
         .prepare("INSERT INTO operation (operation_id, principal, kind, payload_sha256, target_keys, incarnation, outcome, revision, result, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(req.operation_id, principal, req.kind, hash, JSON.stringify(req.targets), ctx.incarnation, outcome, revision, JSON.stringify(result), ctx.nowIso);
 
+    if (req.incarnation !== ctx.incarnation) {
+      // Section 3: wrong incarnation is unknown. Nothing is stored, so the id stays free
+      // for the caller to ask again (or close) once it has read the new incarnation.
+      db.exec("COMMIT");
+      committed = true;
+      return { response: { outcome: "unknown", reason: "wrong_incarnation", operation_id: req.operation_id, incarnation: ctx.incarnation }, replay: false };
+    }
     let plan;
     try {
       plan = planCut(db, req, ctx);
@@ -177,11 +185,11 @@ export function mutateInDb(db, req, hash, ctx) {
 
 /** Validate against the store and work out every row the cut writes. Throws Refusal. */
 function planCut(db, req, ctx) {
-  if (req.incarnation !== ctx.incarnation) refuse("wrong_incarnation");
   const evidence = req.evidence ?? null;
   const principalWhy = principalRefusal(req.principal, evidence, ctx);
   if (principalWhy) refuse(principalWhy);
   if (!evidence || !evidence.actor_member_uuid || !evidence.source) refuse("evidence_missing_actor");
+  if (typeof evidence.ref !== "string" || !evidence.ref || typeof evidence.observed_at !== "string" || !evidence.observed_at) refuse("evidence_incomplete"); // section 4: {source, ref, observed_at, actor_member_uuid}
   const head = db.prepare("SELECT revision FROM workspace_head WHERE workspace_key = ?").get(req.workspace_key);
   if (!head) refuse("unknown_workspace");
   if (head.revision !== req.expected_revision) refuse("stale_revision");
@@ -205,9 +213,11 @@ function planCut(db, req, ctx) {
         roots.open(target);
       }
       const origin = req.ticket.origin;
-      if (origin === "human" && !isOperator) refuse("origin_unverified");
+      const originEvidence = req.ticket.origin_evidence ?? evidence;
+      // A human origin needs operator evidence on the mutation AND on the creation record it cites, for the same member.
+      if (origin === "human" && (!isOperator || !operatorEvidence(originEvidence, ctx.operators) || originEvidence.actor_member_uuid !== evidence.actor_member_uuid)) refuse("origin_unverified");
       const humanRoot = origin === "human" && !parentKey ? 1 : 0;
-      plan.newTicket = { ticket_key: target, project_uuid: req.ticket.project_uuid, origin, origin_evidence: req.ticket.origin_evidence ?? evidence, human_root: humanRoot };
+      plan.newTicket = { ticket_key: target, project_uuid: req.ticket.project_uuid, origin, origin_evidence: originEvidence, human_root: humanRoot };
       plan.edges.push({ ticket_key: target, parent_key: parentKey, root_key: root, close: false });
       for (const alias of [...new Set(req.ticket.aliases ?? [])]) plan.aliases.push({ alias, ticket_key: target });
       hist({ ticket_key: target, change: "create", new_parent: parentKey, new_root: root, human_root_after: humanRoot });
@@ -235,8 +245,8 @@ function planCut(db, req, ctx) {
         if (!isOperator) refuse("unauthorised_root_change");
         humanRootAfter = 0;
         plan.ticketUpdates.push({ ticket_key: target, human_root: 0 });
-        plan.provenance = target;
       }
+      plan.provenance = target; // every committed parent assertion is a provenance fact (section 4)
       const oldRoot = cur.root_key;
       const newRoot = newParent ? currentEdge(db, newParent).root_key : target;
       plan.edges.push({ ticket_key: target, parent_key: newParent ?? null, root_key: newRoot, close: true });
@@ -281,10 +291,12 @@ function planCut(db, req, ctx) {
     }
     case "alias": {
       liveTicket(db, target, req.workspace_key);
-      const current = db.prepare("SELECT ticket_key FROM ticket_alias WHERE alias = ? AND valid_to_rev IS NULL").get(req.alias);
+      const current = db.prepare("SELECT ticket_key FROM ticket_alias WHERE workspace_key = ? AND alias = ? AND valid_to_rev IS NULL").get(req.workspace_key, req.alias);
       if (current?.ticket_key === target) refuse("no_change");
       plan.aliases.push({ alias: req.alias, ticket_key: target, closeExisting: Boolean(current) });
       const cur = currentEdge(db, target);
+      roots.touch(cur.root_key); // the root's member identity changed
+      if (current) roots.touch(currentEdge(db, current.ticket_key).root_key);
       hist({ ticket_key: target, change: "alias", old_parent: cur.parent_key, new_parent: cur.parent_key, old_root: cur.root_key, new_root: cur.root_key, alias: req.alias });
       break;
     }
@@ -311,8 +323,8 @@ function applyCut(db, req, plan, ctx) {
     db.prepare("INSERT INTO edge (ticket_key, parent_key, root_key, valid_from_rev) VALUES (?, ?, ?, ?)").run(e.ticket_key, e.parent_key, e.root_key, revision);
   }
   for (const a of plan.aliases) {
-    db.prepare("UPDATE ticket_alias SET valid_to_rev = ? WHERE alias = ? AND valid_to_rev IS NULL").run(revision, a.alias);
-    db.prepare("INSERT INTO ticket_alias (alias, ticket_key, valid_from_rev) VALUES (?, ?, ?)").run(a.alias, a.ticket_key, revision);
+    db.prepare("UPDATE ticket_alias SET valid_to_rev = ? WHERE workspace_key = ? AND alias = ? AND valid_to_rev IS NULL").run(revision, req.workspace_key, a.alias);
+    db.prepare("INSERT INTO ticket_alias (workspace_key, alias, ticket_key, valid_from_rev) VALUES (?, ?, ?, ?)").run(req.workspace_key, a.alias, a.ticket_key, revision);
   }
   const rootVector = plan.roots.vector();
   for (const r of rootVector) {

@@ -28,9 +28,10 @@ CREATE TABLE IF NOT EXISTS ticket (
   tombstoned_rev  INTEGER
 );
 CREATE TABLE IF NOT EXISTS ticket_alias (
+  workspace_key TEXT NOT NULL,              -- added: aliases and their intervals live on one workspace's revision clock
   alias TEXT NOT NULL, ticket_key TEXT NOT NULL REFERENCES ticket,
   valid_from_rev INTEGER NOT NULL, valid_to_rev INTEGER,
-  PRIMARY KEY (alias, valid_from_rev)
+  PRIMARY KEY (workspace_key, alias, valid_from_rev)
 );
 CREATE INDEX IF NOT EXISTS ticket_alias_ticket ON ticket_alias (ticket_key);
 CREATE TABLE IF NOT EXISTS edge (
@@ -181,7 +182,7 @@ export function incarnations(db) {
   }
 }
 
-function headsMap(db) {
+export function headsMap(db) {
   const out = {};
   for (const r of db.prepare("SELECT workspace_key, revision FROM workspace_head").all()) out[r.workspace_key] = r.revision;
   return out;
@@ -225,7 +226,7 @@ function mintIncarnation(db, nowIso) {
  * copy, register a workspace (revision 0) and optionally set the operator
  * member UUIDs. Idempotent otherwise.
  */
-export function initStore(path, { hostId, workspaceKey, operatorMemberUuids, nowIso }) {
+export function initStore(path, { hostId, workspaceKey, operatorMemberUuids, agentIdentities, nowIso }) {
   const fresh = !existsSync(path);
   const db = openDb(path, { create: true });
   try {
@@ -250,6 +251,15 @@ export function initStore(path, { hostId, workspaceKey, operatorMemberUuids, now
         }
       }
       if (Array.isArray(operatorMemberUuids)) setMeta(db, "operator_member_uuids", JSON.stringify([...new Set(operatorMemberUuids)]));
+      if (agentIdentities) {
+        let current = {};
+        try {
+          current = JSON.parse(getMeta(db, "agent_identities") ?? "{}") ?? {};
+        } catch {
+          current = {};
+        }
+        setMeta(db, "agent_identities", JSON.stringify({ ...current, ...agentIdentities }));
+      }
       if (workspaceKey) db.prepare("INSERT INTO workspace_head (workspace_key, revision) VALUES (?, 0) ON CONFLICT(workspace_key) DO NOTHING").run(workspaceKey);
       const incarnation = getMeta(db, "incarnation");
       const revision = workspaceKey ? db.prepare("SELECT revision FROM workspace_head WHERE workspace_key = ?").get(workspaceKey).revision : null;
@@ -297,26 +307,48 @@ export async function backupStore(path, dest, { hostId }) {
 /**
  * restore: copy a backup into place through the backup API and mint a new
  * incarnation (the same thing `init` does to a store marked restore_pending).
+ * A live store is never unlinked or renamed over: the copy (already marked
+ * restore_pending) is backed up INTO the live database, under SQLite's own
+ * locking, so connections that are already open see the restored, pending
+ * store on their next transaction instead of writing to an orphaned file.
  */
 export async function restoreStore(path, from, { hostId, nowIso }) {
   if (!existsSync(from)) throw new AuthorityUnavailable("backup_missing", `no backup at ${from}`);
   const src = new DatabaseSync(from, { readOnly: true });
+  const staged = `${path}.restore-${process.pid}`;
   try {
     if (getMeta(src, "host_id") !== hostId) throw new AuthorityUnavailable("wrong_host", "backup belongs to another host");
     mkdirSync(dirname(path), { recursive: true });
-    const tmp = `${path}.restore-${process.pid}`;
-    rmSync(tmp, { force: true });
-    await sqliteBackup(src, tmp);
-    const copy = new DatabaseSync(tmp);
+    rmSync(staged, { force: true });
+    await sqliteBackup(src, staged);
+    const copy = new DatabaseSync(staged);
     try {
+      copy.exec("PRAGMA journal_mode=DELETE");
       setMeta(copy, "restore_pending", "1");
     } finally {
       copy.close();
     }
-    for (const suffix of ["-wal", "-shm"]) rmSync(`${path}${suffix}`, { force: true });
-    renameSync(tmp, path);
   } finally {
     src.close();
+  }
+  if (!existsSync(path)) {
+    renameSync(staged, path);
+  } else {
+    const stagedDb = new DatabaseSync(staged, { readOnly: true });
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await sqliteBackup(stagedDb, path);
+          break;
+        } catch (err) {
+          if (attempt >= 50 || !/busy|locked/i.test(String(err?.message))) throw err;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+    } finally {
+      stagedDb.close();
+      rmSync(staged, { force: true });
+    }
   }
   return initStore(path, { hostId, nowIso });
 }

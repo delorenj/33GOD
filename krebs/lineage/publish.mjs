@@ -59,10 +59,15 @@ export async function publishOutbox(db, { emit, holder = newHolder(), now = () =
   const failed = [];
   let lost = false;
   try {
-    const rows = db.prepare("SELECT event_id, type, subject, ordering_key, payload, workspace_key, revision FROM outbox WHERE published_at IS NULL ORDER BY workspace_key, revision, rowid LIMIT ?").all(limit);
+    // `limit` is per workspace, so one workspace's failed backlog never starves another.
+    const workspaces = db.prepare("SELECT DISTINCT workspace_key FROM outbox WHERE published_at IS NULL ORDER BY workspace_key").all().map((r) => r.workspace_key);
+    const pending = db.prepare("SELECT event_id, type, subject, ordering_key, payload, workspace_key, revision FROM outbox WHERE published_at IS NULL AND workspace_key = ? ORDER BY revision, rowid LIMIT ?");
+    const rows = workspaces.flatMap((ws) => pending.all(ws, limit));
     const stopped = new Set();
     for (const row of rows) {
       if (stopped.has(row.workspace_key)) continue;
+      // Renew before every send. The emitter's hard deadline is well under the lease,
+      // so a send that started under this lease finishes (or is abandoned) inside it.
       if (!takeLease(db, holder, now(), leaseMs).held) {
         lost = true;
         break;
@@ -81,8 +86,18 @@ export async function publishOutbox(db, { emit, holder = newHolder(), now = () =
         stopped.add(row.workspace_key);
         continue;
       }
-      tx(db, () => db.prepare("UPDATE outbox SET published_at = ? WHERE event_id = ? AND published_at IS NULL").run(new Date(now()).toISOString(), row.event_id));
+      // Fence the mark: only a publisher that still holds a live lease records published_at.
+      const marked = tx(db, () => {
+        const l = db.prepare("SELECT holder, expires_at FROM publisher_lease WHERE id = 1").get();
+        if (!l || l.holder !== holder || Date.parse(l.expires_at) <= now()) return false;
+        db.prepare("UPDATE outbox SET published_at = ? WHERE event_id = ? AND published_at IS NULL").run(new Date(now()).toISOString(), row.event_id);
+        return true;
+      });
       sent.push(row.event_id);
+      if (!marked) {
+        lost = true;
+        break;
+      }
     }
   } finally {
     if (!lost) releaseLease(db, holder);
@@ -95,32 +110,59 @@ export async function publishOutbox(db, { emit, holder = newHolder(), now = () =
  * ordering key and correlation. Until BB-97 registers the `ticket` domain the
  * strict validator refuses these, so rows stay unpublished; that is expected.
  */
-export function bbEmitter({ command = process.env.KREBS_BB_EMIT || "bb-emit", timeoutMs = 20_000 } = {}) {
+export function bbEmitter({ command = process.env.KREBS_BB_EMIT || "bb-emit", timeoutMs = 20_000, killGraceMs = 2_000 } = {}) {
   return (row) =>
     new Promise((resolve) => {
       const p = row.payload;
-      const args = ["--type", row.type, "--id", row.event_id, "--ordering-key", row.ordering_key, "--correlation", p.correlationid, "--data", JSON.stringify(p.data), "--producer", "krebs", "--source", "krebs.authority", "--strict", "--ack"];
+      // data goes on stdin (bb-emit's default), so a large cut never hits the argv limit
+      const args = ["--type", row.type, "--id", row.event_id, "--ordering-key", row.ordering_key, "--correlation", p.correlationid, "--producer", "krebs", "--source", "krebs.authority", "--strict", "--ack"];
       if (p.causationid) args.push("--causation", p.causationid);
       if (p.actor?.id) args.push("--actor-type", p.actor.type ?? "agent", "--actor-id", p.actor.id);
       let stderr = "";
+      let settled = false;
+      const done = (r) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer); // never the killer: a child that ignored SIGTERM still gets SIGKILL
+        resolve(r);
+      };
       let child;
+      let killer;
+      // The deadline settles the promise itself; it never waits on the child or its pipes.
+      const timer = setTimeout(() => {
+        try {
+          child?.kill("SIGTERM");
+        } catch {
+          // gone
+        }
+        killer = setTimeout(() => {
+          try {
+            child?.kill("SIGKILL");
+          } catch {
+            // gone
+          }
+        }, killGraceMs);
+        killer.unref?.();
+        done({ ok: false, detail: `bb-emit timed out after ${timeoutMs} ms` });
+      }, timeoutMs);
       try {
-        child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
+        child = spawn(command, args, { stdio: ["pipe", "ignore", "pipe"] });
       } catch (err) {
-        resolve({ ok: false, detail: String(err?.message ?? err) });
+        done({ ok: false, detail: String(err?.message ?? err) });
         return;
       }
-      const timer = setTimeout(() => child.kill("SIGTERM"), timeoutMs);
       child.stderr.on("data", (d) => {
-        stderr += d;
+        if (stderr.length < 8192) stderr += d;
       });
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        resolve({ ok: false, detail: String(err?.message ?? err) });
+      child.stdin.on("error", () => {
+        // EPIPE from a child that exited early: its exit code says what happened
       });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 ? { ok: true } : { ok: false, detail: `bb-emit exit ${code}: ${stderr.trim().split("\n").pop() ?? ""}`.slice(0, 300) });
+      child.stdin.end(JSON.stringify(p.data));
+      child.on("error", (err) => done({ ok: false, detail: String(err?.message ?? err) }));
+      // 'exit', not 'close': a descendant holding stderr open must not hold the publish.
+      child.on("exit", (code, signal) => {
+        clearTimeout(killer);
+        done(code === 0 ? { ok: true } : { ok: false, detail: `bb-emit exit ${code ?? signal}: ${stderr.trim().split("\n").pop() ?? ""}`.slice(0, 300) });
       });
     });
 }

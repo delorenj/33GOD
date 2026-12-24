@@ -17,6 +17,8 @@ export const OPERATOR_MEMBER = "member-operator";
 export const AGENT = { agent_id: "grolf", plane_member_uuid: "member-grolf" };
 export const OTHER_AGENT = { agent_id: "pilot-pm", plane_member_uuid: "member-pilot" };
 export const REGISTRY = ["grolf", "pilot-pm", "33god-pm"];
+export const RELAY = { agent_id: "33god-pm", plane_member_uuid: "member-relay" };
+export const IDENTITIES = { grolf: "member-grolf", "pilot-pm": "member-pilot", "33god-pm": "member-relay" };
 export const HOST = "host-big-chungus";
 export const CHILD = fileURLToPath(new URL("./child.mjs", import.meta.url));
 
@@ -29,7 +31,8 @@ export function makeAuthority({ hostId = HOST } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "krebs-authority-"));
   const dbPath = join(dir, "authority.sqlite3");
   const opts = { dbPath, hostId, registry: REGISTRY, operators: [OPERATOR_MEMBER] };
-  const init = A.init({ workspace_key: WS, operator_member_uuids: [OPERATOR_MEMBER] }, opts);
+  // enrolled identities come from the store (init's agent_identities), as in production
+  const init = A.init({ workspace_key: WS, operator_member_uuids: [OPERATOR_MEMBER], agent_identities: IDENTITIES }, opts);
   const auth = {
     dir,
     dbPath,

@@ -132,6 +132,8 @@ test("V13 parent observations: absent is no change, null removes the parent, a v
     const r = a.m("reparent", T("C"), { parent: { present: true, value: T("R") }, evidence });
     assert.deepEqual([r.outcome, r.reason], ["refused", "evidence_missing_actor"]);
   }
+  const partial = a.m("reparent", T("C"), { parent: { present: true, value: T("R") }, evidence: { source: "plane_activity", actor_member_uuid: "member-grolf" } });
+  assert.deepEqual([partial.outcome, partial.reason], ["refused", "evidence_incomplete"], "section 4 evidence carries ref and observed_at");
 });
 
 test("V26 subtree move: C, D and E close and reopen under R2 at one revision; the previous cut still shows D, E under R1", () => {
@@ -217,7 +219,7 @@ test("tombstone and alias: rows stay forever, aliases are intervals, snapshots p
   a.create("A", "R");
   const aliased = a.m("alias", T("A"), { alias: "33GOD-2" });
   assert.equal(aliased.outcome, "committed");
-  assert.deepEqual(aliased.root_vector, []);
+  assert.deepEqual(aliased.root_vector, [{ root_key: T("R"), before_rev: 2, after_rev: 3 }], "an alias changes a member's identity, so its root advances");
   const moved = a.m("alias", T("R"), { alias: "33GOD-2" });
   assert.equal(moved.outcome, "committed");
   const s = a.snap();
@@ -240,7 +242,8 @@ test("stale revision, wrong incarnation, unknown workspace and bad requests", ()
   const stale = A.mutate({ ...a.request("create", T("X"), { ticket: { project_uuid: "p", origin: "agent" } }), expected_revision: 0 }, a.opts);
   assert.deepEqual([stale.outcome, stale.reason], ["refused", "stale_revision"]);
   const wrong = A.mutate({ ...a.request("create", T("X"), { ticket: { project_uuid: "p", origin: "agent" } }), incarnation: "not-this-one" }, a.opts);
-  assert.deepEqual([wrong.outcome, wrong.reason], ["refused", "wrong_incarnation"]);
+  assert.deepEqual([wrong.outcome, wrong.reason], ["unknown", "wrong_incarnation"], "section 3: wrong incarnation is unknown");
+  assert.equal(A.operation({ principal: AGENT, operation_id: wrong.operation_id, payload_sha256: A.payloadSha256({ ...a.request("create", T("X")) }) }, a.opts).reason, "no_operation_row", "nothing stored: the id stays free");
   const ws = A.mutate({ ...a.request("create", "plane:other:X", { ticket: { project_uuid: "p", origin: "agent" } }), workspace_key: "plane:other" }, a.opts);
   assert.deepEqual([ws.outcome, ws.reason], ["refused", "unknown_workspace"]);
   assert.equal(A.mutate({ ...a.request("create", T("X")), operation_id: "nope" }, a.opts).outcome, "bad_request");

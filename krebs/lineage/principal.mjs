@@ -77,6 +77,7 @@ export function principalRefusal(principal, evidence, { registry, identities, op
   if (!registry.has(principal.agent_id)) return "principal_unknown";
   if (operators.has(principal.plane_member_uuid)) return "principal_mismatch"; // an agent never acts as the operator's member
   const enrolled = identities?.[principal.agent_id];
-  if (enrolled && enrolled !== principal.plane_member_uuid) return "principal_mismatch";
+  if (!enrolled) return "principal_unenrolled"; // fail closed: no enrolled Plane identity, no write (section 3)
+  if (enrolled !== principal.plane_member_uuid) return "principal_mismatch";
   return null;
 }

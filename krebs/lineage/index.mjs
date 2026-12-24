@@ -17,8 +17,8 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BadRequest, mutateInDb, validateMutateRequest } from "./mutate.mjs";
-import { closeInDb, operationInDb, snapshotInDb } from "./read.mjs";
-import { AuthorityUnavailable, backupStore, checkStore, defaultDbPath, getMeta, initStore, openDb, readHostId, restoreStore } from "./store.mjs";
+import { closeInDb, operationInDb, snapshotInDb, storedResultInDb } from "./read.mjs";
+import { AuthorityUnavailable, backupStore, checkStore, defaultDbPath, getMeta, headsMap, initStore, openDb, readHostId, restoreStore } from "./store.mjs";
 import { bbEmitter, publishOutbox } from "./publish.mjs";
 import { defaultRegistryPath, loadIdentities, loadRegistryIds } from "./principal.mjs";
 import { WORKSPACE_KEY_RE, payloadSha256 } from "./canonical.mjs";
@@ -36,7 +36,17 @@ function resolve(opts = {}) {
     nowIso: () => (opts.now ? opts.now() : new Date()).toISOString(),
     hostId: () => opts.hostId ?? readHostId(env),
     registry: () => (opts.registry ? new Set(opts.registry) : loadRegistryIds(defaultRegistryPath(env))),
-    identities: () => opts.identities ?? loadIdentities(join(dirname(dbPath), "authority-identities.json")),
+    // Enrolled Plane identities: init's agent_identities (authority_meta), then
+    // authority-identities.json beside the store, then opts.identities. Later wins per agent.
+    identities: (db) => {
+      let stored = {};
+      try {
+        stored = JSON.parse(getMeta(db, "agent_identities") ?? "{}") ?? {};
+      } catch {
+        stored = {};
+      }
+      return { ...stored, ...loadIdentities(join(dirname(dbPath), "authority-identities.json")), ...(opts.identities ?? {}) };
+    },
     operators: (db) => {
       if (opts.operators) return new Set(opts.operators);
       const stored = getMeta(db, "operator_member_uuids");
@@ -83,8 +93,20 @@ export function init(req = {}, opts = {}) {
   const r = resolve(opts);
   if (req.workspace_key !== undefined && (typeof req.workspace_key !== "string" || !WORKSPACE_KEY_RE.test(req.workspace_key))) return { outcome: "bad_request", reason: "workspace_key must be plane:<workspace_uuid>" };
   if (req.operator_member_uuids !== undefined && (!Array.isArray(req.operator_member_uuids) || req.operator_member_uuids.some((u) => typeof u !== "string" || !u))) return { outcome: "bad_request", reason: "operator_member_uuids must be strings" };
+  const ids = req.agent_identities;
+  if (ids !== undefined && (!ids || typeof ids !== "object" || Array.isArray(ids) || Object.values(ids).some((u) => typeof u !== "string" || !u))) return { outcome: "bad_request", reason: "agent_identities must map agent_id to a Plane member UUID" };
   try {
-    return initStore(r.dbPath, { hostId: r.hostId(), workspaceKey: req.workspace_key, operatorMemberUuids: req.operator_member_uuids, nowIso: r.nowIso() });
+    return initStore(r.dbPath, { hostId: r.hostId(), workspaceKey: req.workspace_key, operatorMemberUuids: req.operator_member_uuids, agentIdentities: ids, nowIso: r.nowIso() });
+  } catch (err) {
+    return unavailable(err);
+  }
+}
+
+/** The live store's incarnation, workspace heads and operator set (for callers building requests). */
+export function storeInfo(opts = {}) {
+  const r = resolve(opts);
+  try {
+    return withStore(r, (db, incarnation) => ({ outcome: "ok", incarnation, heads: headsMap(db), operators: [...r.operators(db)], identities: r.identities(db) }));
   } catch (err) {
     return unavailable(err);
   }
@@ -104,7 +126,7 @@ export function mutateDetailed(req, opts = {}) {
     return { response: badRequest(err) };
   }
   try {
-    return withStore(r, (db, incarnation) => mutateInDb(db, req, hash, { incarnation, registry: r.registry(), identities: r.identities(), operators: r.operators(db), nowIso: r.nowIso(), hooks: r.hooks }));
+    return withStore(r, (db, incarnation) => mutateInDb(db, req, hash, { incarnation, registry: r.registry(), identities: r.identities(db), operators: r.operators(db), nowIso: r.nowIso(), hooks: r.hooks }));
   } catch (err) {
     return { response: unavailable(err, { operation_id: req.operation_id }) };
   }
@@ -120,10 +142,20 @@ export function operation(req, opts = {}) {
   }
 }
 
+/** See storedResultInDb. Null when no row; an unavailable store answers unknown. */
+export function storedResult(operation_id, principal, opts = {}) {
+  const r = resolve(opts);
+  try {
+    return withStore(r, (db) => storedResultInDb(db, { operation_id, principal }));
+  } catch (err) {
+    return unavailable(err, { operation_id });
+  }
+}
+
 export function close(req, opts = {}) {
   const r = resolve(opts);
   try {
-    return withStore(r, (db, incarnation) => closeInDb(db, req, { incarnation, nowIso: r.nowIso(), hooks: r.hooks }));
+    return withStore(r, (db, incarnation) => closeInDb(db, req, { incarnation, nowIso: r.nowIso(), hooks: r.hooks, registry: r.registry(), identities: r.identities(db), operators: r.operators(db) }));
   } catch (err) {
     if (err instanceof BadRequest) return badRequest(err);
     return unavailable(err, { operation_id: req?.operation_id });
