@@ -219,7 +219,11 @@ function planCut(db, req, ctx) {
       const humanRoot = origin === "human" && !parentKey ? 1 : 0;
       plan.newTicket = { ticket_key: target, project_uuid: req.ticket.project_uuid, origin, origin_evidence: originEvidence, human_root: humanRoot };
       plan.edges.push({ ticket_key: target, parent_key: parentKey, root_key: root, close: false });
-      for (const alias of [...new Set(req.ticket.aliases ?? [])]) plan.aliases.push({ alias, ticket_key: target });
+      for (const alias of [...new Set(req.ticket.aliases ?? [])]) {
+        const current = db.prepare("SELECT ticket_key FROM ticket_alias WHERE workspace_key = ? AND alias = ? AND valid_to_rev IS NULL").get(req.workspace_key, alias);
+        if (current) roots.touch(currentEdge(db, current.ticket_key).root_key);
+        plan.aliases.push({ alias, ticket_key: target });
+      }
       hist({ ticket_key: target, change: "create", new_parent: parentKey, new_root: root, human_root_after: humanRoot });
       plan.provenance = target;
       break;

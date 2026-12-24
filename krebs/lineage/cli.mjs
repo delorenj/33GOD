@@ -20,6 +20,7 @@ Verbs (request JSON on stdin, response JSON on stdout):
   operation     {principal, operation_id, payload_sha256}    the exact first response, conflict or unknown
   close         {principal, operation_id, payload_sha256}    durable "no" for an id with no row
   snapshot      {workspace_key, incarnation?, at: N|"latest", roots[]? | ticket_key?}
+  project       [--rebuild]                                  rebuild Redis from authority cuts
   publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
   backup        {dest}                                      SQLite online backup (marked restore_pending)
   restore       {from}                                      restore a backup and mint a new incarnation
@@ -48,6 +49,7 @@ export async function authorityMain(args, { env = process.env, stdout = process.
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i];
     if (a === "--json") continue;
+    if (a === "--rebuild" && verb === "project") { opts.rebuild = true; continue; }
     if (a === "--db") {
       opts.dbPath = rest[++i];
       continue;

@@ -4,6 +4,7 @@ import { WORKSPACE_KEY_RE, TICKET_KEY_RE, isUuid } from "./canonical.mjs";
 import { principalRefusal, principalString, validPrincipalShape } from "./principal.mjs";
 import { BadRequest, replayExisting } from "./mutate.mjs";
 import { incarnations } from "./store.mjs";
+import { validateCuts } from "./projection.mjs";
 
 function validateLookup(req) {
   if (!req || typeof req !== "object") throw new BadRequest("request must be a JSON object");
@@ -114,10 +115,11 @@ export function snapshotInDb(db, req, { incarnation: current }) {
     }
     let body;
     try {
+      validateCuts(db, ws, revision);
       body = readCut(db, ws, revision, req);
     } catch (err) {
-      if (err instanceof InvalidCut || err instanceof SyntaxError) {
-        return unknown(err instanceof InvalidCut ? err.reason : "malformed_evidence", { incarnation, revision, workspace_key: ws });
+      if (err instanceof InvalidCut || err instanceof SyntaxError || err?.projectionIntegrity) {
+        return unknown(err instanceof InvalidCut ? err.reason : err?.projectionIntegrity ? err.message : "malformed_evidence", { incarnation, revision, workspace_key: ws });
       }
       throw err;
     }
@@ -201,6 +203,7 @@ function readCut(db, ws, n, req) {
       members: byRoot.get(rootKey),
     };
   });
+  for (const root of roots) if (root.human_root && (root.origin !== "human" || !root.members.some(m => m.ticket_key === root.root_key && m.parent_key === null))) throw new InvalidCut("invalid_human_root");
   const memberKeys = new Set(roots.flatMap((r) => r.members.map((m) => m.ticket_key)));
   const history = db
     .prepare("SELECT revision, seq, ticket_key, change, old_parent, new_parent, old_root, new_root, actor, evidence FROM history WHERE workspace_key = ? AND revision <= ? ORDER BY revision, seq")

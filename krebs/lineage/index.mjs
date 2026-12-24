@@ -21,7 +21,8 @@ import { closeInDb, operationInDb, snapshotInDb, storedResultInDb } from "./read
 import { AuthorityUnavailable, backupStore, checkStore, defaultDbPath, getMeta, headsMap, initStore, openDb, readHostId, restoreStore } from "./store.mjs";
 import { bbEmitter, publishOutbox } from "./publish.mjs";
 import { defaultRegistryPath, loadIdentities, loadRegistryIds } from "./principal.mjs";
-import { WORKSPACE_KEY_RE, payloadSha256 } from "./canonical.mjs";
+import { WORKSPACE_KEY_RE, TICKET_KEY_RE, payloadSha256 } from "./canonical.mjs";
+import { projectWorkspace, readProjection, redisConfig } from "./projection.mjs";
 
 export { CONTRACT, NS_KREBS, canonicalJson, eventId, payloadSha256, uuid5 } from "./canonical.mjs";
 export { LINEAGE_TYPE, PROVENANCE_TYPE } from "./mutate.mjs";
@@ -126,7 +127,13 @@ export function mutateDetailed(req, opts = {}) {
     return { response: badRequest(err) };
   }
   try {
-    return withStore(r, (db, incarnation) => mutateInDb(db, req, hash, { incarnation, registry: r.registry(), identities: r.identities(db), operators: r.operators(db), nowIso: r.nowIso(), hooks: r.hooks }));
+    const result = withStore(r, (db, incarnation) => mutateInDb(db, req, hash, { incarnation, registry: r.registry(), identities: r.identities(db), operators: r.operators(db), nowIso: r.nowIso(), hooks: r.hooks }));
+    if (result.committed) {
+      // Projection is downstream of the committed authority operation; a cache
+      // configuration failure must not turn a committed mutation into an error.
+      try { if (redisConfig(opts)) project({}, opts); } catch { /* cold reads fall back to SQLite */ }
+    }
+    return result;
   } catch (err) {
     return { response: unavailable(err, { operation_id: req.operation_id }) };
   }
@@ -165,11 +172,48 @@ export function close(req, opts = {}) {
 export function snapshot(req, opts = {}) {
   const r = resolve(opts);
   try {
-    return withStore(r, (db, incarnation) => snapshotInDb(db, req, { incarnation }));
+    return withStore(r, (db, incarnation) => {
+      let cfg;
+      try { cfg = redisConfig(opts); } catch { cfg = null; }
+      const cacheable = cfg && req && typeof req === "object" && WORKSPACE_KEY_RE.test(req.workspace_key ?? "") && (req.at === undefined || req.at === "latest") && (req.incarnation === undefined || req.incarnation === incarnation) && (req.roots === undefined || Array.isArray(req.roots) && req.roots.every(x => typeof x === "string" && TICKET_KEY_RE.test(x))) && (req.ticket_key === undefined || typeof req.ticket_key === "string" && TICKET_KEY_RE.test(req.ticket_key));
+      if (cacheable) {
+        const head = db.prepare("SELECT revision FROM workspace_head WHERE workspace_key = ?").get(req.workspace_key)?.revision;
+        if (head !== undefined) {
+          const cached = readProjection(cfg, incarnation, req.workspace_key, head);
+          if (cached) {
+            const target = req.ticket_key && cached.roots.find(root => root.members.some(m => m.ticket_key === req.ticket_key));
+            if ((!req.ticket_key || target) && (!req.roots || req.roots.every(key => cached.roots.some(root => root.root_key === key)))) {
+              const selected = target ? [target] : req.roots ? cached.roots.filter(root => req.roots.includes(root.root_key)) : cached.roots;
+              const members = new Set(selected.flatMap(root => root.members.map(m => m.ticket_key)));
+              return { ...cached, roots: selected, history: cached.history.filter(h => members.has(h.ticket_key)) };
+            }
+          }
+        }
+      }
+      const result = snapshotInDb(db, req, { incarnation });
+      if (cacheable && result.status === "complete") projectWorkspace(db, incarnation, req.workspace_key, cfg);
+      return result;
+    });
   } catch (err) {
     if (err instanceof BadRequest) return badRequest(err);
     if (err instanceof AuthorityUnavailable) return { status: "unknown", reason: err.reason };
     throw err;
+  }
+}
+
+/** Rebuild the current incarnation from authority. Redis is never authoritative. */
+export function project(req = {}, opts = {}) {
+  const r = resolve(opts);
+  try {
+    const cfg = redisConfig(opts);
+    if (!cfg) return { outcome: "unknown", reason: "redis_not_configured" };
+    return withStore(r, (db, incarnation) => {
+      const results = Object.keys(headsMap(db)).sort().map(ws => projectWorkspace(db, incarnation, ws, cfg));
+      return { outcome: results.every(x => x.status === "ok") ? "ok" : "unknown", incarnation, workspaces: results };
+    });
+  } catch (err) {
+    if (err instanceof AuthorityUnavailable) return unavailable(err);
+    return { outcome: "unknown", reason: String(err?.message ?? err) };
   }
 }
 
@@ -242,4 +286,4 @@ export function exitCodeFor(response) {
   return 0;
 }
 
-export const VERBS = { init, mutate, operation, close, snapshot, publish, backup, restore, "payload-hash": payloadHash };
+export const VERBS = { init, mutate, operation, close, snapshot, project, publish, backup, restore, "payload-hash": payloadHash };

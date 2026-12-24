@@ -6,7 +6,7 @@ The one writer of ticket lineage and human-root provenance for I-19, contract
 (V01–V13, V26–V30; `mise run test`).
 
 ```bash
-krebs authority init|mutate|operation|close|snapshot|publish|backup|restore|payload-hash --json < request.json
+krebs authority init|mutate|operation|close|snapshot|project|publish|backup|restore|payload-hash --json < request.json
 ```
 
 Exit codes: 0 ok, 2 bad request (nothing stored), 3 refused or conflict, 4 unknown, 1 internal.
@@ -17,6 +17,7 @@ Unknown is never "did not happen".
 | `store.mjs` | schema, pragmas (WAL, `synchronous=FULL`, `BEGIN IMMEDIATE`), host pin, incarnations, backup/restore |
 | `mutate.mjs` | the cut: validation, refusals, root bumps, history, operation row and outbox in one transaction |
 | `read.mjs` | `operation`, `close`, `snapshot` (any revision, as one cut) |
+| `projection.mjs` | disposable Redis projection, cut validation, atomic workspace publication and stale-writer fencing |
 | `publish.mjs` | outbox publisher: 60 s lease, revision order, stop at first failure, `bb-emit --strict --ack` |
 | `principal.mjs` | principal checks against `~/.hermes/agents-registry.yaml` and operator evidence |
 | `canonical.mjs` | canonical JSON, `payload_sha256`, uuid5 event ids |
@@ -114,7 +115,15 @@ Production init is not done yet: `krebs authority init` needs `workspace_key`
 `plane:<workspace_uuid>`, `operator_member_uuids` and `agent_identities` from the Flume identity
 bindings. Until then `backup` answers ok/`skipped: store_missing`.
 
+## Redis projection
+
+Set `KREBS_LINEAGE_REDIS_PORT` explicitly to enable Redis; `KREBS_LINEAGE_REDIS_HOST` defaults to `127.0.0.1`. Without a port, or if Redis is unavailable, snapshots use SQLite. Node options `redisPort` and `redisHost` supply the same seam. The synchronous API stays synchronous: it uses `redis-cli` and reads the SQLite workspace head before accepting a cached latest cut. Pinned and historical reads use SQLite. A cold latest read populates Redis from the authority. Committing mutations attempt a projection before return; a failed projection does not undo the committed operation.
+
+`krebs authority project --rebuild --json` validates retained cuts, reconstructs each current workspace from SQLite, and publishes each workspace atomically. It scans the namespace and deletes exact matching stale structural keys, never flushes Redis. A stale concurrent projector cannot overwrite a newer projection. Each root hash retains `rev`, `members`, and `projected_at_rev`, each node hash its parent, root and revision. An atomic workspace snapshot and digest hold r3 structural evidence and history for coherent reads. These keys never hold provider overlays. The snapshot digest detects accidental partial/corrupt payloads, not hostile modification. Redis remains a cache, not an authority; any missing/malformed or stale cached document falls back to SQLite. A large workspace is serialized via stdin rather than argv. The projector currently reconstructs and rewrites the whole workspace after a cut rather than incrementally applying only affected roots.
+
+A Pilot consumer can call the existing synchronous `snapshot({workspace_key, incarnation, at, ticket_key}, options)` export and overlay fresh provider fields only on `status: complete`; use `(incarnation, revision)` to bind subsequent composition. Pilot owns its own provider and spend overlays. No end-to-end `px lineage` timing is claimed here.
+
 ## Not here
 
 V12's provider PATCH and readback are Pilot's (PX-56..59); this side proves a provider timeout
-never reverses or re-commits a cut. The Redis projection (V10's projection half) is 33GOD-204.
+never reverses or re-commits a cut.

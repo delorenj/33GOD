@@ -1,33 +1,29 @@
-# 33GOD-204 partial checkpoint — not ready for acceptance
+# 33GOD-204 candidate evidence — independent review required
 
-Base commit: `2ddd29e8a84d253051d6052cf44cf04797ee2f3e` (obtained from `git rev-parse HEAD` before edits; matched local `origin/main`). Branch: `33GOD-204-lineage-projection`. This report and the accompanying change are a partial candidate, not a completed projection.
+Worktree branch `33GOD-204-lineage-projection`; base `2ddd29e8a84d253051d6052cf44cf04797ee2f3e` (verified by `git rev-parse origin/main` and `git rev-parse HEAD^` before the candidate commit). Earlier checkpoint `d61641fac1b44a8f26fde69e75b9b26f1f013ffb`. Obtain the final candidate SHA directly with `git rev-parse HEAD`; a file cannot contain its own commit hash without changing it.
 
-## Ownership and outcome
+## Ownership and result
 
-Owned paths in this checkpoint: `krebs/lineage/read.mjs`, `krebs/test/authority/snapshot-integrity.test.mjs`, and this directory's `spec.md` and `report.md`. No board, contract, peer, production Redis, or production authority write was made. No push, merge or deployment.
+Candidate paths are confined to `krebs/lineage/**`, `krebs/test/authority/**`, `krebs/krebs.usage.kdl` and this component-local implementation artifact directory. No board writes, contract or peer implementation changes, production authority initialization, production Redis, deployment, push or merge. Tests use disposable SQLite and loopback Redis on an OS-selected non-6379 port; deletion is exact-key scoped, never a Redis-wide flush.
 
-Snapshot now refuses missing/ambiguous edges, missing or malformed roots, missing parents, cycles, absent root versions, unknown requested tickets/roots and syntactically malformed JSON evidence rather than silently emitting incomplete structure. It validates the whole workspace cut before selecting roots. Historical and current reads stay synchronous. This change itself still needs independent review; notably it does not prove that every cut's affected-root vector is complete.
+SQLite is authoritative. Configured Redis caches complete structural snapshots and per-root/node structures scoped by incarnation/workspace; Lua atomically publishes and fences older revisions. Latest validates cached head against SQLite; pinned reads and cache misses fall back to SQLite. Committed mutations attempt projection after commit without changing the mutation outcome if projection is unavailable. `krebs authority project --rebuild --json` rebuilds from retained SQLite, without provider replay. Snapshot return remains synchronous.
 
-## Acceptance mapping
+## Acceptance evidence and limitations
 
-1. Pinned/latest SQLite behavior existed and V11, V02 and V26 passed in the authority suite. New malformed/orphan regressions passed. Branch selection still returns the root as existing r3 snapshot specifies. Redis reads are **not implemented**.
-2. Structural corruption tests cover absent edge/parent, cycles, root mismatch, absent requested identity and invalid JSON. Full cut/root-vector validation and projector concurrency are **not implemented**.
-3. Redis projection is **not implemented**; overlay exclusion is therefore not established.
-4. Projection invalidation of create/tombstone/reparent/root changes and identity aliases is **not implemented**. Existing authority alias revisions are exercised in `lineage.test.mjs`.
-5. Redis loss/rebuild and `krebs authority project --rebuild` are **not implemented**.
-6. Existing authority suite tests isolated initialization and enrollment using `makeAuthority` but no new production-shaped UUID/Flume init regression was added. Production was not initialized.
-7. No Redis benchmark or Pilot composition seam was implemented or measured. No p95 or zero-Plane benchmark claim is made; tests for this partial change never invoke Plane. Pilot source was not yet analyzed sufficiently to claim composition compatibility.
-8. Existing authority pinned/latest, mutation concurrency, restore and alias tests passed; Redis-specific tests remain absent.
+1. Pinned/latest and root/ticket selection: existing V02, V11, V26 and projection tests compare pinned and latest SQLite/Redis results. Selection follows existing r3 snapshot API semantics (ticket selects its root).
+2. Cut validation checks contiguous cuts, complete history/alias-affected root vectors, root revisions and structural integrity; tests deliberately corrupt vectors, version increments and orphan/cycle/edge structure. Racing projector test fences an old publish after the newer one. Unknown/pending is not presented as complete.
+3. Snapshot and node/root caches contain structural identity, aliases, edges, evidence, revisions and history; no provider content/state/estimate/spend. Test composes a fake provider batch separately and verifies its title is absent from the cached document.
+4. Tests exercise create, reparent across roots, tombstone, claim/release and alias transfers. Alias transfer on create now advances the old owner's root as well as the new root; overlays have no authority mutation path. Projector currently rewrites the full workspace rather than incrementally projecting only affected roots.
+5. Exact-key removal simulates Redis loss; cold latest read and idempotent rebuild recover from SQLite, without provider replay. Missing redis-cli and malformed cached payload fall back to SQLite; CLI rebuild was exercised on isolated stores.
+6. An isolated test initializes `plane:<workspace_uuid>`, `operator_member_uuids`, and `agent_identities`, then commits using an enrolled identity. It uses test bindings, not actual Flume production bindings; parent owns production input verification and initialization.
+7. The existing exported `snapshot` API is the Krebs-side synchronous composition seam. A fixture batches fake provider fields only after a complete snapshot, pins incarnation/revision, demonstrates the old cut after a subsequent change, and confirms overlay exclusion from Redis. This is **not** Pilot runtime integration or a real Plane/Pilot composition measurement. Pilot's planning contract (canonical checkout `c95dc29842b596f50f294687ece5beeab1bcf17f`, `pilot/_bmad-output/planning-artifacts/i19-provider-lineage/CONTRACT.md` §4) assigns batching and spend overlay to Pilot; no peer code was changed. End-to-end 200 ms remains unmeasured and owner-dependent.
+8. Full test outcomes follow. Independent spec/code review and production initialization are still required. Redis calls spawn `redis-cli`, full-workspace rebuild scans its scoped namespace inside a Lua script and synchronous mutations attempt it; large workspace latency/blocking and operational limits were not benchmarked. Redis is optional, not an authority; digest checks accidental cache corruption, not hostile tampering.
 
-## Actual checks
+## Verified runs
 
-Run in the assigned worktree's `krebs/` with `TMPDIR=/home/delorenj/.hermes/profiles/33god-pm/cache/scratch` (inherited).
+From this worktree's `krebs/`, designated scratch TMPDIR inherited:
 
-- `node --no-warnings --test test/authority/snapshot-integrity.test.mjs test/authority/lineage.test.mjs`: exit 0; 18 passed, 0 failed, 0 cancelled.
-- `node --no-warnings --test test/authority/*.test.mjs`: exit 0; 54 passed, 0 failed, 0 cancelled.
-- `KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot npm test`: exit 1; 179 tests, 140 passed, 39 failed, 0 cancelled. Many failures report absent worktree Bloodbank `dist/fleet.js`; `watch` also reports missing `yaml`; several delivery tests have separate assertion failures and were not diagnosed. Full output was saved by the runtime at `/home/delorenj/.hermes/profiles/33god-pm/cache/terminal-output/out-1798132442-4902-a3f0.log`.
-- `git diff --check`: exit 0 before final report.
-
-## Next runnable step
-
-Continue from this branch, not shared main: `cd /home/delorenj/code/33GOD/.worktrees/33GOD-204-lineage-projection/krebs && node --no-warnings --test test/authority/*.test.mjs`. Implement and test ordered, concurrency-fenced r3 Redis projection and CLI using a disposable Redis server bound to a randomized non-6379 port; verify complete root vectors and cut integrity before caching; add explicit initialization and 200-node benchmark tests; inspect the actual Pilot composition source read-only. Resolve missing Bloodbank test dependencies in an isolated fixture or documented configured path, then rerun the full gate and independently review the full candidate. Do not treat this checkpoint as an acceptance handoff.
+- `node --no-warnings --test test/authority/*.test.mjs`: exit 0, 67 passed, 0 failed, 0 cancelled, 0 skipped.
+- `KREBS_PILOT_DIR=/home/delorenj/code/33GOD/pilot KREBS_BLOODBANK_N8N_DIR=/home/delorenj/code/33GOD/bloodbank/integrations/n8n-nodes-bloodbank npm test`: exit 0, 409 passed, 0 failed, 0 cancelled, 0 skipped. Canonical read-only import checkout heads: Pilot `c95dc29842b596f50f294687ece5beeab1bcf17f`; Bloodbank `c27dc63daf572208df4dcc8cee007f0d76209351`. No gitlinks changed.
+- Authority run's actual disposable Redis warm 200-node structural samples (milliseconds, 40 calls): `[6.935,6.304,6.748,5.872,7.201,6.367,5.725,9.327,6.087,5.471,7.152,6.252,6.384,6.321,6.248,5.934,5.55,6.183,5.942,6.066,5.598,6.467,5.948,5.842,6.196,6.111,6.645,6.465,5.648,5.596,5.483,6.181,5.559,5.733,5.429,5.879,6.396,5.894,5.423,5.757]`; nearest-rank p95 **7.152 ms**; instrumented global `fetch` calls **0**, Redis port 35669. This proves no `fetch` calls in the test, not a general network trace. Timing includes the synchronous redis-cli subprocess and SQLite head read, not Pilot overlays.
+- `git diff --check`: exit 0 before the final report update. Earlier full suite failed with absent dependency paths (140 pass/39 fail); the explicit dependency paths above resolved the suite without changes to dependency checkouts.

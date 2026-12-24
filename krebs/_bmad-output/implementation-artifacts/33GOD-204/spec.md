@@ -48,11 +48,11 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `krebs/lineage/read.mjs` -- validate structure and preserve complete cut semantics.
-- [ ] `krebs/lineage/` -- implement Redis projection, ordered rebuild and compatible reads.
-- [ ] `krebs/lineage/cli.mjs`, `krebs/krebs.usage.kdl` -- expose project rebuild and status.
-- [ ] `krebs/test/authority/` -- exercise matrix, concurrency, initialization, rebuild and latency with disposable Redis.
-- [ ] `krebs/_bmad-output/implementation-artifacts/33GOD-204/` -- durable actual evidence and Pilot composition seam.
+- [x] `krebs/lineage/read.mjs` -- validate structure and preserve complete cut semantics.
+- [x] `krebs/lineage/` -- implement Redis projection, ordered rebuild and compatible reads.
+- [x] `krebs/lineage/cli.mjs`, `krebs/krebs.usage.kdl` -- expose project rebuild.
+- [x] `krebs/test/authority/` -- exercise matrix, concurrency, initialization, rebuild and latency with disposable Redis.
+- [x] `krebs/_bmad-output/implementation-artifacts/33GOD-204/` -- durable actual evidence and Pilot composition seam.
 
 **Acceptance Criteria:**
 - Given retained cuts, when reading pinned/latest, then all returned roots and member history correspond to one complete cut and unresolved structure stops explicitly.
