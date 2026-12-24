@@ -110,6 +110,18 @@ cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON
         flag --rebuild help="Rebuild the current projection"
         flag --json help="Machine-readable (always on)"
     }
+    cmd submit help="Consume a certified native prompt and qualified initial binding candidates" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd bind help="Append a revisioned session binding assertion" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd binding help="Resolve a binding by certified turn and optional binding revision" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd observe-turn help="Record a certified native prompt turn" {
+        flag --json help="Machine-readable (always on)"
+    }
     cmd publish help="Send unpublished outbox rows through bb emit --strict --ack under the publisher lease" {
         flag --json help="Machine-readable (always on)"
     }
