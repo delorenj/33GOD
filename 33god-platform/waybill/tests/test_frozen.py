@@ -88,6 +88,25 @@ class FrozenVectors(unittest.TestCase):
                                     ({'pointer': '/missing'}, 'missing')]:
             self.assertEqual(f.verify_coordinate(m, item, {**coord, **replacement})['status'], status)
 
+    def test_coordinate_pointer_unicode_and_byte_boundaries(self):
+        case = next(c for c in VECTORS if c['id'] == 'coordinate-present-null')
+        manifest, item, coord = case['manifest_utf8'].encode(), case['item_utf8'].encode(), case['coordinate']
+        limit = f.LIMITS['decoded_string_or_key_utf8_bytes']
+        checks = [('', 'present-value'), (coord['pointer'], 'present-null'),
+                  ('/no-such-field', 'missing'), ('not-a-pointer', 'invalid-pointer'),
+                  ('/missing/~2', 'invalid-pointer'),
+                  ('/' + 'a' * (limit - 1), 'missing'),
+                  ('/' + 'é' * ((limit - 1) // 2) + 'a', 'missing'),
+                  ('/' + 'a' * limit, 'invalid_coordinate'),
+                  ('/' + 'é' * (limit // 2), 'invalid_coordinate'),
+                  ('/\ud800', 'invalid_coordinate'), ('/\udfff', 'invalid_coordinate')]
+        for path, expected in checks:
+            with self.subTest(expected=expected, length=len(path)):
+                self.assertEqual(f.verify_coordinate(manifest, item, {**coord, 'pointer': path})['status'], expected)
+                if expected == 'invalid_coordinate':
+                    self.assertEqual(f.pointer({}, path), {'status': expected})
+                    self.assertEqual(f.verify_coordinate(b'bad', item, {**coord, 'pointer': path}), {'status': expected})
+
     def test_arrival_occurrence_and_immutable_source(self):
         case = next(c for c in VECTORS if c['id'] == 'coordinate-present-null')
         manifest = json.loads(case['manifest_utf8'])

@@ -349,8 +349,26 @@ def _item(raw):
     return item
 
 
+def _valid_pointer_text(path):
+    """Check Unicode scalar validity and the decoded UTF-8 byte cap before parsing."""
+    limit = LIMITS['decoded_string_or_key_utf8_bytes']
+    if not isinstance(path, str) or len(path) > limit:
+        return False
+    size = 0
+    for char in path:
+        cp = ord(char)
+        if 0xD800 <= cp <= 0xDFFF:
+            return False
+        size += 1 if cp < 0x80 else 2 if cp < 0x800 else 3 if cp < 0x10000 else 4
+        if size > limit:
+            return False
+    return True
+
+
 def pointer(value, path):
-    if not isinstance(path, str) or (path and not path.startswith('/')) or re.search(r'~(?![01])', path):
+    if not _valid_pointer_text(path):
+        return {'status': 'invalid_coordinate'}
+    if (path and not path.startswith('/')) or re.search(r'~(?![01])', path):
         return {'status': 'invalid-pointer'}
     parts = [] if not path else [s.replace('~1', '/').replace('~0', '~') for s in path[1:].split('/')]
     for part in parts:
@@ -372,7 +390,7 @@ def pointer(value, path):
 
 
 def verify_coordinate(manifest_bytes, item_bytes, coord):
-    if not _shape(coord, 'manifest_sha256 source_namespace event_id item_sha256 pointer') or not _hash(coord['manifest_sha256']) or not _uuid(coord['source_namespace']) or not _uuid(coord['event_id']) or not _hash(coord['item_sha256']) or not isinstance(coord['pointer'], str):
+    if not _shape(coord, 'manifest_sha256 source_namespace event_id item_sha256 pointer') or not _hash(coord['manifest_sha256']) or not _uuid(coord['source_namespace']) or not _uuid(coord['event_id']) or not _hash(coord['item_sha256']) or not _valid_pointer_text(coord['pointer']):
         return {'status': 'invalid_coordinate'}
     if not isinstance(manifest_bytes, bytes) or len(manifest_bytes) > 4194304:
         return {'status': 'invalid_manifest'}

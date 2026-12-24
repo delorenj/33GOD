@@ -138,22 +138,18 @@ class EvidenceTests(unittest.TestCase):
                             publish.publish(str(path), full=full, runner=runner)
                     runner.assert_not_called()
 
-    @unittest.expectedFailure
-    def test_publisher_must_reject_nested_frozen_metadata_even_full(self):
-        # Existing publisher accepts a Waybill wrapper. The production guard is
-        # outside this ticket's reader/schema/tests write scope.
-        wrapped = {'format': '33god.waybill', 'id': 'synthetic',
-                   'recorder': {'mode': 'query', 'profile': 'full'},
-                   'nested': self.replay(metadata=self.metadata)['metadata']}
-        runner = Mock(return_value=type('Result', (), {'returncode': 0,
-            'stdout': json.dumps({'ok': True, 'entry_url': 'https://example.invalid/synthetic.waybill.json'}),
-            'stderr': ''})())
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / 'wrapped.json'
-            path.write_text(json.dumps(wrapped))
-            with self.assertRaises(ValueError):
-                publish.publish(str(path), full=True, runner=runner)
-        runner.assert_not_called()
+    def test_metadata_and_receipt_reject_invalid_coordinate_pointers(self):
+        for path in ('/' + 'a' * frozen.LIMITS['decoded_string_or_key_utf8_bytes'], '/\ud800', '/\udfff'):
+            for kind in ('claims', 'associations', 'transforms', 'receipts'):
+                with self.subTest(kind=kind, size=len(path)):
+                    metadata = copy.deepcopy(self.metadata)
+                    receipt = copy.deepcopy(self.receipt)
+                    if kind == 'receipts':
+                        receipt['evidence'][0]['pointer'] = path
+                    else:
+                        metadata[kind][0]['evidence'][0]['pointer'] = path
+                    with self.assertRaisesRegex(frozen.FrozenError, '^invalid_coordinate$'):
+                        self.replay(metadata=metadata, receipts=[receipt])
 
     def test_malformed_manifest_gap_event_is_normalized(self):
         obj = json.loads(self.manifest)

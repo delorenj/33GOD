@@ -77,6 +77,21 @@ def _json_bytes(value):
     return raw
 
 
+def _preflight_coordinates(rows):
+    """Reject malformed pointer strings before metadata JSON serialization."""
+    if not isinstance(rows, (list, tuple)) or len(rows) > 10000:
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        coords = row.get('evidence')
+        if not isinstance(coords, list) or len(coords) > 10000:
+            continue
+        for coord in coords:
+            if isinstance(coord, dict) and 'pointer' in coord and not F._valid_pointer_text(coord['pointer']):
+                raise F.FrozenError('invalid_coordinate')
+
+
 def _coords(view, coords, *, missing=False):
     if not isinstance(coords, list) or len(coords) > 10000:
         raise F.FrozenError('invalid_metadata')
@@ -156,6 +171,10 @@ def attach(view, *, metadata=None, receipts=(), receipt_verifier=None, authority
     # Validate size and JSON-safe shape before copying caller-owned data.
     if metadata is None:
         metadata = {'version': VERSION, 'claims': [], 'associations': [], 'transforms': []}
+    if isinstance(metadata, dict):
+        for key in ('claims', 'associations', 'transforms'):
+            _preflight_coordinates(metadata.get(key))
+    _preflight_coordinates(receipts)
     _json_bytes(metadata)
     if not F._shape(metadata, 'version claims associations transforms') or metadata['version'] != VERSION:
         raise F.FrozenError('invalid_metadata')
