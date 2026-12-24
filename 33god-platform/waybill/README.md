@@ -12,6 +12,12 @@ Full contract: [SPEC.md](SPEC.md). JSON Schema: [schema/waybill.v1.schema.json](
 
 Stdlib only (plus `nats-py` for `record`). The launcher picks ONE interpreter for every subcommand: `$WAYBILL_PYTHON`, else the first of mise 3.14 / `command -v python3` / `/usr/bin/python3` that can import `nats`, else `/usr/bin/python3` with a warning.
 
+## Frozen archive input (local Python reader)
+
+`waybill.query.replay_frozen(manifest_bytes, manifest_sha256, item_frames)` validates an already supplied `candystore.snapshot-json.v1` cs-r2 bundle. Pass canonical bytes in manifest arrival order; the returned view retains exact item bytes, root coordinates, both occurrence and arrival order, explicit source gaps, and unknown custody/outcome/authority. Use `waybill.frozen.verify_coordinate(manifest_bytes, item_bytes, coordinate)` for a field pointer. These APIs never query or freeze the archive, fetch a latest authority cut, or prove that any source assertion is true. Invalid, unsupported, noncanonical or incomplete input raises `FrozenError`; no partial result is returned.
+
+**Restricted local data:** the view contains real source bytes and hashes and is not a `33god.waybill` document; do not pass it to `publish` or serialize it for public distribution. Existing Waybill public scrubbing, clipping, and profiles are not a safe transformation for frozen evidence. No derived public replay or claim-specific receipt interpretation is provided. Authenticated provider readback, expiry enforcement, owner custody, timeout-fenced materialization, and pinned Krebs authority lookup remain unsupported. See [the source map](docs/i20-source-map.md#cs-r2-offline-consumer) for the precise boundary.
+
 ## Install
 
 ```bash

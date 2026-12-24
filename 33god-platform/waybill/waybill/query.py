@@ -231,6 +231,18 @@ FAILED_SQL = (
 WORKER_SQL = "case when starts_with(type, 'bloodbank.cron.candybar.') then data->>'name' end"
 
 
+# ---------------------------------------------------------------- frozen archive reader
+
+def replay_frozen(manifest_bytes: bytes, manifest_sha256: str, item_frames):
+    """Replay supplied cs-r2 bytes without invoking the live query or profile path.
+
+    The result is restricted local evidence, not a publishable waybill. The
+    frozen reader never selects, fetches, materializes, or replaces a snapshot.
+    """
+    from .frozen import replay
+    return replay(manifest_bytes, manifest_sha256, item_frames)
+
+
 # ---------------------------------------------------------------- the read seam
 
 @dataclass
