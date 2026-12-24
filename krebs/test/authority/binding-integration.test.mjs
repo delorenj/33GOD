@@ -25,7 +25,7 @@ test('SQLite V14 V15 V16 V17 V18 V34: replay, CAS, turn order and retained histo
  assert.equal(binding({binding_key:r.binding_key,turn:6,as_of_binding_rev:2},opts).ticket_key,T('b'));
  const child='claude:child:987:654';
  assert.equal(bind(req(a,{binding_key:child,source:'explicit',ticket_key:T('b'),from_turn:3,evidence:agentEvidence({certified:true,independent_child:true})}),opts).outcome,'committed');
- assert.equal(bind(req(a,{binding_key:child,source:'inherited',predecessor_rev:1,parent_binding_key:r.binding_key,evidence:agentEvidence({certified:true,verified_parent_edge:true,parent_turn:5})}),opts).outcome,'committed');
+ assert.equal(bind(req(a,{binding_key:child,source:'inherited',predecessor_rev:1,parent_binding_key:r.binding_key,to_turn:4,evidence:agentEvidence({certified:true,verified_parent_edge:true,parent_turn:5,parent_binding_rev:3,child_from_turn:1,child_to_turn:4})}),opts).outcome,'committed');
  for(let n=1;n<=3;n++) assert.equal(observeTurn(req(a,{binding_key:child,turn_seq:n}),opts).outcome,'ok');
  assert.equal(binding({binding_key:child,turn:2},opts).ticket_key,T('a')); assert.equal(binding({binding_key:child,turn:3},opts).ticket_key,T('b'));
  const late='codex:late:55:66'; bind(req(a,{binding_key:late}),opts);
@@ -64,6 +64,21 @@ test('real CLI submit replays the retained initial request across processes',()=
  const changed=run({...s,candidates:{match:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}}}); assert.equal(changed.status,3,changed.stdout+changed.stderr);
 });
 
+test('CLI late repair and verified pre-existing child requests survive process boundaries',()=>{
+ const a=fixture(), r=req(a), child='codex:cli-child:55:66'; const env={...process.env,KREBS_AUTHORITY_PUBLISH:'0',KREBS_AUTHORITY_MACHINE_ID_FILE:`${a.dir}/machine`,KREBS_AUTHORITY_REGISTRY:`${a.dir}/registry`};
+ fs.writeFileSync(env.KREBS_AUTHORITY_MACHINE_ID_FILE,'host-big-chungus'); fs.writeFileSync(env.KREBS_AUTHORITY_REGISTRY,'agents:\n  grolf:\n');
+ const run=(verb,body)=>{const p=spawnSync(process.execPath,['--no-warnings','bin/krebs.mjs','authority',verb,'--db',a.dbPath,'--json'],{cwd:new URL('../../',import.meta.url),env,input:JSON.stringify(body),encoding:'utf8'}); assert.equal(p.status,0,p.stdout+p.stderr); return JSON.parse(p.stdout);};
+ const initial={...r,prompt_id:'cli-first',turn_seq:1,evidence:agentEvidence({certified:true,ref:'cli-prompt'}),candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
+ assert.equal(run('submit',initial).outcome,'committed');
+ const edge={edge_id:'cli-edge',binding_key:child,from_turn:1,to_turn:3,parent_turn:1,parent_binding_rev:1,evidence:agentEvidence({certified:true,verified_parent_edge:true}),requests:[{request_id:'existing',turn_seq:1}]};
+ const next={...initial,prompt_id:'cli-next',turn_seq:2,evidence:agentEvidence({certified:true}),children:[edge]};
+ assert.equal(run('submit',next).children[0].requests[0].request_id,'existing');
+ const late={...initial,kind:'late_first_turn',late_evidence_id:'cli-late',candidates:{explicit:{ticket_key:T('b'),evidence:agentEvidence({certified:true,ref:'cli-late'})}}};
+ assert.equal(run('submit',late).result.binding_rev,2); assert.equal(run('submit',late).result.binding_rev,2);
+ assert.equal(run('binding',{binding_key:r.binding_key,turn:1}).ticket_key,T('b')); assert.equal(run('binding',{binding_key:r.binding_key,turn:2}).ticket_key,T('a')); assert.equal(run('binding',{binding_key:r.binding_key,turn:1,as_of_binding_rev:1}).ticket_key,T('a'));
+ assert.equal(run('observe-turn',{...r,binding_key:child,turn_seq:1}).outcome,'ok'); assert.equal(run('binding',{binding_key:child,turn:1}).ticket_key,T('a'));
+});
+
 test('review regressions: provenance, turn conflict, backdating, future and prompt submission',()=>{
  const a=fixture(), r=req(a), opts=a.opts;
  const s={...r,prompt_id:'p1',turn_seq:1,candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
@@ -77,6 +92,40 @@ test('review regressions: provenance, turn conflict, backdating, future and prom
  assert.equal(bind(req(a,{binding_key:'hermes:dispatch:1:2',source:'dispatch',evidence:agentEvidence({certified:true,verified:false,held:false})}),opts).reason,'dispatch_or_claim_unverified');
  assert.equal(bind(req(a,{binding_key:'hermes:child:1:2',source:'inherited',parent_binding_key:'missing',evidence:agentEvidence({certified:true,verified_parent_edge:true})}),opts).reason,'parent_edge_unverified');
  assert.equal(submit({...s,binding_key:'unsupported:x'},opts).outcome,'open');
+});
+
+test('submit late evidence preserves prompt fact, subsequent turns and pinned revision',()=>{
+ const a=fixture(), opts=a.opts, r=req(a), prompt=agentEvidence({certified:true,ref:'prompt-1'});
+ const initial={...r,prompt_id:'p1',turn_seq:1,evidence:prompt,candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
+ assert.equal(submit(initial,opts).result.binding_rev,1);
+ for(let n=2;n<=6;n++) assert.equal(submit({...initial,prompt_id:`p${n}`,turn_seq:n,evidence:agentEvidence({certified:true}),candidates:{}},opts).action,'unchanged');
+ const late={...initial,kind:'late_first_turn',late_evidence_id:'late-evidence-1',candidates:{explicit:{ticket_key:T('b'),evidence:agentEvidence({certified:true,ref:'late-evidence-1'})}}};
+ const result=submit(late,opts); assert.equal(result.result.binding_rev,2); assert.deepEqual(submit(late,opts),result);
+ assert.equal(submit({...late,prompt_id:'another-prompt'},opts).reason,'prompt_identity_conflict');
+ assert.equal(submit({...late,candidates:{explicit:{...late.candidates.explicit,ticket_key:T('a')}}},opts).reason,'submission_payload_changed');
+ assert.equal(binding({binding_key:r.binding_key,turn:1},opts).ticket_key,T('b'));
+ assert.equal(binding({binding_key:r.binding_key,turn:1,as_of_binding_rev:1},opts).ticket_key,T('a'));
+ assert.equal(binding({binding_key:r.binding_key,turn:6},opts).ticket_key,T('a'));
+ assert.equal(submit({...late,late_evidence_id:'prompt-1'},opts).outcome,'open');
+});
+
+test('verified child interval and pre-existing requests preserve independent child and lifecycle state',()=>{
+ const a=fixture(), opts=a.opts, r=req(a), child='claude:child-submit:987:654';
+ const initial={...r,prompt_id:'p1',turn_seq:1,evidence:agentEvidence({certified:true}),candidates:{match:{ticket_key:T('a'),evidence:agentEvidence({certified:true})}}};
+ assert.equal(submit(initial,opts).outcome,'committed');
+ assert.equal(bind(req(a,{binding_key:child,source:'explicit',ticket_key:T('b'),from_turn:3,evidence:agentEvidence({certified:true,independent_child:true})}),opts).outcome,'committed');
+ const edge={edge_id:'edge-1',binding_key:child,from_turn:1,to_turn:4,parent_turn:1,parent_binding_rev:1,evidence:agentEvidence({certified:true,verified_parent_edge:true}),requests:[{request_id:'old-child-request',turn_seq:2}]};
+ const follow={...initial,prompt_id:'p2',turn_seq:2,evidence:agentEvidence({certified:true}),candidates:{explicit:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}},children:[edge]};
+ const out=submit(follow,opts); assert.equal(out.action,'unchanged'); assert.equal(out.children[0].outcome,'committed'); assert.deepEqual(out.children[0].requests,edge.requests);
+ assert.deepEqual(submit(follow,opts),out);
+ for(let n=1;n<=4;n++) assert.equal(observeTurn(req(a,{binding_key:child,turn_seq:n}),opts).outcome,'ok');
+ assert.equal(binding({binding_key:child,turn:2},opts).ticket_key,T('a')); assert.equal(binding({binding_key:child,turn:3},opts).ticket_key,T('b'));
+ assert.equal(binding({binding_key:child,turn:4},opts).ticket_key,T('b'));
+ for(const kind of ['resume','compaction','closed']) assert.equal(submit({...initial,kind},opts).binding.ticket_key,T('a'));
+ const other={...initial,binding_key:'hermes:other-session:999:123',prompt_id:'other',cwd:'/same/path',candidates:{explicit:{ticket_key:T('b'),evidence:agentEvidence({certified:true})}}};
+ assert.equal(submit(other,opts).outcome,'committed'); assert.equal(binding({binding_key:other.binding_key,turn:1},opts).ticket_key,T('b')); assert.equal(binding({binding_key:r.binding_key,turn:1},opts).ticket_key,T('a'));
+ const unverified=submit({...follow,prompt_id:'p3',turn_seq:3,evidence:agentEvidence({certified:true}),children:[{...edge,edge_id:'bad',evidence:{...edge.evidence,verified_parent_edge:false}}]},opts);
+ assert.equal(unverified.children[0].reason,'uncertified_child_edge');
 });
 
 test('intake serializes in-flight provider and recovers stale revision',async()=>{

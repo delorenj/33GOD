@@ -86,7 +86,7 @@ export function bindDetailed(req,opts={}) {
     let turn; try {turn=db.prepare('SELECT * FROM binding_turn_fact WHERE binding_key=? AND incarnation=? ORDER BY turn_seq DESC LIMIT 1').get(req.binding_key,ctx.incarnation);} catch {}
     if (['dispatch','claim'].includes(req.source) && (req.evidence.verified!==true || req.evidence.held!==true)) return refuse('dispatch_or_claim_unverified');
     if(req.source==='inherited') {
-      if(!parseBindingKey(req.parent_binding_key) || req.evidence.verified_parent_edge!==true || !positive(req.evidence.parent_turn)) return refuse('parent_edge_unverified');
+      if(!parseBindingKey(req.parent_binding_key) || req.parent_binding_key===req.binding_key || req.evidence.verified_parent_edge!==true || !positive(req.evidence.parent_turn) || !positive(req.evidence.parent_binding_rev) || req.evidence.child_from_turn!==req.from_turn || req.evidence.child_to_turn!==req.to_turn || !positive(req.to_turn)) return refuse('parent_edge_unverified');
       const parentRows=db.prepare('SELECT * FROM binding WHERE binding_key=? ORDER BY binding_rev').all(req.parent_binding_key).map(r=>({...r,evidence:JSON.parse(r.evidence)}));
       if(!parentRows.length || parentRows.some(r=>r.workspace_key!==req.workspace_key)) return refuse('parent_binding_unavailable');
       let observed; try { observed=db.prepare('SELECT 1 FROM binding_turn_fact WHERE binding_key=? AND incarnation=? AND turn_seq=?').get(req.parent_binding_key,ctx.incarnation,req.evidence.parent_turn); } catch {}
@@ -112,6 +112,24 @@ export function bindDetailed(req,opts={}) {
     db.prepare('INSERT INTO outbox(event_id,type,subject,ordering_key,payload,workspace_key,revision) VALUES (?,?,?,?,?,?,?)').run(event_id,type,subject,ordering_key,JSON.stringify(payload),req.workspace_key,head.revision);
     opts.hooks?.beforeCommit?.();
     return {response,committed:true};
+  }));
+}
+// Bind the owner's stable prompt identity to the already observed turn fact.
+export function retainPromptIdentity(req, opts={}) {
+  const problem=validateBase(req); if(problem) return bad(problem);
+  if(typeof req.prompt_id!=='string' || !req.prompt_id || !positive(req.turn_seq)) return bad('invalid_prompt_identity');
+  return withDb(opts,(db,ctx)=>transaction(db,()=>{
+    if(req.incarnation!==ctx.incarnation) return unknown('wrong_incarnation');
+    const why=checkPrincipal(req,ctx); if(why) return {outcome:'refused',reason:why};
+    db.exec('CREATE TABLE IF NOT EXISTS binding_prompt_identity (binding_key TEXT NOT NULL, incarnation TEXT NOT NULL, turn_seq INTEGER NOT NULL, prompt_id TEXT NOT NULL, workspace_key TEXT NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(binding_key,incarnation,turn_seq), UNIQUE(binding_key,incarnation,prompt_id))');
+    const fact=db.prepare('SELECT * FROM binding_turn_fact WHERE binding_key=? AND incarnation=? AND turn_seq=?').get(req.binding_key,ctx.incarnation,req.turn_seq);
+    const evidence=canonicalJson(req.evidence);
+    if(!fact || fact.workspace_key!==req.workspace_key || fact.evidence!==evidence) return unknown('prompt_fact_unavailable');
+    const old=db.prepare('SELECT * FROM binding_prompt_identity WHERE binding_key=? AND incarnation=? AND (turn_seq=? OR prompt_id=?)').get(req.binding_key,ctx.incarnation,req.turn_seq,req.prompt_id);
+    if(old) return old.turn_seq===req.turn_seq && old.prompt_id===req.prompt_id && old.workspace_key===req.workspace_key && old.evidence===evidence ? {outcome:'ok'} : {outcome:'conflict',reason:'prompt_identity_conflict'};
+    if(req.require_existing) return unknown('original_prompt_identity_unavailable');
+    db.prepare('INSERT INTO binding_prompt_identity VALUES (?,?,?,?,?,?)').run(req.binding_key,ctx.incarnation,req.turn_seq,req.prompt_id,req.workspace_key,evidence);
+    return {outcome:'ok'};
   }));
 }
 // Atomically retain the payload and exact prepared bind before invoking the authority.
