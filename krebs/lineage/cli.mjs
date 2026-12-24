@@ -91,6 +91,9 @@ export async function authorityMain(args, { env = process.env, stdout = process.
     } else {
       response = await fn(req, opts);
     }
+    if (verb === "submit" && response?.outcome === "open" && response.warning) {
+      try { stderr.write(`krebs authority: warning: ${String(response.warning).replace(/[\r\n]+/g, ' ').slice(0, 300)}\n`); } catch {}
+    }
     stdout.write(JSON.stringify(response) + "\n");
     if (committed && env.KREBS_AUTHORITY_PUBLISH !== "0") {
       try {

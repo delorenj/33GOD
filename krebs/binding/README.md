@@ -36,6 +36,6 @@ The enclosing submission's `binding_key` is the parent. The owner adapter must c
 
 ## Provider intake and events
 
-`intake.mjs` accepts an injected provider adapter. `createOrGet` must use Pilot's durable keyed parentless create; `recoverCreate` and `recoverParent` reconcile the same operation, not an inferred receipt from issue state. No provider implementation is supplied. Provider intake process-death and cross-process concurrency are not established by these binding tests.
+`intake.mjs` accepts an injected provider adapter. `createOrGet` must use Pilot's durable keyed parentless create; `recoverCreate` and `recoverParent` reconcile the same operation, not an inferred receipt from issue state. No provider implementation is supplied. Disposable SQLite tests exercise separate-process in-flight contention, killed owners after accepted create and parent operations, recovery against the same fake-provider journal, replay after head advance, and fencing of a superseded worker. They do not prove a real Pilot provider implementation.
 
 The outbox record follows r3 fields; no live Bloodbank publication or schema validation was attempted.
