@@ -233,14 +233,20 @@ WORKER_SQL = "case when starts_with(type, 'bloodbank.cron.candybar.') then data-
 
 # ---------------------------------------------------------------- frozen archive reader
 
-def replay_frozen(manifest_bytes: bytes, manifest_sha256: str, item_frames):
+def replay_frozen(manifest_bytes: bytes, manifest_sha256: str, item_frames, *, metadata=None,
+                  receipts=(), receipt_verifier=None, authority_pin=None, authority_reader=None,
+                  authority_snapshot=None):
     """Replay supplied cs-r2 bytes without invoking the live query or profile path.
 
     The result is restricted local evidence, not a publishable waybill. The
     frozen reader never selects, fetches, materializes, or replaces a snapshot.
     """
     from .frozen import replay
-    return replay(manifest_bytes, manifest_sha256, item_frames)
+    from .frozen_evidence import attach
+    view = replay(manifest_bytes, manifest_sha256, item_frames)
+    return attach(view, metadata=metadata, receipts=receipts, receipt_verifier=receipt_verifier,
+                  authority_pin=authority_pin, authority_reader=authority_reader,
+                  authority_snapshot=authority_snapshot)
 
 
 # ---------------------------------------------------------------- the read seam

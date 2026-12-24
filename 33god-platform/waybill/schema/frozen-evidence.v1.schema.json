@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://33god.dev/schemas/waybill/frozen-evidence.v1.schema.json",
+  "title": "Restricted frozen evidence metadata v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "claims", "receipts", "associations", "transforms"],
+  "properties": {
+    "version": {"const": "33god.waybill.frozen-evidence/1"},
+    "claims": {"type": "array", "items": {"$ref": "#/$defs/claim"}},
+    "receipts": {"type": "array", "items": {"$ref": "#/$defs/receipt"}},
+    "associations": {"type": "array", "items": {"$ref": "#/$defs/association"}},
+    "transforms": {"type": "array", "items": {"$ref": "#/$defs/transform"}}
+  },
+  "$defs": {
+    "coordinate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["manifest_sha256", "source_namespace", "event_id", "item_sha256", "pointer"],
+      "properties": {"manifest_sha256": {"type":"string", "pattern":"^[0-9a-f]{64}$"}, "item_sha256": {"type":"string", "pattern":"^[0-9a-f]{64}$"}, "source_namespace": {"type":"string", "pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}, "event_id": {"type":"string", "pattern":"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}, "pointer": {"type":"string"}}
+    },
+    "evidence": {"type":"array", "items":{"$ref":"#/$defs/coordinate"}},
+    "receipt": {
+      "type":"object", "additionalProperties":false,
+      "required":["id","revision","actor","claim_id","claim_revision","method","evidence","kind","disposition"],
+      "properties":{"id":{"type":"string","minLength":1},"revision":{"type":"string","minLength":1},"actor":{"type":"string","minLength":1},"claim_id":{"type":"string","minLength":1},"claim_revision":{"type":"string","minLength":1},"method":{"type":"string","minLength":1},"evidence":{"$ref":"#/$defs/evidence"},"kind":{"enum":["independent_receipt","assertion"]},"disposition":{"enum":["verified_binding","unknown"]}}
+    },
+    "claim": {
+      "type":"object", "additionalProperties":false,
+      "required":["id","revision","actor","kind","method","disposition","evidence","outcome","receipts"],
+      "properties":{"id":{"type":"string","minLength":1},"revision":{"type":"string","minLength":1},"actor":{"type":"string","minLength":1},"kind":{"enum":["assertion","observation"]},"method":{"type":"string","minLength":1},"disposition":{"enum":["present","missing","ambiguous","conflicting","unknown"]},"evidence":{"$ref":"#/$defs/evidence"},"outcome":{"enum":["unknown","verified"]},"receipts":{"type":"array","items":{"$ref":"#/$defs/receipt"}}}
+    },
+    "association": {
+      "type":"object", "additionalProperties":false,
+      "required":["id","from_claims","to_claims","method","disposition","evidence"],
+      "properties":{"id":{"type":"string","minLength":1},"from_claims":{"type":"array","items":{"type":"string"}},"to_claims":{"type":"array","items":{"type":"string"}},"method":{"type":"string","minLength":1},"disposition":{"enum":["asserted","observed","inferred","missing","ambiguous","conflicting","unknown"]},"evidence":{"$ref":"#/$defs/evidence"}}
+    },
+    "transform": {
+      "type":"object", "additionalProperties":false,
+      "required":["id","kind","method","evidence","derived_sha256"],
+      "properties":{"id":{"type":"string","minLength":1},"kind":{"enum":["redaction","truncation","withheld"]},"method":{"type":"string","minLength":1},"evidence":{"$ref":"#/$defs/evidence"},"derived_sha256":{"type":["string","null"],"pattern":"^[0-9a-f]{64}$"}}
+    }
+  }
+}

@@ -28,6 +28,26 @@ class FrozenError(ValueError):
     pass
 
 
+LIMITS = {'request_utf8_bytes': 1048576, 'event_ids_count': 10000,
+          'selected_rows_count': 10000, 'item_input_utf8_bytes': 2097152,
+          'total_input_frame_bytes': 134217728, 'input_depth': 64,
+          'item_value_nodes': 65536, 'decoded_string_or_key_utf8_bytes': 1048576,
+          'item_output_utf8_bytes': 1048576, 'total_item_output_utf8_bytes': 67108864,
+          'manifest_output_utf8_bytes': 4194304}
+
+
+def check_limit(metric, value):
+    if metric not in LIMITS or type(value) is not int or value < 0:
+        raise FrozenError('invalid_limit')
+    if value > LIMITS[metric]:
+        raise FrozenError('resource_limit')
+
+
+def gap_key(g):
+    return (g['code'], (g['event_id'] is not None, g['event_id'] or ''),
+            (g['pointer'] is not None, g['pointer'] or ''))
+
+
 @dataclass(frozen=True)
 class Number:
     token: str
@@ -91,17 +111,47 @@ class _Parser:
             self.i += 1
 
     def string(self):
-        try:
-            v, end = scanstring(self.s, self.i + 1, True)
-            b = v.encode('utf-8')
-        except UnicodeEncodeError:
-            raise FrozenError('invalid_unicode') from None
-        except (ValueError, IndexError):
-            raise FrozenError('invalid_json') from None
-        if len(b) > 1048576:
-            raise FrozenError('resource_limit')
-        self.i = end
-        return v
+        # Count decoded UTF-8 bytes before scanstring allocates its result.
+        pos, size = self.i + 1, 0
+        while pos < len(self.s):
+            c = self.s[pos]
+            if c == '"':
+                try:
+                    v, self.i = scanstring(self.s, self.i + 1, True)
+                    return v
+                except (ValueError, IndexError):
+                    raise FrozenError('invalid_json') from None
+            cp = ord(c)
+            if cp < 32:
+                raise FrozenError('invalid_json')
+            if c == '\\':
+                pos += 1
+                if pos >= len(self.s):
+                    raise FrozenError('invalid_json')
+                c = self.s[pos]
+                if c == 'u':
+                    digits = self.s[pos + 1:pos + 5]
+                    if not re.fullmatch(r'[0-9a-fA-F]{4}', digits):
+                        raise FrozenError('invalid_json')
+                    cp = int(digits, 16)
+                    pos += 4
+                    if 0xD800 <= cp <= 0xDBFF:
+                        low = self.s[pos + 3:pos + 7]
+                        if self.s[pos + 1:pos + 3] != '\\u' or not re.fullmatch(r'[0-9a-fA-F]{4}', low) or not 0xDC00 <= int(low, 16) <= 0xDFFF:
+                            raise FrozenError('invalid_unicode')
+                        cp = 0x10000
+                        pos += 6
+                    elif 0xDC00 <= cp <= 0xDFFF:
+                        raise FrozenError('invalid_unicode')
+                elif c in '"\\/bfnrt':
+                    cp = 0
+                else:
+                    raise FrozenError('invalid_json')
+            size += 1 if cp < 0x80 else 2 if cp < 0x800 else 3 if cp < 0x10000 else 4
+            if size > 1048576:
+                raise FrozenError('resource_limit')
+            pos += 1
+        raise FrozenError('invalid_json')
 
     def value(self, depth=0):
         if depth > 64:
@@ -283,10 +333,10 @@ def _manifest(raw):
         raise FrozenError('invalid_manifest')
     expected_global = [{'code': x, 'event_id': None, 'pointer': None} for x in GLOBAL_GAPS]
     for g in gaps:
-        if not _shape(g, 'code event_id pointer') or not isinstance(g['code'], str) or g['pointer'] is not None or (g['code'] not in GLOBAL_GAPS and g['code'] != 'sanitized_known') or (g['code'] in GLOBAL_GAPS and g['event_id'] is not None) or (g['code'] == 'sanitized_known' and g['event_id'] not in seen):
+        if not _shape(g, 'code event_id pointer') or not isinstance(g['code'], str) or g['pointer'] is not None or (g['code'] not in GLOBAL_GAPS and g['code'] != 'sanitized_known') or (g['code'] in GLOBAL_GAPS and g['event_id'] is not None) or (g['code'] == 'sanitized_known' and (not _uuid(g['event_id']) or g['event_id'] not in seen)):
             raise FrozenError('invalid_manifest')
     expected = expected_global + [g for g in gaps if g['code'] == 'sanitized_known']
-    expected.sort(key=lambda g: (g['code'], (g['event_id'] is not None, g['event_id'] or ''), (g['pointer'] is not None, g['pointer'] or '')))
+    expected.sort(key=gap_key)
     if gaps != expected or len({(g['code'], g['event_id'], g['pointer']) for g in gaps}) != len(gaps):
         raise FrozenError('invalid_manifest')
     return m

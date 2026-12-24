@@ -28,17 +28,29 @@ class FrozenVectors(unittest.TestCase):
                 elif op == 'resolve_pointer':
                     self.assertEqual(f.pointer(f.parse(case['source_json_text'].encode()), case['pointer']), case['expected'])
                 elif op == 'sort_gaps':
-                    gaps = sorted(case['gaps'], key=lambda x: (x['code'], (x['event_id'] is not None, x['event_id'] or ''), (x['pointer'] is not None, x['pointer'] or '')))
+                    gaps = sorted(case['gaps'], key=f.gap_key)
                     out = f.canonicalize(json.dumps(gaps).encode())
                     self.assertEqual(out.decode(), case['expected_utf8'])
                     self.assertEqual(f.digest(out), case['sha256'])
                 elif op == 'verify_coordinate':
                     self.assertEqual(f.verify_coordinate(case['manifest_utf8'].encode(), case['item_utf8'].encode(), case['coordinate']), case['expected'])
                 elif op == 'check_limit':
-                    # Metric-only fixture, not evidence that the actual parser is bounded.
-                    self.assertEqual('ok' if case['value'] <= case['limit'] else 'resource_limit', case['expected']['status'])
+                    self.assertEqual(f.LIMITS[case['metric']], case['limit'])
+                    try:
+                        f.check_limit(case['metric'], case['value'])
+                        status = 'ok'
+                    except f.FrozenError as exc:
+                        status = str(exc)
+                    self.assertEqual(status, case['expected']['status'])
                 else:
                     self.fail(op)
+
+    def test_string_preflight_exact_bound_and_surrogates(self):
+        self.assertEqual(len(f.canonicalize(b'"' + b'a' * 1048576 + b'"')), 1048578)
+        for raw, error in [(b'"' + b'\\u0061' * 1048577 + b'"', 'resource_limit'),
+                           (b'"\\ud800"', 'invalid_unicode'), (b'"\\udc00"', 'invalid_unicode')]:
+            with self.subTest(error=error), self.assertRaisesRegex(f.FrozenError, error):
+                f.canonicalize(raw, limit=7000000)
 
     def test_parser_rejects_malformed_and_real_bounds(self):
         for raw, error in [(b'[1,]', 'invalid_json'), (b'{"a":1,}', 'invalid_json'),
