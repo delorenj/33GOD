@@ -1,6 +1,6 @@
 [tasks.test]
-description = "krebs tick unit tests (node:test, fakes only)"
-run = "node --test tick/test/*.test.mjs"
+description = "krebs tick and authority tests (node:test, fakes only)"
+run = "node --no-warnings --test tick/test/*.test.mjs test/authority/*.test.mjs"
 
 [tasks.tick]
 description = "one live krebs tick (what Candybar runs)"

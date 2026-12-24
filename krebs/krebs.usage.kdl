@@ -86,3 +86,37 @@ cmd coverage help="Read-only: does a board (or a repo's linked board) have a Kre
     }
     flag "-h --help" help="Show usage"
 }
+cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON on stdin, response JSON on stdout; exit 0 ok, 3 refused/conflict, 4 unknown, 2 bad request, 1 internal" {
+    flag --db help="Authority store path (default ${KREBS_STATE_DIR:-~/.local/state/krebs}/authority.sqlite3)" {
+        arg <PATH>
+    }
+    flag --json help="Machine-readable (always on)"
+    cmd init help="Create the store or register a workspace; mints a new incarnation after a restore" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd mutate help="One lineage change (create, reparent, root_claim, root_release, tombstone, alias) as one cut; publishes the outbox after a commit" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd operation help="Replay: the exact first response for an operation id, conflict, or unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd close help="Turn an uncertain operation id into a durable closed outcome, or return what already happened" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd snapshot help="The lineage at a workspace revision or latest: complete, pending or unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd publish help="Send unpublished outbox rows through bb emit --strict --ack under the publisher lease" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd backup help="SQLite online backup to {dest}; the copy is marked restore_pending" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd restore help="Restore {from} into place and mint a new incarnation" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd payload-hash help="Print payload_sha256 for a request (canonical JSON without principal)" {
+        flag --json help="Machine-readable (always on)"
+    }
+    flag "-h --help" help="Show usage"
+}

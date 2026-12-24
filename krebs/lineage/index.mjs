@@ -1,0 +1,213 @@
+// krebs/lineage: the lineage authority library (contract krebs-i19-authority/3).
+//
+// Every verb takes the same request object the CLI reads on stdin and returns
+// the same response object the CLI prints. Options (all optional):
+//   dbPath      authority store (default ${KREBS_STATE_DIR:-~/.local/state/krebs}/authority.sqlite3)
+//   env         environment (default process.env)
+//   hostId      this host's id (default /etc/machine-id)
+//   registry    Set of agent ids (default: keys under `agents:` in ~/.hermes/agents-registry.yaml)
+//   identities  {agent_id: plane_member_uuid} enrolled members (default authority-identities.json beside the store)
+//   operators   operator Plane member UUIDs (default authority_meta, then KREBS_OPERATOR_MEMBER_UUIDS)
+//   now         () => Date
+//   hooks       {beforeCommit, afterCommit} test seams for crash vectors
+//
+// Unknown is never "did not happen": an unreachable store, another host, a
+// restored copy waiting for init and a missing operation row all answer unknown.
+
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { BadRequest, mutateInDb, validateMutateRequest } from "./mutate.mjs";
+import { closeInDb, operationInDb, snapshotInDb } from "./read.mjs";
+import { AuthorityUnavailable, backupStore, checkStore, defaultDbPath, getMeta, initStore, openDb, readHostId, restoreStore } from "./store.mjs";
+import { bbEmitter, publishOutbox } from "./publish.mjs";
+import { defaultRegistryPath, loadIdentities, loadRegistryIds } from "./principal.mjs";
+import { WORKSPACE_KEY_RE, payloadSha256 } from "./canonical.mjs";
+
+export { CONTRACT, NS_KREBS, canonicalJson, eventId, payloadSha256, uuid5 } from "./canonical.mjs";
+export { LINEAGE_TYPE, PROVENANCE_TYPE } from "./mutate.mjs";
+export { bbEmitter } from "./publish.mjs";
+
+function resolve(opts = {}) {
+  const env = opts.env ?? process.env;
+  const dbPath = opts.dbPath ?? defaultDbPath(env);
+  return {
+    env,
+    dbPath,
+    nowIso: () => (opts.now ? opts.now() : new Date()).toISOString(),
+    hostId: () => opts.hostId ?? readHostId(env),
+    registry: () => (opts.registry ? new Set(opts.registry) : loadRegistryIds(defaultRegistryPath(env))),
+    identities: () => opts.identities ?? loadIdentities(join(dirname(dbPath), "authority-identities.json")),
+    operators: (db) => {
+      if (opts.operators) return new Set(opts.operators);
+      const stored = getMeta(db, "operator_member_uuids");
+      if (stored) {
+        try {
+          return new Set(JSON.parse(stored));
+        } catch {
+          // fall through
+        }
+      }
+      return new Set(String(env.KREBS_OPERATOR_MEMBER_UUIDS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+    },
+    hooks: opts.hooks,
+  };
+}
+
+function unavailable(err, extra = {}) {
+  if (err instanceof AuthorityUnavailable) return { outcome: "unknown", reason: err.reason, ...extra };
+  throw err;
+}
+
+function badRequest(err) {
+  if (err instanceof BadRequest) return { outcome: "bad_request", reason: err.reason };
+  throw err;
+}
+
+/** Open the store, run the host/incarnation guard, call fn(db, incarnation), close. */
+function withStore(r, fn) {
+  let db;
+  try {
+    db = openDb(r.dbPath);
+    const incarnation = checkStore(db, r.hostId());
+    return fn(db, incarnation);
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // closing
+    }
+  }
+}
+
+export function init(req = {}, opts = {}) {
+  const r = resolve(opts);
+  if (req.workspace_key !== undefined && (typeof req.workspace_key !== "string" || !WORKSPACE_KEY_RE.test(req.workspace_key))) return { outcome: "bad_request", reason: "workspace_key must be plane:<workspace_uuid>" };
+  if (req.operator_member_uuids !== undefined && (!Array.isArray(req.operator_member_uuids) || req.operator_member_uuids.some((u) => typeof u !== "string" || !u))) return { outcome: "bad_request", reason: "operator_member_uuids must be strings" };
+  try {
+    return initStore(r.dbPath, { hostId: r.hostId(), workspaceKey: req.workspace_key, operatorMemberUuids: req.operator_member_uuids, nowIso: r.nowIso() });
+  } catch (err) {
+    return unavailable(err);
+  }
+}
+
+export function mutate(req, opts = {}) {
+  return mutateDetailed(req, opts).response;
+}
+
+/** mutate, also saying whether this call committed a new cut (the CLI publishes after one). */
+export function mutateDetailed(req, opts = {}) {
+  const r = resolve(opts);
+  let hash;
+  try {
+    hash = validateMutateRequest(req);
+  } catch (err) {
+    return { response: badRequest(err) };
+  }
+  try {
+    return withStore(r, (db, incarnation) => mutateInDb(db, req, hash, { incarnation, registry: r.registry(), identities: r.identities(), operators: r.operators(db), nowIso: r.nowIso(), hooks: r.hooks }));
+  } catch (err) {
+    return { response: unavailable(err, { operation_id: req.operation_id }) };
+  }
+}
+
+export function operation(req, opts = {}) {
+  const r = resolve(opts);
+  try {
+    return withStore(r, (db, incarnation) => operationInDb(db, req, { incarnation }));
+  } catch (err) {
+    if (err instanceof BadRequest) return badRequest(err);
+    return unavailable(err, { operation_id: req?.operation_id });
+  }
+}
+
+export function close(req, opts = {}) {
+  const r = resolve(opts);
+  try {
+    return withStore(r, (db, incarnation) => closeInDb(db, req, { incarnation, nowIso: r.nowIso(), hooks: r.hooks }));
+  } catch (err) {
+    if (err instanceof BadRequest) return badRequest(err);
+    return unavailable(err, { operation_id: req?.operation_id });
+  }
+}
+
+export function snapshot(req, opts = {}) {
+  const r = resolve(opts);
+  try {
+    return withStore(r, (db, incarnation) => snapshotInDb(db, req, { incarnation }));
+  } catch (err) {
+    if (err instanceof BadRequest) return badRequest(err);
+    if (err instanceof AuthorityUnavailable) return { status: "unknown", reason: err.reason };
+    throw err;
+  }
+}
+
+/** publish: send unpublished outbox rows (opts.emit, default bb-emit --strict --ack). */
+export async function publish(_req = {}, opts = {}) {
+  const r = resolve(opts);
+  let db;
+  try {
+    db = openDb(r.dbPath);
+    checkStore(db, r.hostId());
+    const out = await publishOutbox(db, { emit: opts.emit ?? bbEmitter(), holder: opts.holder, now: opts.nowMs, leaseMs: opts.leaseMs });
+    return { outcome: "ok", ...out };
+  } catch (err) {
+    return unavailable(err);
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // closing
+    }
+  }
+}
+
+/**
+ * backup {dest} writes one copy. backup {dir, keep?} is the scheduled form: it
+ * writes dir/authority-<UTC stamp>.sqlite3, keeps the newest `keep` (default 14)
+ * and, when no store exists yet, answers ok/skipped so the clock stays green
+ * until the first `init`.
+ */
+export async function backup(req = {}, opts = {}) {
+  const r = resolve(opts);
+  const rotating = typeof req.dir === "string" && req.dir !== "";
+  if (!rotating && (typeof req.dest !== "string" || !req.dest)) return { outcome: "bad_request", reason: "dest or dir is required" };
+  const keep = req.keep === undefined ? 14 : req.keep;
+  if (rotating && (!Number.isInteger(keep) || keep < 1)) return { outcome: "bad_request", reason: "keep must be a positive integer" };
+  if (rotating && !existsSync(r.dbPath)) return { outcome: "ok", skipped: "store_missing", db: r.dbPath };
+  const dest = rotating ? join(req.dir, `authority-${r.nowIso().replace(/[-:]/g, "").replace(/\.\d+/, "")}.sqlite3`) : req.dest;
+  try {
+    const out = await backupStore(r.dbPath, dest, { hostId: r.hostId() });
+    if (!rotating) return out;
+    const copies = readdirSync(req.dir).filter((f) => /^authority-\d{8}T\d{6}Z\.sqlite3$/.test(f)).sort();
+    const pruned = copies.slice(0, Math.max(0, copies.length - keep));
+    for (const f of pruned) rmSync(join(req.dir, f), { force: true });
+    return { ...out, kept: copies.length - pruned.length, pruned };
+  } catch (err) {
+    return unavailable(err);
+  }
+}
+
+export async function restore(req = {}, opts = {}) {
+  const r = resolve(opts);
+  if (typeof req.from !== "string" || !req.from) return { outcome: "bad_request", reason: "from is required" };
+  try {
+    return await restoreStore(r.dbPath, req.from, { hostId: r.hostId(), nowIso: r.nowIso() });
+  } catch (err) {
+    return unavailable(err);
+  }
+}
+
+export function payloadHash(req) {
+  return { payload_sha256: payloadSha256(req) };
+}
+
+/** CLI exit code for a response: 0 ok, 3 refused or conflict, 4 unknown, 2 bad request. */
+export function exitCodeFor(response) {
+  if (!response || typeof response !== "object") return 1;
+  if (response.outcome === "bad_request") return 2;
+  if (response.outcome === "refused" || response.outcome === "conflict") return 3;
+  if (response.outcome === "unknown" || response.status === "unknown") return 4;
+  return 0;
+}
+
+export const VERBS = { init, mutate, operation, close, snapshot, publish, backup, restore, "payload-hash": payloadHash };

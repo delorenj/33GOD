@@ -7,6 +7,7 @@
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
 //   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
 //   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
+//   krebs authority <verb> --json   (I-19 lineage authority; request JSON on stdin)
 //
 // `krebs tick` is the only Todo -> In Progress dispatcher. Candybar runs it
 // (krebs/.candybars/krebs-tick.candybar.toml) as the backstop; `krebs watch`
@@ -34,6 +35,7 @@ import { formatReport } from "../tick/format.mjs";
 import { candystoreClient, candystoreLiveness, candystoreScopeBusy } from "../tick/liveness.mjs";
 import { SPEC_VERSION } from "../tick/lifecycle.mjs";
 import { observationSchema, observationHash, readInventoryInput, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
+import { authorityMain, publishIfPresent } from "../lineage/cli.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -47,6 +49,7 @@ Usage:
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
+  krebs authority init|mutate|operation|close|snapshot|publish|backup|restore|payload-hash --json < request.json
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
@@ -163,6 +166,8 @@ async function tick(flags) {
       return { code: 0, report };
     }
   }
+  // Section 4 of krebs-i19-authority/3: every tick first publishes the lineage outbox (no new clock).
+  if (!dryRun) await publishIfPresent();
   let quiet = [];
   try {
     const client = candystoreClient({ base: candystoreUrl() });
@@ -435,6 +440,7 @@ async function main() {
   }
   const json = argv.includes("--json");
   const [command, ...rest] = argv;
+  if (command === "authority") return authorityMain(rest);
   if (command === "delivery") {
     const [action, ...args] = rest;
     const intakeUsage = `Observation intake (krebs.delivery.observation.v1; never completion authority):
