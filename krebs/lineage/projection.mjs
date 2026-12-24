@@ -1,7 +1,8 @@
 // Redis is an optional, disposable projection of SQLite authority, never a writer.
 // redis-cli keeps the public snapshot API synchronous for existing Node callers.
 import { spawnSync } from "node:child_process";
-import { snapshotInDb, validEvidence } from "./read.mjs";
+import { snapshotInDb } from "./read.mjs";
+import { validEvidence, validOriginEvidence } from "./evidence.mjs";
 import { createHash } from "node:crypto";
 
 const prefix = "krebs:lin:";
@@ -221,9 +222,9 @@ export function readProjection(config, incarnation, ws, head) {
     // Refuse malformed cached trees, including duplicates, broken parents and cycles.
     const seen = new Map();
     for (const root of snap.roots) {
-      if (!root || typeof root.root_key !== "string" || !Number.isInteger(root.root_rev) || !Array.isArray(root.members) || !validEvidence(root.origin_evidence)) return null;
+      if (!root || typeof root.root_key !== "string" || !Number.isInteger(root.root_rev) || !Array.isArray(root.members) || !validOriginEvidence(root.origin, root.origin_evidence)) return null;
       for (const m of root.members) {
-        if (!m || typeof m.ticket_key !== "string" || seen.has(m.ticket_key) || !Array.isArray(m.aliases) || !validEvidence(m.origin_evidence)) return null;
+        if (!m || typeof m.ticket_key !== "string" || seen.has(m.ticket_key) || !Array.isArray(m.aliases) || !validOriginEvidence(m.origin, m.origin_evidence)) return null;
         seen.set(m.ticket_key, { m, root: root.root_key });
       }
     }

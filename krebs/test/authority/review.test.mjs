@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { A, AGENT, HOST, OPERATOR_MEMBER, REGISTRY, T, WS, agentEvidence, countRows, makeAuthority, members, operatorEvidence, withDb } from "./helpers.mjs";
 import { publishOutbox } from "../../lineage/publish.mjs";
+import { originFromActivity } from "../../lineage/reconcile.mjs";
 
 test("enrollment fails closed: an agent with no enrolled Plane identity cannot write", () => {
   const dir = mkdtempSync(join(tmpdir(), "krebs-authority-"));
@@ -38,6 +39,37 @@ test("a human origin is bound to its own evidence: origin_evidence from another 
   assert.deepEqual([r.outcome, r.reason], ["refused", "origin_unverified"]);
   const bad = a.m("create", T("H"), { parent_key: null, ticket: { project_uuid: "p", origin: "human", origin_evidence: "operator said so" }, evidence: operatorEvidence() });
   assert.equal(bad.outcome, "bad_request");
+});
+
+test("create admission shares reader evidence rules, including unknown Plane origin", () => {
+  const a = makeAuthority(); a.create("R");
+  const before = a.snap();
+  for (const origin of ["human", "agent", "crank", "unknown"]) {
+    for (const value of [{}, { source: "plane_activity", actor_member_uuid: OPERATOR_MEMBER }, [], { ...agentEvidence(), observed_at: "" }]) {
+      const req = a.request("create", T(`invalid-${origin}`), { ticket: { project_uuid: "p", origin, origin_evidence: value }, evidence: origin === "human" ? operatorEvidence() : agentEvidence() });
+      const result = A.mutate(req, a.opts);
+      assert.equal(result.outcome, "bad_request", `${origin}: ${JSON.stringify(value)}`);
+      assert.equal(countRows(a.dbPath, "operation", "operation_id = ?", [req.operation_id]), 0);
+      assert.equal(A.storeInfo(a.opts).heads[WS], before.revision);
+      assert.deepEqual(a.snap(), before);
+    }
+  }
+  for (const origin of ["human", "agent"]) {
+    const ev = origin === "human" ? operatorEvidence() : agentEvidence();
+    const result = a.m("create", T(`valid-${origin}`), { ticket: { project_uuid: "p", origin, origin_evidence: ev }, evidence: ev });
+    assert.equal(result.outcome, "committed");
+    assert.equal(a.snap(result.revision).status, "complete");
+    assert.equal(a.snap().status, "complete");
+  }
+  const unknown = originFromActivity([]);
+  assert.deepEqual(unknown, { origin: "unknown", origin_evidence: null });
+  const result = a.m("create", T("unknown"), { ticket: { project_uuid: "p", ...unknown } });
+  assert.equal(result.outcome, "committed");
+  assert.equal(a.snap(result.revision).status, "complete");
+  const node = a.snap().roots.find(root => root.root_key === T("unknown"));
+  assert.equal(node.origin, "unknown");
+  assert.equal(node.origin_evidence, null);
+  assert.equal(node.members[0].origin_evidence, null);
 });
 
 test("evidence without ref or observed_at is refused evidence_incomplete", () => {

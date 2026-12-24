@@ -156,6 +156,16 @@ test("cached malformed evidence is rejected even with matching digest", () => {
   }
 });
 
+test("unknown origin from missing Plane activity stays null through Redis and pinned reads", () => {
+  const a = makeAuthority();
+  const result = a.m("create", T("unknown"), { ticket: { project_uuid: "p", origin: "unknown", origin_evidence: null } });
+  assert.equal(result.outcome, "committed");
+  assert.equal(A.project({}, cacheOpts(a)).outcome, "ok");
+  assert.deepEqual(snapshot(a), a.snap());
+  assert.equal(snapshot(a).roots[0].members[0].origin_evidence, null);
+  assert.equal(A.snapshot({ workspace_key: WS, at: result.revision }, cacheOpts(a)).status, "complete");
+});
+
 test("only affected roots in the committing workspace are rewritten", () => {
   const a = makeAuthority(); a.create("R"); a.create("S"); a.create("U"); a.create("C", "R", { ticket: { aliases: ["shared"] } });
   const other = "plane:other-workspace", otherRoot = `${other}:root`;

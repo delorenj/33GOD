@@ -6,6 +6,7 @@
 
 import { CONTRACT, TICKET_KEY_RE, WORKSPACE_KEY_RE, eventId, isUuid, payloadSha256, workspaceOfTicket } from "./canonical.mjs";
 import { operatorEvidence, principalRefusal, principalString, validPrincipalShape } from "./principal.mjs";
+import { validEvidence, validOriginEvidence } from "./evidence.mjs";
 
 export const KINDS = new Set(["create", "reparent", "root_claim", "root_release", "tombstone", "alias"]);
 export const ORIGINS = new Set(["human", "agent", "crank", "unknown"]);
@@ -59,7 +60,7 @@ export function validateMutateRequest(req) {
   }
   if (req.kind === "alias" && (typeof req.alias !== "string" || !req.alias)) throw new BadRequest("alias kind needs alias");
   if (req.evidence !== undefined && (req.evidence === null || typeof req.evidence !== "object" || Array.isArray(req.evidence))) throw new BadRequest("evidence must be an object");
-  if (req.kind === "create" && req.ticket?.origin_evidence !== undefined && (req.ticket.origin_evidence === null || typeof req.ticket.origin_evidence !== "object")) throw new BadRequest("ticket.origin_evidence must be an object");
+  if (req.kind === "create" && req.ticket?.origin_evidence !== undefined && !validOriginEvidence(req.ticket.origin, req.ticket.origin_evidence)) throw new BadRequest("ticket.origin_evidence must contain source, ref, observed_at and actor_member_uuid, or be null for unknown origin");
   const hash = payloadSha256(req);
   if (req.payload_sha256 !== undefined && req.payload_sha256 !== hash) throw new BadRequest("payload_sha256 does not match the request");
   return hash;
@@ -189,7 +190,7 @@ function planCut(db, req, ctx) {
   const principalWhy = principalRefusal(req.principal, evidence, ctx);
   if (principalWhy) refuse(principalWhy);
   if (!evidence || !evidence.actor_member_uuid || !evidence.source) refuse("evidence_missing_actor");
-  if (typeof evidence.ref !== "string" || !evidence.ref || typeof evidence.observed_at !== "string" || !evidence.observed_at) refuse("evidence_incomplete"); // section 4: {source, ref, observed_at, actor_member_uuid}
+  if (!validEvidence(evidence)) refuse("evidence_incomplete"); // section 4: {source, ref, observed_at, actor_member_uuid}
   const head = db.prepare("SELECT revision FROM workspace_head WHERE workspace_key = ?").get(req.workspace_key);
   if (!head) refuse("unknown_workspace");
   if (head.revision !== req.expected_revision) refuse("stale_revision");
@@ -213,7 +214,7 @@ function planCut(db, req, ctx) {
         roots.open(target);
       }
       const origin = req.ticket.origin;
-      const originEvidence = req.ticket.origin_evidence ?? evidence;
+      const originEvidence = req.ticket.origin_evidence === undefined ? evidence : req.ticket.origin_evidence;
       // A human origin needs operator evidence on the mutation AND on the creation record it cites, for the same member.
       if (origin === "human" && (!isOperator || !operatorEvidence(originEvidence, ctx.operators) || originEvidence.actor_member_uuid !== evidence.actor_member_uuid)) refuse("origin_unverified");
       const humanRoot = origin === "human" && !parentKey ? 1 : 0;

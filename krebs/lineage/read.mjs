@@ -4,6 +4,7 @@ import { WORKSPACE_KEY_RE, TICKET_KEY_RE, isUuid } from "./canonical.mjs";
 import { principalRefusal, principalString, validPrincipalShape } from "./principal.mjs";
 import { BadRequest, replayExisting } from "./mutate.mjs";
 import { incarnations } from "./store.mjs";
+import { validEvidence, validOriginEvidence } from "./evidence.mjs";
 import { validateCuts } from "./projection.mjs";
 
 function validateLookup(req) {
@@ -135,11 +136,9 @@ class InvalidCut extends Error {
   constructor(reason) { super(reason); this.reason = reason; }
 }
 
-export const validEvidence = value => value !== null && typeof value === "object" && !Array.isArray(value) && ["source", "ref", "observed_at", "actor_member_uuid"].every(key => typeof value[key] === "string" && value[key].length > 0);
-
-function evidence(raw) {
+function evidence(raw, origin) {
   const value = JSON.parse(raw);
-  if (!validEvidence(value)) throw new InvalidCut("malformed_evidence");
+  if (!(origin === undefined ? validEvidence(value) : validOriginEvidence(origin, value))) throw new InvalidCut("malformed_evidence");
   return value;
 }
 
@@ -162,7 +161,7 @@ function readCut(db, ws, n, req) {
         project_uuid: t.project_uuid,
         parent_key: e.parent_key ?? null,
         origin: t.origin,
-        origin_evidence: evidence(t.origin_evidence),
+        origin_evidence: evidence(t.origin_evidence, t.origin),
         aliases: aliasesAt.all(t.ticket_key, n, n).map((r) => r.alias),
         tombstoned_rev: t.tombstoned_rev != null && t.tombstoned_rev <= n ? t.tombstoned_rev : null,
       },
