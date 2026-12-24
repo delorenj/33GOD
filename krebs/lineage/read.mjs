@@ -112,13 +112,25 @@ export function snapshotInDb(db, req, { incarnation: current }) {
       const cut = db.prepare("SELECT incarnation FROM cut WHERE workspace_key = ? AND revision = ?").get(ws, revision);
       if (!cut || cut.incarnation !== incarnation) return unknown("revision_not_in_incarnation", { incarnation, workspace_key: ws });
     }
-    const body = readCut(db, ws, revision, req);
+    let body;
+    try {
+      body = readCut(db, ws, revision, req);
+    } catch (err) {
+      if (err instanceof InvalidCut || err instanceof SyntaxError) {
+        return unknown(err instanceof InvalidCut ? err.reason : "malformed_evidence", { incarnation, revision, workspace_key: ws });
+      }
+      throw err;
+    }
     const out = { status: "complete", incarnation, revision, head_revision: at === "latest" && !historical ? head : null, workspace_key: ws, ...body };
     if (historical) out.historical = true;
     return out;
   } finally {
     db.exec("COMMIT");
   }
+}
+
+class InvalidCut extends Error {
+  constructor(reason) { super(reason); this.reason = reason; }
 }
 
 function readCut(db, ws, n, req) {
@@ -130,8 +142,9 @@ function readCut(db, ws, n, req) {
 
   const nodes = new Map();
   for (const t of tickets) {
-    const e = edgeAt.get(t.ticket_key, n, n);
-    if (!e) continue;
+    const edges = edgeAt.all(t.ticket_key, n, n);
+    if (edges.length !== 1) throw new InvalidCut("missing_or_ambiguous_edge");
+    const e = edges[0];
     nodes.set(t.ticket_key, {
       ticket: t,
       member: {
@@ -146,6 +159,24 @@ function readCut(db, ws, n, req) {
       root: e.root_key,
     });
   }
+  // Validate the entire cut before selecting a branch: skipping an orphan or a
+  // broken sibling would otherwise turn an incomplete tree into "complete".
+  for (const [key, node] of nodes) {
+    const root = nodes.get(node.root);
+    if (!root || root.root !== node.root || root.member.parent_key !== null) throw new InvalidCut("invalid_root");
+    const seen = new Set();
+    let current = key;
+    while (current !== node.root) {
+      if (seen.has(current)) throw new InvalidCut("cycle");
+      seen.add(current);
+      const entry = nodes.get(current);
+      if (!entry || entry.root !== node.root || !entry.member.parent_key) throw new InvalidCut("orphan_or_malformed_edge");
+      current = entry.member.parent_key;
+    }
+    if (rootRevAt.get(node.root, n)?.r == null) throw new InvalidCut("missing_root_version");
+  }
+  if (req.ticket_key && !nodes.has(req.ticket_key)) throw new InvalidCut("unknown_ticket");
+  if (req.roots && req.roots.some((key) => !nodes.has(key) || nodes.get(key).root !== key)) throw new InvalidCut("unknown_root");
   let wanted = null;
   if (req.roots) wanted = new Set(req.roots);
   if (req.ticket_key) {
