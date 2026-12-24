@@ -219,6 +219,36 @@ Plane and SQLite never share a transaction. The order is fixed:
 No blind retry with a new id, no adopting a coincidental state, no compensating write over a later operator
 edit.
 
+#### 2.3.1 Create ordering (r3 clarification, 2026-12-24; answers PX-56 via 33GOD-215)
+
+No semantic change: this is the order the r3 implementation (`lineage/mutate.mjs`, `lineage/reconcile.mjs`)
+already enforces, and the contract id stays `krebs-i19-authority/3`. A `create` cannot commit first, because
+its `ticket_key` is Plane's issue UUID (2.1) and its `origin` comes from Plane's activity record; neither
+exists before Plane creates the issue. So `create` is the one mutation whose provider effect comes first,
+and that effect is limited to the bare issue:
+
+1. Pilot mints `operation_id` and journals the create intent (project, title, intended parent) before
+   sending. The Plane create uses Pilot's durable create-or-get (`--idempotency-key`), so a lost answer reads
+   back the same issue instead of making a second one.
+2. Pilot creates the Plane issue **without a parent**. The parent is not part of the provider create.
+3. Pilot reads the issue's activity list and builds `origin` and `origin_evidence` with Krebs'
+   `originFromActivity` (`lineage/reconcile.mjs`): the first `created` entry gives the member UUID, the
+   activity id is `ref`.
+4. Pilot calls `mutate` with `kind: "create"`, the same `operation_id`, `targets: [ticket_key]`,
+   `parent_key` (the intended parent, or null for a root), `ticket: {project_uuid, origin, origin_evidence,
+   aliases}`, and `evidence: {source: "plane.activity", ref, observed_at, actor_member_uuid}`. A `human`
+   origin commits only when both the mutation evidence and the cited creation record name the same operator
+   member (`origin_unverified` otherwise).
+5. Only after `committed` does Pilot write the parent to Plane. That write follows the normal 2.3 order:
+   the authority already holds the edge, the provider write carries the same `operation_id`, and its outcome
+   is recorded separately.
+6. Recovery: `unknown` resends the journaled request byte for byte (exact replay returns the stored outcome).
+   `stale_revision` is stored under its id, so the next try uses a derived id
+   (`uuid5(<operation_id>:attempt:<n>)`, n ≤ 3) at the new head, as `reconcileParentObserved` does. A crash
+   after step 2 resumes from the journal at step 3. A refused create (for example `unknown_ticket` for the
+   parent) leaves a parentless Plane issue with no Krebs row; Pilot does not write the parent, and 33GOD-205's
+   orphan discovery records the issue from its activity record.
+
 ### 2.4 Redis projection
 
 NEW, built by **33GOD-204**. Keys on the production Redis `127.0.0.1:6379`, namespace `krebs:lin:`:
