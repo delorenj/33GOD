@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { VERBS, exitCodeFor, mutateDetailed, publish } from "./index.mjs";
 import { defaultDbPath } from "./store.mjs";
+import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
 
 export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
 
@@ -20,6 +21,10 @@ Verbs (request JSON on stdin, response JSON on stdout):
   operation     {principal, operation_id, payload_sha256}    the exact first response, conflict or unknown
   close         {principal, operation_id, payload_sha256}    durable "no" for an id with no row
   snapshot      {workspace_key, incarnation?, at: N|"latest", roots[]? | ticket_key?}
+  binding       {binding_key, turn: N|"current", as_of_binding_rev?} read a binding interval
+  bind          {principal, operation_id, workspace_key, incarnation, binding_key, ticket_key,
+                 source, predecessor_rev, from_turn, to_turn, evidence} append assertion
+  observe-turn  {principal, operation_id, workspace_key, incarnation, binding_key, turn_seq, evidence}
   publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
   backup        {dest}                                      SQLite online backup (marked restore_pending)
   restore       {from}                                      restore a backup and mint a new incarnation
@@ -59,7 +64,7 @@ export async function authorityMain(args, { env = process.env, stdout = process.
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown flag ${a}` }) + "\n");
     return 2;
   }
-  const fn = VERBS[verb];
+  const fn = ({ ...VERBS, bind: (r, o) => bindDetailed(r, o).response, binding, "observe-turn": observeTurn })[verb];
   if (!fn) {
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown verb ${verb}; use krebs authority --help` }) + "\n");
     return 2;
@@ -77,9 +82,9 @@ export async function authorityMain(args, { env = process.env, stdout = process.
   try {
     let response;
     let committed = false;
-    if (verb === "mutate") {
-      const d = mutateDetailed(req, opts);
-      response = d.response;
+    if (verb === "mutate" || verb === "bind") {
+      const d = verb === "mutate" ? mutateDetailed(req, opts) : bindDetailed(req, opts);
+      response = d.response ?? d;
       committed = Boolean(d.committed);
     } else {
       response = await fn(req, opts);

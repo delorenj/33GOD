@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {makeAuthority, WS, T, AGENT, agentEvidence, withDb} from './helpers.mjs';
+import {bind,binding,observeTurn} from '../../binding/index.mjs';
+import {intake} from '../../binding/intake.mjs';
+
+function fixture(){const a=makeAuthority(); a.create('a'); a.create('b'); return a;}
+function req(a,extra={}){return {principal:AGENT,operation_id:randomUUID(),incarnation:a.incarnation,workspace_key:WS,binding_key:'hermes:s:123:456',source:'match',ticket_key:T('a'),predecessor_rev:null,from_turn:1,to_turn:null,evidence:agentEvidence({certified:true}),...extra};}
+
+test('SQLite V14 V15 V16 V17 V18 V34: replay, CAS, turn order and retained history',()=>{
+ const a=fixture(), r=req(a), opts=a.opts;
+ assert.equal(bind(r,opts).outcome,'committed'); assert.deepEqual(bind(r,opts),bind(r,opts));
+ const e=req(a,{source:'explicit',ticket_key:T('b'),predecessor_rev:1}); assert.equal(bind(e,opts).binding_rev,2);
+ assert.equal(binding({binding_key:r.binding_key,turn:1},opts).ticket_key,T('b'));
+ for(let n=1;n<=4;n++) assert.equal(observeTurn(req(a,{turn_seq:n}),opts).outcome,'ok');
+ const c=req(a,{source:'correction',ticket_key:T('a'),predecessor_rev:2,from_turn:5}); assert.equal(bind(c,opts).binding_rev,3);
+ assert.equal(bind({...c,operation_id:randomUUID()},opts).reason,'stale_predecessor');
+ assert.equal(binding({binding_key:r.binding_key,turn:4},opts).ticket_key,T('b'));
+ assert.equal(binding({binding_key:r.binding_key,turn:6},opts).ticket_key,T('a'));
+ assert.equal(binding({binding_key:r.binding_key,turn:6,as_of_binding_rev:2},opts).ticket_key,T('b'));
+ const child='claude:child:987:654';
+ assert.equal(bind(req(a,{binding_key:child,source:'explicit',ticket_key:T('b'),from_turn:3}),opts).outcome,'committed');
+ assert.equal(bind(req(a,{binding_key:child,source:'inherited',predecessor_rev:1,parent_binding_key:r.binding_key,evidence:agentEvidence({certified:true,verified_parent_edge:true})}),opts).outcome,'committed');
+ assert.equal(binding({binding_key:child,turn:2},opts).ticket_key,T('a')); assert.equal(binding({binding_key:child,turn:3},opts).ticket_key,T('b'));
+ const late='codex:late:55:66'; bind(req(a,{binding_key:late}),opts);
+ bind(req(a,{binding_key:late,source:'late_repair',predecessor_rev:1,ticket_key:T('b'),to_turn:2}),opts);
+ assert.equal(binding({binding_key:late,turn:1},opts).ticket_key,T('b')); assert.equal(binding({binding_key:late,turn:2},opts).ticket_key,T('a'));
+ assert.equal(withDb(a.dbPath,db=>db.prepare("SELECT COUNT(*) n FROM outbox WHERE type='bloodbank.ticket.binding.recorded'").get().n),7);
+});
+
+test('uncertified stored but unreadable; unsupported order creates no binding',()=>{
+ const a=fixture(), k='pi:session:uncertified';
+ assert.equal(bind(req(a,{binding_key:k,evidence:agentEvidence()}),a.opts).outcome,'committed');
+ assert.equal(binding({binding_key:k,turn:1},a.opts).status,'unknown');
+ assert.equal(observeTurn(req(a,{turn_seq:2}),a.opts).reason,'turn_gap_or_reordering');
+ const b=req(a,{source:'correction',from_turn:2}); assert.equal(bind(b,a.opts).outcome,'unknown');
+});
+
+test('real CLI bind and binding with isolated store',()=>{
+ const a=fixture(); const r=req(a); const env={...process.env,KREBS_AUTHORITY_PUBLISH:'0',KREBS_AUTHORITY_MACHINE_ID_FILE:`${a.dir}/machine`,KREBS_AUTHORITY_REGISTRY:`${a.dir}/registry`};
+ // Real CLI reads the registry and machine pin; no live config or services.
+ const fs=awaitImport(); fs.writeFileSync(env.KREBS_AUTHORITY_MACHINE_ID_FILE,'host-big-chungus');fs.writeFileSync(env.KREBS_AUTHORITY_REGISTRY,'agents:\n  grolf:\n');
+ const run=(verb,body)=>spawnSync(process.execPath,['--no-warnings','bin/krebs.mjs','authority',verb,'--db',a.dbPath,'--json'],{cwd:new URL('../../',import.meta.url),env,input:JSON.stringify(body),encoding:'utf8'});
+ const wr=run('bind',r); assert.equal(wr.status,0,wr.stdout+wr.stderr);assert.equal(JSON.parse(wr.stdout).outcome,'committed');
+ const rd=run('binding',{binding_key:r.binding_key,turn:1}); assert.equal(rd.status,0);assert.equal(JSON.parse(rd.stdout).ticket_key,T('a'));
+});
+import * as fs from 'node:fs';
+function awaitImport(){return fs;}
+
+test('intake journals before create, uncertain recovery uses the same keyed operation',async()=>{
+ const a=fixture(); let creates=0, recovers=0; const issue={outcome:'confirmed',ticket_key:T('created')};
+ const adapter={async createOrGet(x){creates++;assert.equal(x.parent_key,null);assert.equal(withDb(a.dbPath,db=>db.prepare('SELECT count(*) n FROM binding_intake').get().n),1);throw Error('lost');},async recoverCreate(){recovers++;return issue;},async readActivity(){return [{verb:'created',actor:AGENT.plane_member_uuid,id:'a',created_at:'2026-12-23T00:00:00Z'}];},async applyParent(){throw Error('must not parent root');},async recoverParent(){throw Error('must not parent root');}};
+ const r={operation_id:randomUUID(),principal:AGENT,workspace_key:WS,incarnation:a.incarnation,project_uuid:'p',title:'new',expected_revision:a.rev,evidence:agentEvidence()};
+ assert.equal((await intake(r,adapter,a.opts)).outcome,'unknown'); assert.equal((await intake(r,adapter,a.opts)).outcome,'committed'); assert.equal((await intake(r,adapter,a.opts)).outcome,'committed'); assert.equal(creates,1);assert.equal(recovers,1);
+});
