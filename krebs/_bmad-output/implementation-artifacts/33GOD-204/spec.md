@@ -2,7 +2,7 @@
 title: '33GOD-204 versioned lineage projection'
 type: 'feature'
 created: '2026-12-24'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '2ddd29e8a84d253051d6052cf44cf04797ee2f3e'
