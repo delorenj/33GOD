@@ -115,8 +115,8 @@ export function snapshotInDb(db, req, { incarnation: current }) {
     }
     let body;
     try {
-      validateCuts(db, ws, revision);
       body = readCut(db, ws, revision, req);
+      validateCuts(db, ws, revision);
     } catch (err) {
       if (err instanceof InvalidCut || err instanceof SyntaxError || err?.projectionIntegrity) {
         return unknown(err instanceof InvalidCut ? err.reason : err?.projectionIntegrity ? err.message : "malformed_evidence", { incarnation, revision, workspace_key: ws });
@@ -133,6 +133,14 @@ export function snapshotInDb(db, req, { incarnation: current }) {
 
 class InvalidCut extends Error {
   constructor(reason) { super(reason); this.reason = reason; }
+}
+
+export const validEvidence = value => value !== null && typeof value === "object" && !Array.isArray(value) && ["source", "ref", "observed_at", "actor_member_uuid"].every(key => typeof value[key] === "string" && value[key].length > 0);
+
+function evidence(raw) {
+  const value = JSON.parse(raw);
+  if (!validEvidence(value)) throw new InvalidCut("malformed_evidence");
+  return value;
 }
 
 function readCut(db, ws, n, req) {
@@ -154,7 +162,7 @@ function readCut(db, ws, n, req) {
         project_uuid: t.project_uuid,
         parent_key: e.parent_key ?? null,
         origin: t.origin,
-        origin_evidence: JSON.parse(t.origin_evidence),
+        origin_evidence: evidence(t.origin_evidence),
         aliases: aliasesAt.all(t.ticket_key, n, n).map((r) => r.alias),
         tombstoned_rev: t.tombstoned_rev != null && t.tombstoned_rev <= n ? t.tombstoned_rev : null,
       },
@@ -199,7 +207,7 @@ function readCut(db, ws, n, req) {
       root_rev: rootRevAt.get(rootKey, n)?.r ?? null,
       human_root: Boolean(humanAt.get(rootKey, n)?.human_root_after ?? 0),
       origin: rootNode?.ticket.origin ?? null,
-      origin_evidence: rootNode ? JSON.parse(rootNode.ticket.origin_evidence) : null,
+      origin_evidence: rootNode.member.origin_evidence,
       members: byRoot.get(rootKey),
     };
   });
@@ -209,6 +217,6 @@ function readCut(db, ws, n, req) {
     .prepare("SELECT revision, seq, ticket_key, change, old_parent, new_parent, old_root, new_root, actor, evidence FROM history WHERE workspace_key = ? AND revision <= ? ORDER BY revision, seq")
     .all(ws, n)
     .filter((h) => memberKeys.has(h.ticket_key))
-    .map((h) => ({ ...h, evidence: JSON.parse(h.evidence) }));
+    .map((h) => ({ ...h, evidence: evidence(h.evidence) }));
   return { roots, history };
 }

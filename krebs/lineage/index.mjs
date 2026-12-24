@@ -22,7 +22,7 @@ import { AuthorityUnavailable, backupStore, checkStore, defaultDbPath, getMeta, 
 import { bbEmitter, publishOutbox } from "./publish.mjs";
 import { defaultRegistryPath, loadIdentities, loadRegistryIds } from "./principal.mjs";
 import { WORKSPACE_KEY_RE, TICKET_KEY_RE, payloadSha256 } from "./canonical.mjs";
-import { projectWorkspace, readProjection, redisConfig } from "./projection.mjs";
+import { invalidateProjection, projectWorkspace, readProjection, redisConfig } from "./projection.mjs";
 
 export { CONTRACT, NS_KREBS, canonicalJson, eventId, payloadSha256, uuid5 } from "./canonical.mjs";
 export { LINEAGE_TYPE, PROVENANCE_TYPE } from "./mutate.mjs";
@@ -131,7 +131,10 @@ export function mutateDetailed(req, opts = {}) {
     if (result.committed) {
       // Projection is downstream of the committed authority operation; a cache
       // configuration failure must not turn a committed mutation into an error.
-      try { if (redisConfig(opts)) project({}, opts); } catch { /* cold reads fall back to SQLite */ }
+      try {
+        const cfg = redisConfig(opts);
+        if (cfg) withStore(r, (db, incarnation) => projectWorkspace(db, incarnation, req.workspace_key, cfg, {}, result.response));
+      } catch { /* cold reads fall back to SQLite */ }
     }
     return result;
   } catch (err) {
@@ -191,6 +194,7 @@ export function snapshot(req, opts = {}) {
         }
       }
       const result = snapshotInDb(db, req, { incarnation });
+      if (cfg && result.status === "unknown" && ["malformed_evidence", "missing_cut", "malformed_root_vector", "ambiguous_edge", "incomplete_root_vector", "invalid_root_vector_versions", "invalid_edge_history", "missing_or_ambiguous_edge", "invalid_root", "cycle", "orphan_or_malformed_edge", "missing_root_version", "invalid_human_root"].includes(result.reason)) invalidateProjection(cfg, incarnation, req.workspace_key);
       if (cacheable && result.status === "complete") projectWorkspace(db, incarnation, req.workspace_key, cfg);
       return result;
     });

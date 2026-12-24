@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { A, AGENT, HOST, OPERATOR_MEMBER, REGISTRY, T, WS, agentEvidence, makeAuthority, members, operatorEvidence, withDb } from "./helpers.mjs";
 import { projectWorkspace, redisConfig } from "../../lineage/projection.mjs";
@@ -105,6 +105,78 @@ test("malformed vector and missing affected root prevent a complete authoritativ
   withDb(a.dbPath, db => db.prepare("UPDATE cut SET root_vector = ? WHERE workspace_key = ? AND revision = ?").run(JSON.stringify([move.root_vector[0]]), WS, move.revision));
   assert.equal(a.snap().reason, "incomplete_root_vector");
   assert.equal(A.project({}, cacheOpts(a)).outcome, "unknown");
+});
+
+test("missing, contradictory and duplicate descendant transitions fail pinned, latest and rebuild", () => {
+  for (const mode of ["missing", "contradictory", "duplicate"]) {
+    const a = makeAuthority(); a.create("R"); a.create("S"); a.create("C", "R"); a.create("D", "C");
+    const moved = a.m("reparent", T("C"), { parent_key: T("S") });
+    assert.equal(a.snap().history.filter(h => h.revision === moved.revision).length, 2);
+    assert.equal(A.project({}, cacheOpts(a)).outcome, "ok");
+    withDb(a.dbPath, db => {
+      if (mode === "missing") db.prepare("DELETE FROM history WHERE workspace_key=? AND revision=? AND ticket_key=?").run(WS, moved.revision, T("D"));
+      if (mode === "contradictory") db.prepare("UPDATE history SET old_parent=? WHERE workspace_key=? AND revision=? AND ticket_key=?").run(T("R"), WS, moved.revision, T("D"));
+      if (mode === "duplicate") db.prepare("INSERT INTO history SELECT workspace_key,revision,seq+10,ticket_key,change,old_parent,new_parent,old_root,new_root,actor,evidence,human_root_after FROM history WHERE workspace_key=? AND revision=? AND ticket_key=?").run(WS, moved.revision, T("D"));
+    });
+    const pinned = A.snapshot({ workspace_key: WS, at: moved.revision }, cacheOpts(a));
+    assert.equal(pinned.reason, "invalid_edge_history", mode);
+    assert.equal(cli("GET", `krebs:lin:${a.incarnation}:head:${WS}`), null);
+    assert.equal(snapshot(a).reason, "invalid_edge_history");
+    assert.equal(A.project({}, cacheOpts(a)).outcome, "unknown");
+  }
+});
+
+test("malformed origin and history evidence are never projected as complete", () => {
+  for (const value of ["null", "[]", "{}", '{"source":"x"}']) {
+    const a = makeAuthority(); a.create("R");
+    withDb(a.dbPath, db => db.prepare("UPDATE ticket SET origin_evidence=? WHERE ticket_key=?").run(value, T("R")));
+    assert.equal(snapshot(a).reason, "malformed_evidence");
+    assert.equal(A.project({}, cacheOpts(a)).outcome, "unknown");
+    withDb(a.dbPath, db => {
+      db.prepare("UPDATE ticket SET origin_evidence=? WHERE ticket_key=?").run(JSON.stringify(agentEvidence()), T("R"));
+      db.prepare("UPDATE history SET evidence=? WHERE ticket_key=?").run(value, T("R"));
+    });
+    assert.equal(snapshot(a).reason, "malformed_evidence");
+  }
+});
+
+test("cached malformed evidence is rejected even with matching digest", () => {
+  for (const field of ["root", "member", "history"]) {
+    const a = makeAuthority(); a.create("R");
+    assert.equal(A.project({}, cacheOpts(a)).outcome, "ok");
+    const ns = `krebs:lin:${a.incarnation}`;
+    const cached = JSON.parse(cli("GET", `${ns}:snapshot:${WS}`));
+    if (field === "root") cached.roots[0].origin_evidence = null;
+    if (field === "member") cached.roots[0].members[0].origin_evidence = [];
+    if (field === "history") cached.history[0].evidence = {};
+    const raw = JSON.stringify(cached);
+    cli("SET", `${ns}:snapshot:${WS}`, raw);
+    cli("SET", `${ns}:digest:${WS}`, createHash("sha256").update(raw).digest("hex"));
+    assert.deepEqual(snapshot(a), a.snap(), field);
+  }
+});
+
+test("only affected roots in the committing workspace are rewritten", () => {
+  const a = makeAuthority(); a.create("R"); a.create("S"); a.create("U"); a.create("C", "R", { ticket: { aliases: ["shared"] } });
+  const other = "plane:other-workspace", otherRoot = `${other}:root`;
+  A.init({ workspace_key: other }, a.opts);
+  assert.equal(A.mutate({ principal: AGENT, operation_id: randomUUID(), workspace_key: other, incarnation: a.incarnation, expected_revision: 0, kind: "create", targets: [otherRoot], ticket: { project_uuid: "p", origin: "agent" }, evidence: agentEvidence() }, a.opts).outcome, "committed");
+  assert.equal(A.project({}, cacheOpts(a)).outcome, "ok");
+  const prefix = `krebs:lin:${a.incarnation}:root:`;
+  const untouched = prefix + T("U"), otherKey = prefix + otherRoot;
+  cli("EXPIRE", untouched, "600"); cli("EXPIRE", otherKey, "600");
+  const before = cli("HGETALL", untouched), remote = cli("HGETALL", otherKey);
+  let req = a.request("reparent", T("C"), { parent_key: T("S") });
+  let result = A.mutate(req, cacheOpts(a)); a.rev = result.revision;
+  assert.equal(result.root_vector.length, 2);
+  assert.equal(cli("GET", `krebs:lin:${a.incarnation}:head:${WS}`), String(a.rev));
+  req = a.request("alias", T("R"), { alias: "shared" });
+  result = A.mutate(req, cacheOpts(a)); a.rev = result.revision;
+  assert.equal(result.root_vector.length, 2);
+  assert.equal(cli("GET", `krebs:lin:${a.incarnation}:head:${WS}`), String(a.rev));
+  assert.deepEqual(cli("HGETALL", untouched), before); assert.deepEqual(cli("HGETALL", otherKey), remote);
+  assert.ok(cli("TTL", untouched) > 0); assert.ok(cli("TTL", otherKey) > 0);
+  assert.deepEqual(snapshot(a), a.snap());
 });
 
 test("inconsistent root version increment is unknown", () => {
