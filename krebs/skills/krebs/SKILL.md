@@ -58,7 +58,7 @@ ticket that carries it you write nothing at all (no label, state, comment or cla
 turn for triage by default. For every Todo ticket without `lifecycle:triaged` or a hold label, it
 starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
 
-1. **Size.** Jev plus structural floors pick a t-shirt size, written with `px estimate REF SIZE
+1. **Size.** Jev plus structural floors pick a t-shirt size, written with `krebs size REF SIZE
    --if-unset`, so a size a person or agent set always wins.
 2. **Triage at that size.** One capped one-shot runs that size's workflow from the
    `triage` skill hub (`~/.agents/skills/triage`: `policy.json` caps the route, turns,
@@ -70,11 +70,11 @@ starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
 
 The old path, one uncapped PM turn per ticket, is still there behind
 `KREBS_TRIAGE_EXECUTOR=bloodbank`. It averaged 3.3M root tokens per ticket. Size a ticket yourself
-(`px estimate REF S`) when you know better than the sizer.
+(`krebs size REF S`, from the bound repo; `px estimate` takes effort points, not sizes) when you know better than the sizer.
 
 **When a triage turn is still sent to you** (the bloodbank executor, or a person asks you to triage),
 first skip the ticket if it already has `lifecycle:triaged` or a hold label (SENT BACK and release
-re-entries skip triage). Otherwise follow the hub's workflow for the ticket's size (`px estimate REF`):
+re-entries skip triage). Otherwise follow the hub's workflow for the ticket's size (`krebs size REF`):
 read the ticket and its comments. Later comments win over the description. Check the acceptance
 criteria: non-empty, testable, enumerated and covering the requirement. Repair thin criteria by
 editing the description or by commenting. Do not start the work. End with exactly one of:

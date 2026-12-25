@@ -6,7 +6,9 @@
 //   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
 //   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
+//   krebs size   REF [SIZE [--if-unset] [-m BASIS]] [--json]   (from the bound repo)
 //   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
+//   krebs authority <verb> --json   (I-19 lineage authority; request JSON on stdin)
 //
 // `krebs tick` is the only Todo -> In Progress dispatcher. Candybar runs it
 // (krebs/.candybars/krebs-tick.candybar.toml) as the backstop; `krebs watch`
@@ -34,6 +36,8 @@ import { formatReport } from "../tick/format.mjs";
 import { candystoreClient, candystoreLiveness, candystoreScopeBusy } from "../tick/liveness.mjs";
 import { SPEC_VERSION } from "../tick/lifecycle.mjs";
 import { observationSchema, observationHash, readInventoryInput, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
+import { sizeMain } from "../tick/workflow-size.mjs";
+import { authorityMain, publishIfPresent } from "../lineage/cli.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -43,10 +47,12 @@ Usage:
   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
   krebs watch [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
+  krebs size REF [XS|S|M|L|XL [--if-unset] [-m BASIS]] [--json]
   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
+  krebs authority init|mutate|operation|close|snapshot|publish|backup|restore|payload-hash --json < request.json
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
@@ -90,6 +96,10 @@ fleet.krebs-scope). With neither flag it lists every board the registry's plane 
   --repo PATH      the board bound in PATH/.project.json (not with --board or --workspace)
   --json           { ok, entries: [ {board, boardId, workspace, status, agent, agents, reason, repo?} ] }
 Exit: 0 whatever the answer (the status says it), 1 the registry could not be read, 2 usage error.
+
+size: read or set the workflow size of one ticket, from its bound repo. The size picks the triage
+workflow and its budget; the effort estimate is separate (px estimate, 1 to 21 points). With
+--if-unset a size already set wins.
 
 status: read-only (no Plane write, no publish, no lock, no journal write). Runs the tick's own
 dry-run plan and adds what the plan cannot say: per scope, the turns in flight right now
@@ -163,6 +173,8 @@ async function tick(flags) {
       return { code: 0, report };
     }
   }
+  // Section 4 of krebs-i19-authority/3: every tick first publishes the lineage outbox (no new clock).
+  if (!dryRun) await publishIfPresent();
   let quiet = [];
   try {
     const client = candystoreClient({ base: candystoreUrl() });
@@ -435,6 +447,8 @@ async function main() {
   }
   const json = argv.includes("--json");
   const [command, ...rest] = argv;
+  if (command === "authority") return authorityMain(rest);
+  if (command === "size") return sizeMain(rest);
   if (command === "delivery") {
     const [action, ...args] = rest;
     const intakeUsage = `Observation intake (krebs.delivery.observation.v1; never completion authority):

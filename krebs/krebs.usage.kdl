@@ -48,6 +48,16 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
+cmd size help="Read or set one ticket's workflow size (XS, S, M, L, XL), from its bound repo; picks the triage workflow, separate from px estimate points" {
+    arg <REF>
+    arg "[SIZE]" help="XS, S, M, L or XL; omit to read"
+    flag --if-unset help="Write only while the ticket has no size"
+    flag "-m --message" help="Basis, posted as a comment when the size changed" {
+        arg <BASIS>
+    }
+    flag --json help="Machine-readable receipt"
+    flag "-h --help" help="Show usage"
+}
 cmd delivery help="Observation-only schema, validation, intake and readback; no completion authority" {
     cmd ingest help="Retain observation bytes and candidate associations; no completion authority or effects" {
         flag --input required=#true help="Absolute path to krebs.delivery.observation.v1 JSON" { arg <PATH> }
@@ -83,6 +93,56 @@ cmd coverage help="Read-only: does a board (or a repo's linked board) have a Kre
     flag --json help="Machine-readable answer { ok, entries }"
     flag --registry help="Agents registry path" {
         arg <PATH>
+    }
+    flag "-h --help" help="Show usage"
+}
+cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON on stdin, response JSON on stdout; exit 0 ok, 3 refused/conflict, 4 unknown, 2 bad request, 1 internal" {
+    flag --db help="Authority store path (default ${KREBS_STATE_DIR:-~/.local/state/krebs}/authority.sqlite3)" {
+        arg <PATH>
+    }
+    flag --json help="Machine-readable (always on)"
+    cmd init help="Create the store or register a workspace; mints a new incarnation after a restore" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd mutate help="One lineage change (create, reparent, root_claim, root_release, tombstone, alias) as one cut; publishes the outbox after a commit" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd operation help="Replay: the exact first response for an operation id, conflict, or unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd close help="Turn an uncertain operation id into a durable closed outcome, or return what already happened" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd snapshot help="The lineage at a workspace revision or latest: complete, pending or unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd project help="Rebuild the Redis lineage projection from authority cuts" {
+        flag --rebuild help="Rebuild the current projection"
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd submit help="Consume a certified native prompt and qualified initial binding candidates" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd bind help="Append a revisioned session binding assertion" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd binding help="Resolve a binding by certified turn and optional binding revision" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd observe-turn help="Record a certified native prompt turn" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd publish help="Send unpublished outbox rows through bb emit --strict --ack under the publisher lease" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd backup help="SQLite online backup to {dest}; the copy is marked restore_pending" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd restore help="Restore {from} into place and mint a new incarnation" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd payload-hash help="Print payload_sha256 for a request (canonical JSON without principal)" {
+        flag --json help="Machine-readable (always on)"
     }
     flag "-h --help" help="Show usage"
 }

@@ -8,7 +8,7 @@
     "krebs": "bin/krebs.mjs"
   },
   "scripts": {
-    "test": "node --test tick/test/*.test.mjs",
+    "test": "node --no-warnings --test tick/test/*.test.mjs test/authority/*.test.mjs",
     "tick": "node bin/krebs.mjs tick",
     "tick:dry": "node bin/krebs.mjs tick --dry-run"
   },

@@ -1,0 +1,27 @@
+# krebs-authority-backups: daily online backup of the lineage authority store
+# (krebs-i19-authority/3 §1: "backup is sqlite3 .backup only, plus a Candybar job").
+#
+# `krebs authority backup` with {dir, keep} writes
+# ${state}/backups/authority-<UTC stamp>.sqlite3 through SQLite's online backup API,
+# marks the copy restore_pending (a restore mints a new incarnation) and keeps the
+# newest 14. Before the first `krebs authority init` it answers ok/skipped, so the
+# clock stays green. It writes only local files, so `candybar run --wait` is safe.
+#
+# Register (plain AD-8 manifest by path, as krebs-tick):
+#   cd ~/code/33GOD/candybar
+#   uv run candybar register ../krebs/.candybars/krebs-authority-backups.candybar.toml
+# Restore: printf '{"from":"<copy>"}' | krebs authority restore --json  (krebs/lineage/README.md)
+[candybar]
+name = "krebs-authority-backups"
+description = "Daily online backup of the Krebs lineage authority (authority.sqlite3), keep 14"
+tags = ["krebs", "33god", "i19", "backup"]
+schedule = "17 3 * * *"
+timezone = "America/New_York"
+enabled = true
+
+[candybar.runner]
+kind = "exec"
+argv = ["/bin/sh", "-c", "printf '{\"dir\":\"%s\",\"keep\":14}' \"${KREBS_STATE_DIR:-$HOME/.local/state/krebs}/backups\" | /home/delorenj/.local/bin/krebs authority backup --json"]
+workdir = "/home/delorenj/code/33GOD/krebs"
+timeout_s = 300
+on_failure = ["/bin/sh", "-c", "\"$HOME/.local/bin/ntfy-alert\" --title \"[candybar] krebs-authority-backups failed\" -- \"$CANDYBAR_FAILURE_MESSAGE\" || true"]

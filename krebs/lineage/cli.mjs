@@ -1,0 +1,123 @@
+// `krebs authority <verb> --json`: request JSON on stdin, response JSON on
+// stdout (contract krebs-i19-authority/3, section 3). Exit codes: 0 ok,
+// 3 refused or conflict, 4 unknown, 2 bad request, 1 internal error.
+
+import { existsSync, readFileSync } from "node:fs";
+import { VERBS, exitCodeFor, mutateDetailed, publish } from "./index.mjs";
+import { defaultDbPath } from "./store.mjs";
+import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
+import { submit, submitDetailed } from "../binding/submit.mjs";
+
+export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
+
+Usage: krebs authority <verb> [--json] [--db PATH] < request.json
+
+Verbs (request JSON on stdin, response JSON on stdout):
+  init          {workspace_key, operator_member_uuids?}     create the store / register a workspace;
+                                                            mints a new incarnation after a restore
+  mutate        {principal, operation_id, workspace_key, incarnation, expected_revision,
+                 kind: create|reparent|root_claim|root_release|tombstone|alias, targets[1],
+                 parent_key | parent{present,value}, ticket{project_uuid, origin, aliases[]}, alias,
+                 evidence{source, ref, observed_at, actor_member_uuid}}
+  operation     {principal, operation_id, payload_sha256}    the exact first response, conflict or unknown
+  close         {principal, operation_id, payload_sha256}    durable "no" for an id with no row
+  snapshot      {workspace_key, incarnation?, at: N|"latest", roots[]? | ticket_key?}
+  project       [--rebuild]                                  rebuild Redis from authority cuts
+  binding       {binding_key, turn: N|"current", as_of_binding_rev?} read a binding interval
+  bind          {principal, operation_id, workspace_key, incarnation, binding_key, ticket_key,
+                 source, predecessor_rev, from_turn, to_turn, evidence} append assertion
+  submit        {principal, workspace_key, incarnation, binding_key, prompt_id, turn_seq, evidence, candidates}
+  observe-turn  {principal, operation_id, workspace_key, incarnation, binding_key, turn_seq, evidence}
+  publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
+  backup        {dest}                                      SQLite online backup (marked restore_pending)
+  restore       {from}                                      restore a backup and mint a new incarnation
+  payload-hash  <any request>                               payload_sha256 = sha256(canonical JSON minus principal)
+
+Store: \${KREBS_STATE_DIR:-~/.local/state/krebs}/authority.sqlite3 (--db overrides). A committing
+mutate publishes the outbox before it exits (KREBS_AUTHORITY_PUBLISH=0 skips); krebs tick
+publishes first thing too. Exit: 0 ok, 3 refused/conflict, 4 unknown, 2 bad request, 1 internal.`;
+
+function readStdin() {
+  if (process.stdin.isTTY) return "";
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+export async function authorityMain(args, { env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
+  const [verb, ...rest] = args;
+  if (!verb || verb === "--help" || verb === "-h" || verb === "help") {
+    stdout.write(`${AUTHORITY_USAGE}\n`);
+    return 0;
+  }
+  const opts = { env };
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === "--json") continue;
+    if (a === "--rebuild" && verb === "project") { opts.rebuild = true; continue; }
+    if (a === "--db") {
+      opts.dbPath = rest[++i];
+      continue;
+    }
+    if (a === "--help" || a === "-h") {
+      stdout.write(`${AUTHORITY_USAGE}\n`);
+      return 0;
+    }
+    stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown flag ${a}` }) + "\n");
+    return 2;
+  }
+  const fn = ({ ...VERBS, bind: (r, o) => bindDetailed(r, o).response, binding, submit, "observe-turn": observeTurn })[verb];
+  if (!fn) {
+    stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown verb ${verb}; use krebs authority --help` }) + "\n");
+    return 2;
+  }
+  let req = {};
+  const raw = readStdin().trim();
+  if (raw) {
+    try {
+      req = JSON.parse(raw);
+    } catch (err) {
+      stdout.write(JSON.stringify({ outcome: "bad_request", reason: `stdin is not JSON: ${String(err.message).slice(0, 200)}` }) + "\n");
+      return 2;
+    }
+  }
+  try {
+    let response;
+    let committed = false;
+    if (verb === "mutate" || verb === "bind" || verb === "submit") {
+      const d = verb === "mutate" ? mutateDetailed(req, opts) : verb === "bind" ? bindDetailed(req, opts) : submitDetailed(req, opts);
+      response = d.response ?? d;
+      committed = Boolean(d.committed);
+    } else {
+      response = await fn(req, opts);
+    }
+    if (verb === "submit" && response?.outcome === "open" && response.warning) {
+      try { stderr.write(`krebs authority: warning: ${String(response.warning).replace(/[\r\n]+/g, ' ').slice(0, 300)}\n`); } catch {}
+    }
+    stdout.write(JSON.stringify(response) + "\n");
+    if (committed && env.KREBS_AUTHORITY_PUBLISH !== "0") {
+      try {
+        const p = await publish({}, opts);
+        if (p.status && p.status !== "ok" && p.status !== "leased") stderr.write(`krebs authority: publish ${p.status}${p.failed?.[0] ? `: ${p.failed[0].detail}` : ""}\n`);
+      } catch (err) {
+        stderr.write(`krebs authority: publish failed: ${String(err?.message ?? err).split("\n")[0]}\n`);
+      }
+    }
+    return exitCodeFor(response);
+  } catch (err) {
+    stdout.write(JSON.stringify({ outcome: "internal_error", reason: String(err?.message ?? err).slice(0, 500) }) + "\n");
+    return 1;
+  }
+}
+
+/** krebs tick calls this first: publish pending outbox rows when an authority store exists. */
+export async function publishIfPresent(env = process.env) {
+  if (env.KREBS_AUTHORITY_PUBLISH === "0" || !existsSync(defaultDbPath(env))) return null;
+  try {
+    return await publish({}, { env });
+  } catch {
+    return null;
+  }
+}

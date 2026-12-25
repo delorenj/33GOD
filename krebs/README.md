@@ -12,7 +12,7 @@ In one paragraph: every board uses Plane's five stock lanes, and lifecycle meani
 
 ```bash
 mise run tick:dry      # read-only plan, every scope
-mise run test          # node:test, fakes only
+mise run test          # node:test, fakes only (tick and authority)
 ```
 
 No dependencies and no install step: Node 24, Pilot's Plane client (`../pilot/src`) and the bloodbank n8n package's built `dist/` (`../bloodbank/integrations/n8n-nodes-bloodbank`).
@@ -22,6 +22,7 @@ No dependencies and no install step: Node 24, Pilot's Plane client (`../pilot/sr
 | Path | What |
 |---|---|
 | `tick/` | `krebs tick`: repairs, orphans, slots, dispatch, triage catch-up, review turns |
+| `lineage/` | `krebs authority`: the I-19 lineage and human-root provenance authority ([README](lineage/README.md)) |
 | `bin/krebs.mjs` | the CLI entry |
 | `adapters/tp/` | the `tp` ticket-provider shell adapter (vendored into the Hermes agent template) |
 | `skills/krebs/` | the agent skill and `record-decision.py` |

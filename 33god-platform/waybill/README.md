@@ -12,6 +12,18 @@ Full contract: [SPEC.md](SPEC.md). JSON Schema: [schema/waybill.v1.schema.json](
 
 Stdlib only (plus `nats-py` for `record`). The launcher picks ONE interpreter for every subcommand: `$WAYBILL_PYTHON`, else the first of mise 3.14 / `command -v python3` / `/usr/bin/python3` that can import `nats`, else `/usr/bin/python3` with a warning.
 
+## Frozen archive input (local Python reader)
+
+`waybill.query.replay_frozen(manifest_bytes, manifest_sha256, item_frames, ...)` validates already supplied `candystore.snapshot-json.v1` cs-r2 canonical bytes in manifest arrival order. It retains exact source bytes, root coordinates, both occurrence and arrival order, explicit source gaps, and unverified custody. `waybill.frozen.verify_coordinate(...)` resolves field pointers. The reader never queries or freezes the archive or substitutes an authority head.
+
+Optional `metadata` has exactly `version`, `claims`, `associations`, `transforms` (output schema: [frozen-evidence.v1](schema/frozen-evidence.v1.schema.json)). Claims carry an id, revision, actor, kind (`assertion` or `observation`), method, disposition, and coordinate evidence. Associations carry lists of claim IDs, method, disposition, and coordinates; their many-to-many links assert neither causal lineage nor spend. Transform mappings identify redaction, truncation or withholding with evidence and a separately supplied derived hash. They do not modify or manufacture source bytes. `metadata_sha256` hashes UTF-8 JSON of the returned metadata with scalar keys sorted, no whitespace, `ensure_ascii=False` and no newline. This is a consumer-metadata digest, not a source digest.
+
+Optional `receipts` are independently supplied `{id,revision,actor,claim_id,claim_revision,method,evidence}` objects. A claim remains unknown unless the exact claim id/revision and a distinct actor bind a present source coordinate and a caller-provided `receipt_verifier(receipt, claim)` returns `True`. That verifier is the trust boundary: the library cannot independently establish the identity or truth of a verifier supplied by the same caller. Unmatched or unverified receipts are retained as assertions. Result `verified` means only that this injected verifier accepted that claim-specific binding.
+
+Optional `authority_pin={workspace_key,incarnation,revision}` accepts an already supplied `authority_snapshot` or an injected read-only `authority_reader(request)`. The latter receives exactly `{workspace_key,incarnation,at: revision}` and is never called for latest; pending, unknown, identity mismatch, malformed data and reader failure remain explicit. A `complete` response is the supplied authority's assertion, not independent authentication. Pinned historic responses can legitimately have `head_revision: null`.
+
+**Restricted local data:** raw views contain source bytes and hashes and are not JSON-serializable; metadata and manifests are also restricted. The publisher rejects these native formats, including `--full`; this is not a guarantee for data manually copied into other documents. Existing public scrubbing and clipping are not a frozen-data release mechanism. Authenticated provider readback, expiry enforcement, owner custody, timeout-fenced materialization and external I/O deadlines remain unsupported. See [the source map](docs/i20-source-map.md#cs-r2-offline-consumer).
+
 ## Install
 
 ```bash
