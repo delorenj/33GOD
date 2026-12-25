@@ -28,7 +28,7 @@ relations:
 - to: openrouter
   kind: routes-llm-via
   via: OpenRouter passthrough channel
-  evidence: ~/code/client-portal/gateway/ops/routes.json:55
+  evidence: ~/code/client-portal/gateway/ops/routes.json:103
   anchor: '"id": "automaticai/openrouter/claude-opus-5.5",'
 - to: postgres
   kind: stores-in
