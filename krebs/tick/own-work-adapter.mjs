@@ -65,9 +65,15 @@ export async function discoverMigrationEvidence({ ticket, projectPath, env = pro
     const { loadConfig } = await import(pathToFileURL(join(pilot, "src", "config.js")).href);
     const binding = loadConfig({}, { cwd: projectPath });
     if (binding.provider !== "plane" || binding.board !== ticket.project || !validText(binding.workspace)) return { status: "unavailable", reason: "binding_unknown" };
-    const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
-    if (!isAbsolute(state)) return { status: "unavailable", reason: "journal_path_invalid" };
-    const directory = join(state, "pilot", "own-work-journal");
+    let directory;
+    if (env.TRIAGE_PILOT_JOURNAL_DIR !== undefined) {
+      directory = env.TRIAGE_PILOT_JOURNAL_DIR;
+      if (typeof directory !== "string" || !isAbsolute(directory)) return { status: "unavailable", reason: "journal_path_invalid" };
+    } else {
+      const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+      if (!isAbsolute(state)) return { status: "unavailable", reason: "journal_path_invalid" };
+      directory = join(state, "pilot", "own-work-journal");
+    }
     const { createLineageJournal } = await import(pathToFileURL(join(pilot, "src", "lineage-journal.js")).href);
     let journal;
     try { journal = createLineageJournal(directory); } catch (err) { return { status: "unavailable", reason: err.code === "ENOENT" ? "journal_absent" : "journal_unreadable" }; }
