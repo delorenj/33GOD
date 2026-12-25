@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { confirmedSize, estimatePx, initialEstimateValid, observedSize } from "../triage-runner.mjs";
 
 const runner = fileURLToPath(new URL("../triage-runner.mjs", import.meta.url));
-const ticket = { id: "id-1", project: "board", ref: "T-1", name: "small task", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "low", size: null, estimate_point: null, estimate: { status: "unset", value: null, point: null } };
+const ticket = { id: "id-1", project: "board", ref: "T-1", name: "small task", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "low", size: null, estimate_point: null, estimate: { status: "unset", value: null, point: null }, own_work: { status: "unset", points: null, point: null } };
 const receipt = (size = "S", extra = {}) => ({ ok: true, estimate: { ref: "T-1", id: "id-1", size, previous: null, estimate_point: "point-s", changed: true, reason: null, if_unset: true, comment_id: "comment", ...extra } });
 const wrapped = (document, status = 0) => ({ document, status, signal: null, error: null });
 
@@ -73,9 +73,8 @@ function world(config = {}) {
   const px = join(dir, "px"), hermes = join(dir, "hermes");
   writeFileSync(px, `#!/usr/bin/env node
 const fs=require('fs'),f=${JSON.stringify(file)},s=JSON.parse(fs.readFileSync(f)),a=process.argv.slice(2).filter(x=>x!=='--json'),t=s.ticket; s.calls.push(a); let out={ok:true};
-if(a[0]==='show'){if(s.modelCalls && s.raceAfterModel){t.size='M';t.estimate_point='point-m';t.estimate={status:'set',point:'point-m',value:'M'}}out={ok:true,ticket:t}}
-else if(a[0]==='estimate'&&a.length===2){out=s.readback||{ok:true,estimate:{id:t.id,ref:t.ref,status:t.size?'set':'unset',size:t.size,estimate_point:t.estimate_point}}}
-else if(a[0]==='estimate'){const size=a[2];if(s.mutateOnFail){t.size=size;t.estimate_point='point-s'} if(s.raceWinner){t.size=s.raceWinner;t.estimate_point='winner';out={ok:true,estimate:{id:t.id,ref:t.ref,size:t.size,previous:t.size,estimate_point:t.estimate_point,changed:false,reason:'already_sized',if_unset:true,comment_id:null}}}else if(s.writeResponse)out=s.writeResponse;else {t.size=size;t.estimate_point='point-s';out={ok:true,estimate:{id:t.id,ref:t.ref,size,previous:null,estimate_point:t.estimate_point,changed:true,reason:null,if_unset:true,comment_id:'comment',...(s.provisioned?{scheme_provisioned:'created'}:{})}}}}
+if(a[0]==='show'){if(s.modelCalls && s.raceAfterModel)t.own_work={status:'set',points:8,point:'winner'};out={ok:true,ticket:t}}
+else if(a[0]==='estimate'){const n=s.raceWinner||Number(a[2]), op=a[a.indexOf('--operation-id')+1], point=s.raceWinner?'winner':'point-s'; if(!s.writeResponse||s.mutateOnFail)t.own_work={status:'set',points:n,point}; if(s.writeResponse)out=s.writeResponse; else out={ok:true,estimate:{id:t.id,ref:t.ref,changed:!s.raceWinner,if_unset:true},own_work:{status:'set',points:n,point},own_work_write:{status:'reported',outcome:s.raceWinner?'unchanged_reported':'applied_reported',operation_id:op,issue_id:s.foreignIssue?'foreign':t.id,actor_member_uuid:'actor',previous:{point:s.raceWinner?point:null,value:s.raceWinner?String(n):null},result:{point,value:String(n)}}}; if(s.receiptIdentity){out.estimate[s.receiptIdentity.key]=s.receiptIdentity.value}}
 else if(a[0]==='schema')out={ok:true,labels:[]};else if(a[0]==='task'&&a[1]==='list')out={ok:true,issues:[]};else if(a[0]==='label')t.label_names.push(a[3]);else if(a[0]==='comment')t.comments.push({text:a[a.indexOf('-m')+1]});
 fs.writeFileSync(f,JSON.stringify(s));if(s.malformed && a[0]==='estimate' && a.length>2)process.stdout.write('not json');else process.stdout.write(JSON.stringify(out));if(s.writeExit && a[0]==='estimate'&&a.length>2)process.exitCode=s.writeExit;`);
   writeFileSync(hermes, `#!/usr/bin/env node
@@ -97,7 +96,8 @@ test("failed or malformed estimate stops before model and stamps; journal record
     { malformed: true, mutateOnFail: true },
     { writeResponse: receipt(), writeExit: 1 },
     { writeResponse: receipt("S", { id: "wrong" }) },
-    { raceWinner: "HUGE" },
+    { foreignIssue: true },
+    { raceWinner: 4 },
   ]) {
     const { result, state, journal } = world(config).run();
     assert.equal(result.outcome, "failed", JSON.stringify(config));
@@ -106,7 +106,7 @@ test("failed or malformed estimate stops before model and stamps; journal record
     assert.equal(state.calls.filter(a => a[0] === "estimate" && a.length > 2).length, 1);
     assert.ok(!state.calls.some(a => a[0] === "estimate" && a[1] === "setup"));
     assert.equal(journal.at(-1).action, "triage.end"); assert.equal(journal.at(-1).outcome, "failed"); assert.equal(journal.at(-1).error_code, result.error_code);
-    if (config.mutateOnFail) assert.equal(result.error_code, "estimate_unconfirmed_current_size_retained");
+    if (config.mutateOnFail) assert.equal(result.error_code, "estimate_unconfirmed_state_unknown");
   }
 });
 
@@ -114,7 +114,7 @@ test("mismatching diagnostic and initial unknown fail closed", () => {
   const badRead = { ok: true, estimate: { id: "wrong", ref: "T-1", status: "set", size: "S", estimate_point: "p" } };
   const first = world({ writeResponse: { ok: false }, mutateOnFail: true, readback: badRead }).run();
   assert.equal(first.result.error_code, "estimate_unconfirmed_state_unknown"); assert.equal(first.state.modelCalls, 0);
-  const initial = world({ ticket: { ...ticket, estimate: { status: "unknown", point: "p", value: null } } }).run();
+  const initial = world({ ticket: { ...ticket, own_work: { status: "unknown", point: "p", points: null } } }).run();
   assert.equal(initial.result.error_code, "estimate_initial_unknown"); assert.equal(initial.state.modelCalls, 0); assert.ok(!initial.state.calls.some(a => a[0] === "estimate"));
 });
 
@@ -130,8 +130,7 @@ test("malformed shown identity stops the real runner before estimate or model", 
 
 test("invalid receipt or diagnostic identity cannot admit the real runner", () => {
   for (const key of ["ref", "id"]) for (const value of [undefined, null, "", "  ", "other"]) {
-    const readback = { ok: true, estimate: { id: ticket.id, ref: ticket.ref, status: "set", size: "S", estimate_point: "p", [key]: value } };
-    const { result, state } = world({ writeResponse: receipt("S", { [key]: value }), readback }).run();
+    const { result, state } = world({ receiptIdentity: { key, value: value ?? null } }).run();
     assert.equal(result.error_code, "estimate_unconfirmed_state_unknown", `${key}: ${value}`);
     assert.equal(state.modelCalls, 0); assert.ok(!state.ticket.label_names.includes("lifecycle:triaged"));
   }
@@ -142,30 +141,29 @@ test("journal append failure is surfaced instead of claimed durable", () => {
   assert.notEqual(p.status, 0); assert.match(p.stderr, /EISDIR|illegal operation/i);
 });
 
-test("successful provisioned size and concurrent winner use actual size", () => {
-  for (const config of [{ provisioned: true }, { raceWinner: "M" }]) {
+test("successful numeric estimate and concurrent winner retain actual points", () => {
+  for (const config of [{}, { raceWinner: 8 }]) {
     const { result, state } = world(config).run();
     assert.equal(result.outcome, "triaged", JSON.stringify(result)); assert.equal(state.modelCalls, 1);
-    assert.equal(result.size, config.raceWinner || "S"); assert.equal(state.ticket.size, config.raceWinner || "S");
-    if (config.provisioned) assert.equal(result.scheme_provisioned, "created");
+    assert.equal(result.own_work.points, config.raceWinner || 2); assert.equal(state.ticket.own_work.points, config.raceWinner || 2);
   }
 });
 
-test("auto escalation stops before comment or overwrite even when a concurrent writer wins", () => {
+test("auto escalation stops before comment when a concurrent writer changes points", () => {
   const { result, state, journal } = world({ raceAfterModel: true, answer: { verdict: "escalate", escalate_to: "M" } }).run();
-  assert.equal(result.error_code, "escalation_size_unprotected"); assert.equal(state.modelCalls, 1); assert.equal(state.ticket.size, "M");
+  assert.equal(result.error_code, "estimate_changed_or_unknown"); assert.equal(state.modelCalls, 1); assert.equal(state.ticket.own_work.points, 8);
   assert.equal(state.calls.filter(a => a[0] === "estimate").length, 1); assert.ok(!state.calls.some(a => a[0] === "comment" || a.includes("lifecycle:triaged"))); assert.equal(journal.at(-1).error_code, result.error_code);
 });
 
 test("forced and existing escalation paths remain unchanged", () => {
   const cases = [
-    { config: {}, args: ["--size", "S"], source: "forced" },
-    { config: { ticket: { ...ticket, size: "S", estimate_point: "p", estimate: { status: "set", point: "p", value: "S" } } }, args: [], source: "existing" },
+    { config: { ticket: { ...ticket, own_work: { status: "set", points: 3, point: "p" } } }, args: ["--size", "S"], source: "forced" },
+    { config: { ticket: { ...ticket, own_work: { status: "set", points: 3, point: "p" } } }, args: [], source: "heuristic" },
   ];
   for (const c of cases) {
     const { result, state } = world({ ...c.config, answer: { verdict: "escalate", escalate_to: "L" } }).run(c.args);
     assert.equal(result.outcome, "parked"); assert.equal(result.size_source, c.source); assert.equal(state.modelCalls, 2);
-    assert.equal(state.ticket.size, c.source === "existing" ? "S" : null);
+    assert.equal(state.ticket.own_work.points, 3);
     assert.equal(state.calls.filter(a => a[0] === "comment").length, 1);
     assert.ok(!state.calls.some(a => a[0] === "estimate"));
   }

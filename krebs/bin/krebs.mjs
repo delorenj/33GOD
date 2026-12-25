@@ -6,7 +6,7 @@
 //   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
 //   krebs watch  [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
 //   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
-//   krebs size   REF [SIZE [--if-unset] [-m BASIS]] [--json]   (from the bound repo)
+//   krebs size   REF [POINTS [--if-unset]] [--json]   (from the bound repo)
 //   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
 //   krebs authority <verb> --json   (I-19 lineage authority; request JSON on stdin)
 //
@@ -47,7 +47,7 @@ Usage:
   krebs status [--board KEY] [--ticket KEY] [--json] [--registry PATH] [--journal PATH]
   krebs watch [--consumer NAME] [--registry PATH] [--journal PATH] [--verbose]
   krebs coverage [--board KEY] [--workspace W] [--repo PATH] [--json] [--registry PATH]
-  krebs size REF [XS|S|M|L|XL [--if-unset] [-m BASIS]] [--json]
+  krebs size REF [1|2|3|5|8|13|21 [--if-unset]] [--json]
   krebs delivery ingest|validate-observation --input ABSOLUTE_JSON_PATH --json
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json

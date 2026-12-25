@@ -46,7 +46,7 @@ fs.writeFileSync(f,JSON.stringify(s));console.log(JSON.stringify(out));if(s.fail
   return { run };
 }
 test("runner calls numeric Pilot once and preserves concurrent winner", () => {
-  for (const options of [{}, {winner:8}]) { const {result:r,state:s}=world(options).run(); assert.equal(r.outcome,"triaged",JSON.stringify(r)); assert.equal(r.own_work.points,options.winner||2); const writes=s.calls.filter(a=>a[0]==='estimate'); assert.equal(writes.length,1); assert.equal(writes[0][2],"2"); assert.ok(writes[0].includes('--if-unset')); assert.ok(!writes[0].includes('-m')); }
+  for (const options of [{}, {winner:8}, {winner:21}]) { const {result:r,state:s}=world(options).run(); assert.equal(r.outcome,"triaged",JSON.stringify(r)); assert.equal(r.own_work.points,options.winner||2); assert.equal(Boolean(r.own_work.warning),options.winner===21); assert.equal(r.own_work_rollup.status,"incomplete"); assert.equal(r.own_work_rollup.total,null); const writes=s.calls.filter(a=>a[0]==='estimate'); assert.equal(writes.length,1); assert.equal(writes[0][2],"2"); assert.ok(writes[0].includes('--if-unset')); assert.ok(!writes[0].includes('-m')); }
 });
 test("failed write remains fenced on next runner; legacy and unknown never write", () => {
   const w=world({fail:true}), first=w.run(), second=w.run(); assert.equal(first.result.error_code,"estimate_unconfirmed_state_unknown"); assert.equal(second.result.error_code,"estimate_pending_reconciliation"); assert.equal(second.state.calls.filter(a=>a[0]==='estimate').length,1); assert.equal(second.state.model,0);

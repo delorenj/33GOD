@@ -662,7 +662,7 @@ function readIntent(path, ticket) {
   const p = envelope?.data;
   if (!p || envelope.digest !== intentDigest(p) || p.version !== 1 || p.ticket_id !== ticket.id || p.ref !== ticket.ref || p.board !== (ticket.project ?? null) ||
       typeof p.project_path !== "string" || !isAbsolute(p.project_path) || !["ticket", "epic"].includes(p.mode) || !SIZES.includes(p.size) || typeof p.intent_id !== "string" || !/^[0-9a-f-]{36}$/.test(p.intent_id) ||
-      !(p.workspace === null || (typeof p.workspace === "string" && p.workspace.length > 0)) || !(p.episode === null || Number.isFinite(p.episode)) || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
+      !(p.workspace === null || (typeof p.workspace === "string" && p.workspace.length > 0)) || !(p.episode === null || Number.isFinite(p.episode)) || (p.mode === "ticket" && classifyOwnWork({own_work:p.own_work}).status !== "set") || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
       !["todo", "backlog"].includes(p.rule?.state) || typeof p.rule.blocks_parent !== "boolean" || !(p.handle === null || typeof p.handle === "string") ||
       !["acceptance_criteria", "scope_in", "scope_out", "test_notes", "risks", "labels_add", "plan_outline"].every((k) => Array.isArray(p.proposal[k]) && p.proposal[k].every((v) => typeof v === "string")) ||
       !p.proposal.subtasks.every((t) => t && typeof t.title === "string" && t.title && typeof t.why === "string" && (t.size === null || typeof t.size === "string"))) {
@@ -764,7 +764,7 @@ export async function runTriage(opts) {
   try { pending = readIntent(pendingPath, ticket); }
   catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_unreadable", error: err.message }; }
   if (pending && !dryRun) {
-    if (pending.mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", error: "pending child intent requires a current numeric estimate" };
+    if (pending.mode !== "epic" && (classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== pending.own_work.point || ticket.own_work.points !== pending.own_work.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "pending child intent requires the same numeric estimate" };
     const episode = await currentTriageEpisode(ticket, opts, projectPath);
     let current;
     try { if (!episode.ok) throw new Error(episode.why); current = episodeValue(episode.startMs); }
@@ -777,7 +777,7 @@ export async function runTriage(opts) {
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
     const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
-    if (pending.mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work is no longer confirmed" };
+    if (pending.mode !== "epic" && (classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== pending.own_work.point || ticket.own_work.points !== pending.own_work.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work changed during intent replay" };
     try {
       if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== pending.workspace || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode or workspace changed");
     } catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
@@ -918,7 +918,7 @@ export async function runTriage(opts) {
     ticket = again.ticket;
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
-    if (mode !== "epic" && (ticket.id !== shownIdentity.id || ticket.ref !== shownIdentity.ref || ticket.project !== shownIdentity.project || classifyOwnWork(ticket).status !== "set")) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "ticket identity or numeric own-work is no longer confirmed" };
+    if (mode !== "epic" && (ticket.id !== shownIdentity.id || ticket.ref !== shownIdentity.ref || ticket.project !== shownIdentity.project || classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== receipt.own_work?.point || ticket.own_work.points !== receipt.own_work?.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "ticket identity or numeric own-work changed or is no longer confirmed" };
     // Workflow escalation changes only the budget, never native own-work points.
     if (proposal.verdict === "escalate") {
       const next = decideEscalation({ size, escalations, allowed: policy.escalations, mode, to: proposal.escalate_to });
@@ -933,7 +933,7 @@ export async function runTriage(opts) {
         receipt.size = size;
         continue;
       }
-      const why = `[${RUNNER_VERSION} ${ticket.ref}] triage at ${size} asked to escalate again (${proposal.escalate_reason || "no reason given"}); parked instead of looping. Re-size it (krebs size ${ticket.ref} <SIZE>) and remove lifecycle:needs-input.`;
+      const why = `[${RUNNER_VERSION} ${ticket.ref}] triage at ${size} asked to escalate again (${proposal.escalate_reason || "no reason given"}); parked instead of looping. Review the workflow budget and remove lifecycle:needs-input.`;
       const parked = px(["attention", ref, "-m", why], { cwd: projectPath, session });
       return { ...receipt, outcome: "parked", why, ok_write: parked.ok };
     }
@@ -954,13 +954,13 @@ export async function runTriage(opts) {
       ticket = final.ticket;
       const finalBlock = triageBlock(ticket);
       if (finalBlock) return { ...receipt, outcome: "skipped", why: `changed during triage: ${finalBlock}` };
-      if (mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work is no longer confirmed" };
+      if (mode !== "epic" && (classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== receipt.own_work?.point || ticket.own_work.points !== receipt.own_work?.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work changed before child effects" };
       const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
       try { if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== startingWorkspace || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode or workspace changed"); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
       const actualMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
       if (ticket.id !== shownIdentity.id || ticket.project !== shownIdentity.project || ticket.ref !== shownIdentity.ref || actualMode !== mode || (mode === "epic" && epicHandle(ticket.label_names) !== epicHandle(again.ticket.label_names)) || scopeRepo(homePath, ticket.label_names) !== projectPath) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket scope or container identity changed during triage" };
-      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, workspace: startingWorkspace, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
+      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, workspace: startingWorkspace, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, own_work: mode === "epic" ? null : classifyOwnWork(ticket), rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
       try { saveIntent(pendingPath, intent); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_write_failed", error: err.message }; }
     }
@@ -1163,7 +1163,11 @@ export function recordEnd(result, { journalPath = defaultJournalPath(), agentId 
 async function main() {
   const a = parseArgs(process.argv.slice(2));
   if (!a.projectPath || !a.ref || !a.profile) {
-    console.error("usage: triage-runner.mjs --project-path DIR --ref KEY --profile PM [--command-id ID --triage-id ID --board-id UUID --ticket-id UUID] [--size S] [--no-jev] [--dry-run] [--journal PATH]");
+    console.error("usage: triage-runner.mjs --project-path DIR --ref KEY --profile PM [--command-id ID --triage-id ID --board-id UUID --ticket-id UUID] [--size S] [--no-jev] [--dry-run] [--journal PATH] [--migration-operation-id ID --migration-journal-dir DIR --migration-workspace WORKSPACE]");
+    process.exit(2);
+  }
+  if ([a.migrationOperationId, a.migrationJournalDir, a.migrationWorkspace].some(Boolean) && ![a.migrationOperationId, a.migrationJournalDir, a.migrationWorkspace].every(Boolean)) {
+    console.error("migration evidence requires --migration-operation-id ID --migration-journal-dir DIR --migration-workspace WORKSPACE");
     process.exit(2);
   }
   if (a.size && !SIZES.includes(String(a.size).toUpperCase())) {

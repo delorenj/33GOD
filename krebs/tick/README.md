@@ -13,6 +13,12 @@ cd ~/code/33GOD/krebs && npm test                               # node:test; dis
 
 It has no dependencies and no install step. It reads Candystore at `KREBS_CANDYSTORE_URL` (default `http://127.0.0.1:8683`) to tell whether an agent turn is live. It loads Pilot's Plane client from `../pilot/src` and the bloodbank n8n package's built `dist/` from `../bloodbank/integrations/n8n-nodes-bloodbank`. `KREBS_PILOT_DIR` and `KREBS_BLOODBANK_N8N_DIR` override those paths. If `dist/` is stale, rebuild it there; Krebs takes the routing, the command ids, the delegation prompt and the envelope from it.
 
+## Numeric own-work and migration evidence
+
+`krebs size REF [POINTS] [--if-unset] [--json]` delegates to Pilot. Points are 1, 2, 3, 5, 8, 13 or 21; 21 warns. Workflow sizes (XS–XL) are separate runner budgets and are never written as estimates. The runner proposes points only for a known-unset estimate and preserves a concurrent winner. An unresolved attempt leaves an intent and blocks a blind retry; a current read alone cannot establish authorship or safely clear it. Pilot's provider may refuse a managed board or an inactive numeric scheme.
+
+To include a recorded Pilot conversion in a runner receipt, supply all of `--migration-operation-id ID --migration-journal-dir ABSOLUTE_PRIVATE_DIR --migration-workspace WORKSPACE`. Use the operation id and journal retained by the original `px estimate points convert` invocation; Pilot's default journal is `${XDG_STATE_HOME:-$HOME/.local/state}/pilot/own-work-journal`. The runner validates the retained intent and provider phase against the current ticket. It reports `recorded` or `unavailable`, never performs a conversion, and does not search untrusted journals. Already numeric tickets do not require this optional evidence. Rollups marked `subtree_unverified` are incomplete, not complete subtree totals.
+
 ## Observation intake (33GOD-151 first slice)
 
 The public [observation contract](delivery/OBSERVATIONS.md) exposes `krebs delivery ingest|validate-observation|read-observation|read-snapshot|observation-schema`. It retains valid unknown/incomplete producer evidence, exact bytes and stable candidate associations. Exit 0 is observation success, **never** completion, integration, cleanup or dispatch authority. This intake requires no accepted-handoff producer, registry/provider call or manual enrollment.

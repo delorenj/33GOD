@@ -28,8 +28,8 @@ export function proposeOwnWork(ticket) {
 export function confirmOwnWork(result, ticket, requested, operationId) {
   const d = result?.document, e = d?.estimate, w = d?.own_work, r = d?.own_work_write;
   if (result?.status !== 0 || result.signal || result.error || d?.ok !== true || !validText(ticket?.ref) || !validText(ticket?.id) || e?.ref !== ticket.ref || e?.id !== ticket.id || e.if_unset !== true || !validPoint(w) || r?.status !== "reported" || r.operation_id !== operationId || r.issue_id !== ticket.id || !validText(r.actor_member_uuid) || !validText(r.result?.point) || r.result.point !== w.point || String(r.result.value) !== String(w.points)) return null;
-  if (r.outcome === "applied_reported" && r.previous?.point === null && w.points === requested && e.changed === true) return { ...w, source: "written" };
-  if (r.outcome === "unchanged_reported" && e.changed === false && r.previous?.point === r.result.point && String(r.previous?.value) === String(r.result.value)) return { ...w, source: "existing" };
+  if (r.outcome === "applied_reported" && r.previous?.point === null && w.points === requested && e.changed === true) return { ...w, source: "written", warning: w.points === 21 ? "21 points: consider splitting the work" : null };
+  if (r.outcome === "unchanged_reported" && e.changed === false && r.previous?.point === r.result.point && String(r.previous?.value) === String(r.result.value)) return { ...w, source: "existing", warning: w.points === 21 ? "21 points: consider splitting the work" : null };
   return null;
 }
 

@@ -14,7 +14,7 @@ const proposal = (...names) => ({ verdict: "triaged", summary: "s", acceptance_c
 function world(extra = {}) {
   const dir = mkdtempSync(join(tmpdir(), "triage-intent-"));
   const state = join(dir, "provider.json");
-  const initial = { ticket: { id: "parent", project: "board", ref: "T-1", name: "Parent", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "low", size: "L" }, byKey: {}, relations: ["T-90>T-91"], calls: [], next: 2, answers: [proposal("API", "UI"), proposal()], episode: 42, ...extra };
+  const initial = { ticket: { id: "parent", project: "board", ref: "T-1", name: "Parent", description_text: "x".repeat(400), state_group: "unstarted", state_name: "Todo", label_names: [], comments: [], sub_issues: [], priority: "low", own_work: { status: "set", points: 5, point: "p-5" } }, byKey: {}, relations: ["T-90>T-91"], calls: [], next: 2, answers: [proposal("API", "UI"), proposal()], episode: 42, ...extra };
   writeFileSync(state, JSON.stringify(initial));
   const px = join(dir, "px");
   writeFileSync(px, `#!/usr/bin/env node
@@ -27,7 +27,7 @@ else if(a[0]==='comment')t.comments.push({text:flag('-m')});else if(a[0]==='labe
   writeFileSync(hermes, `#!/usr/bin/env node
 const fs=require('fs'),p=${JSON.stringify(state)},s=JSON.parse(fs.readFileSync(p));s.modelCalls=(s.modelCalls||0)+1;const answer=s.answers.shift();fs.writeFileSync(p,JSON.stringify(s));console.log(JSON.stringify(answer));`);
   const harness = join(dir, "run.mjs");
-  writeFileSync(harness, `import {readFileSync} from 'node:fs';import {runTriage} from ${JSON.stringify(new URL(`file://${runner}`).href)};const opts={projectPath:${JSON.stringify(dir)},ref:'T-1',profile:'fake-intent',noJev:true};if(!process.env.REAL_EPISODE)opts.readEpisodeImpl=async()=>{const s=JSON.parse(readFileSync(${JSON.stringify(state)}));return s.episodeError?{ok:false,why:'unreadable'}:{ok:true,startMs:s.episode}};const r=await runTriage(opts);console.log(JSON.stringify(r));`);
+  writeFileSync(harness, `import {readFileSync} from 'node:fs';import {runTriage} from ${JSON.stringify(new URL(`file://${runner}`).href)};const opts={projectPath:${JSON.stringify(dir)},ref:'T-1',profile:'fake-intent',noJev:true,size:'L'};if(!process.env.REAL_EPISODE)opts.readEpisodeImpl=async()=>{const s=JSON.parse(readFileSync(${JSON.stringify(state)}));return s.episodeError?{ok:false,why:'unreadable'}:{ok:true,startMs:s.episode}};const r=await runTriage(opts);console.log(JSON.stringify(r));`);
   chmodSync(px, 0o755); chmodSync(hermes, 0o755);
   const read = () => JSON.parse(readFileSync(state));
   const update = (fn) => { const s = read(); fn(s); writeFileSync(state, JSON.stringify(s)); };
@@ -42,6 +42,18 @@ test("runTriage replays original missing child after failed create, not an empty
   const s = w.read(); assert.deepEqual(s.ticket.sub_issues.map((c) => c.name), ["API", "UI"]); assert.equal(s.modelCalls, 1);
   assert.deepEqual(s.relations.sort(), ["T-2>T-1", "T-3>T-1", "T-90>T-91"]);
   assert.equal(w.run().outcome, "skipped"); assert.equal(Object.keys(w.read().byKey).length, 2);
+});
+
+test("child intent replay refuses a concurrent estimate change", () => {
+  const w = world({ failCreate: "UI" });
+  assert.equal(w.run().outcome, "failed");
+  const before = w.read();
+  w.update(s => { s.ticket.own_work = {status:"set",points:8,point:"p-8"}; });
+  const result = w.run(), after = w.read();
+  assert.equal(result.error_code, "estimate_changed_or_unknown");
+  assert.equal(after.modelCalls, before.modelCalls);
+  assert.equal(after.calls.filter(a => a[1] === "create" || a[0] === "link").length, before.calls.filter(a => a[1] === "create" || a[0] === "link").length);
+  assert.ok(!after.ticket.label_names.includes("lifecycle:triaged"));
 });
 
 test("lost create response adopts its keyed child on replay", () => {

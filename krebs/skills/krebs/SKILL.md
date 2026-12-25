@@ -58,8 +58,7 @@ ticket that carries it you write nothing at all (no label, state, comment or cla
 turn for triage by default. For every Todo ticket without `lifecycle:triaged` or a hold label, it
 starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
 
-1. **Size.** Jev plus structural floors pick a t-shirt size, written with `krebs size REF SIZE
-   --if-unset`, so a size a person or agent set always wins.
+1. **Size.** Pilot stores Fibonacci own-work points, using an if-unset write so an existing estimate wins. Jev and structural floors select a separate t-shirt workflow budget; that budget is not written to the native estimate.
 2. **Triage at that size.** One capped one-shot runs that size's workflow from the
    `triage` skill hub (`~/.agents/skills/triage`: `policy.json` caps the route, turns,
    token budget, wall clock and the `todo`-only toolset). The model sees a bounded pack: the
@@ -69,12 +68,11 @@ starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
    planning pass instead: a planning page and stories in Backlog. It is never dispatched itself.
 
 The old path, one uncapped PM turn per ticket, is still there behind
-`KREBS_TRIAGE_EXECUTOR=bloodbank`. It averaged 3.3M root tokens per ticket. Size a ticket yourself
-(`krebs size REF S`, from the bound repo; `px estimate` takes effort points, not sizes) when you know better than the sizer.
+`KREBS_TRIAGE_EXECUTOR=bloodbank`. Read or set numeric own-work using `krebs size REF [POINTS]` from the bound repo. Supported points are 1, 2, 3, 5, 8, 13 and 21; 21 warns. This does not select a workflow budget.
 
 **When a triage turn is still sent to you** (the bloodbank executor, or a person asks you to triage),
 first skip the ticket if it already has `lifecycle:triaged` or a hold label (SENT BACK and release
-re-entries skip triage). Otherwise follow the hub's workflow for the ticket's size (`krebs size REF`):
+re-entries skip triage). Otherwise choose the appropriate triage workflow budget independently of the ticket's own-work points:
 read the ticket and its comments. Later comments win over the description. Check the acceptance
 criteria: non-empty, testable, enumerated and covering the requirement. Repair thin criteria by
 editing the description or by commenting. Do not start the work. End with exactly one of:
