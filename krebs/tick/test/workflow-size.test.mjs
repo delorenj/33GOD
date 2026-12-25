@@ -64,15 +64,12 @@ test("a read reports the current size", { skip: !hasPilot }, async () => {
   assert.equal(seen.purpose, "read");
 });
 
-test("the runner sends size writes to krebs size and everything else to px", () => {
-  const [bin, argv] = commandFor(["estimate", "T-1", "S", "--if-unset", "-m", "basis"], {});
-  assert.equal(bin, process.execPath);
-  assert.deepEqual(argv, ["--no-warnings", TOOL, "T-1", "S", "--if-unset", "-m", "basis", "--json"]);
+test("numeric estimates are sent to Pilot, never the workflow-size writer", () => {
+  const [bin, argv] = commandFor(["estimate", "T-1", "2", "--if-unset"], {});
+  assert.notEqual(bin, process.execPath);
+  assert.deepEqual(argv, ["estimate", "T-1", "2", "--if-unset", "--json"]);
   assert.deepEqual(commandFor(["estimate", "T-1"], {})[1], ["estimate", "T-1", "--json"]);
   assert.deepEqual(commandFor(["show", "T-1"], {})[1], ["show", "T-1", "--json"]);
-  let spawned;
-  estimatePx(["estimate", "T-1", "S", "--if-unset"], { spawnImpl: (b, a) => ((spawned = a), { status: 0, stdout: "{}" }) });
-  if (!process.env.TRIAGE_PX_BIN) assert.equal(spawned[1], TOOL);
 });
 
 test("the process answers JSON and a nonzero exit on a refusal", { skip: !hasPilot }, () => {
@@ -82,15 +79,15 @@ test("the process answers JSON and a nonzero exit on a refusal", { skip: !hasPil
   assert.equal(spawnSync(process.execPath, ["--no-warnings", TOOL], { encoding: "utf8" }).status, 2);
 });
 
-test("a child whose size is refused is filed and linked, but the apply is not a success", () => {
+test("child workflow guidance is not written as native own-work", () => {
   const pxImpl = (a) => {
-    if (a[0] === "estimate") return { ok: false, error: "no_scheme" };
+    if (a[0] === "estimate") assert.fail("workflow size must not be written as points");
     if (a[0] === "link") return { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } };
     return { ok: true, id: "T-2", ref: "T-2", created: { id: "T-2", ref: "T-2", created: true, adopted: false }, was_created: true, adopted: false, idempotencyKey: a[a.indexOf("--idempotency-key") + 1], idempotency: { fingerprint_verified: true, outcome: "created", reconcile: { winner: { id: "T-2", ref: "T-2" } } } };
   };
   const intent = { intent_id: "x", rule: { state: "todo", blocks_parent: true }, handle: null };
   const { children, errors } = fileChildren({ ref: "T-1", id: "p", label_names: [] }, { subtasks: [{ title: "api", why: "w", size: "M" }] }, "L", { pxImpl, intent });
-  assert.deepEqual(errors, ["T-2 size M: no_scheme"]);
+  assert.deepEqual(errors, []);
   assert.equal(children[0].blocks_parent, true);
-  assert.equal(children[0].size_error, "no_scheme");
+  assert.equal(children[0].size, "M");
 });

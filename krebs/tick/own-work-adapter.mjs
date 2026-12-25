@@ -2,6 +2,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { pilotDir } from "./deps.mjs";
 import { OWN_WORK_POINTS } from "./triage-size.mjs";
 
 const validText = (s) => typeof s === "string" && s.trim().length > 0;
@@ -29,6 +31,19 @@ export function confirmOwnWork(result, ticket, requested, operationId) {
   if (r.outcome === "applied_reported" && r.previous?.point === null && w.points === requested && e.changed === true) return { ...w, source: "written" };
   if (r.outcome === "unchanged_reported" && e.changed === false && r.previous?.point === r.result.point && String(r.previous?.value) === String(r.result.value)) return { ...w, source: "existing" };
   return null;
+}
+
+export async function migrationEvidence({ operationId, directory, ticket, workspace, pilot = pilotDir() }) {
+  if (!operationId || !directory) return { status: "unavailable" };
+  try {
+    const { createLineageJournal } = await import(pathToFileURL(join(pilot, "src", "lineage-journal.js")).href);
+    const { lineageIntentDigest } = await import(pathToFileURL(join(pilot, "src", "lineage-adapter.js")).href);
+    const journal = createLineageJournal(directory), record = await journal.load(operationId), receipt = await journal.phase(operationId, "provider");
+    const q = record?.request, plan = q?.evidence;
+    if (!q || record.payload_sha256 !== lineageIntentDigest(q)) return { status: "unavailable" };
+    if (q.convert !== true || q.operation_id !== operationId || q.issue !== ticket.id || q.board !== ticket.project || q.workspace !== workspace || plan?.issue !== ticket.id || plan?.board !== q.board || plan?.workspace !== q.workspace || plan?.previous?.point !== q.previous_point || plan?.points !== q.points || !validText(plan?.evidence?.updated_at) || receipt?.status !== "reported" || receipt?.outcome !== "applied_reported" || receipt.issue_id !== ticket.id || receipt.operation_id !== operationId || receipt.previous?.point !== q.previous_point || receipt.result?.point !== ticket.own_work?.point || String(receipt.result?.value) !== String(ticket.own_work?.points)) return { status: "unavailable" };
+    return { status: "recorded", operation_id: operationId, previous: plan.previous, points: q.points, updated_at: plan.evidence.updated_at };
+  } catch { return { status: "unavailable" }; }
 }
 
 function uuid7() {

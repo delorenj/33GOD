@@ -240,14 +240,13 @@ test("children: idempotent per parent and index, each blocks the parent; epic st
   assert.deepEqual(children.map((c) => c.ref), ["T-11", "T-12"]);
   assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1$/);
   assert.equal(calls[1], "link add T-11 T-1 --blocks");
-  assert.equal(calls[2], "estimate T-11 M --if-unset", "the size is krebs' own write, never px create --size");
-  assert.match(calls[3], /^todo create ui --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} /);
+  assert.match(calls[2], /^todo create ui --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} /);
   // The key follows the title, not the position: a retry that reorders its children adopts them.
   const key = (c) => c.match(/--idempotency-key (\S+)/)[1];
   const again = [];
   fileChildren(ticket, { subtasks: [proposal.subtasks[1], proposal.subtasks[0]] }, "L", { policy: POLICY_SHAPE, pxImpl: (a) => (again.push(a.join(" ")), a[1] === "create" ? confirmedCreate(a, "T-99", true) : { ok: true }) });
-  assert.equal(key(again[0]), key(calls[3]));
-  assert.ok(!calls.some((c) => c.includes("--size") || c.startsWith("estimate T-12")));
+  assert.equal(key(again[0]), key(calls[2]));
+  assert.ok(!calls.some((c) => c.includes("--size") || c.startsWith("estimate ")));
   // XL stories land in Backlog.
   calls.length = 0;
   fileChildren(ticket, proposal, "XL", { policy: POLICY_SHAPE, pxImpl });
@@ -356,7 +355,7 @@ test("outages: only real provider failures match, and past OUTAGE_GRACE a day th
 function fakeWorld(ticket, answers) {
   const dir = mkdtempSync(join(tmpdir(), "triage-e2e-"));
   const state = join(dir, "state.json");
-  writeFileSync(state, JSON.stringify({ ticket, calls: [], next: 100 }));
+  writeFileSync(state, JSON.stringify({ ticket: { own_work: { status: "set", points: 2, point: "p" }, ...ticket }, calls: [], next: 100 }));
   writeFileSync(join(dir, "answers.json"), JSON.stringify(answers));
   const fakePx = join(dir, "px");
   writeFileSync(fakePx, `#!/usr/bin/env node
@@ -401,7 +400,7 @@ process.stderr.write("session_id: fake-" + q.length + "\\n");
   writeFileSync(join(pilot, "plane.js"), "export class Plane { async activities() { return [{verb:'created',created_at:'2020-01-01T00:00:00Z'}] } }\n");
   writeFileSync(join(pilot, "config.js"), "export function loadConfig() { return {provider:'plane', workspace:'fake', board:'fake-board'} }\n");
   const run = () => {
-    const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL("../triage-runner.mjs", import.meta.url)), "--project-path", dir, "--ref", ticket.ref, "--profile", "fake-pm", "--no-jev"], {
+    const r = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL("../triage-runner.mjs", import.meta.url)), "--project-path", dir, "--ref", ticket.ref, "--profile", "fake-pm", "--no-jev", ...(ticket.size ? ["--size", ticket.size] : [])], {
       encoding: "utf8",
       env: { ...process.env, KREBS_PILOT_DIR: join(dir, "pilot"), TRIAGE_PX_BIN: fakePx, TRIAGE_HERMES_BIN: fakeHermes, TRIAGE_STATE_DIR: join(dir, "state"), TRIAGE_HUB_DIR: HUB },
     });

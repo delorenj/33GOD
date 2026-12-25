@@ -38,8 +38,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journal.mjs";
 import { isContainer } from "./lifecycle.mjs";
-import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
-import { classifyOwnWork, proposeOwnWork, confirmOwnWork, reserveEstimate, clearEstimate, pendingEstimate } from "./own-work-adapter.mjs";
+import { SIZES, SIZER_VERSION, sizeTicket, rollupOwnWork } from "./triage-size.mjs";
+import { classifyOwnWork, proposeOwnWork, confirmOwnWork, reserveEstimate, clearEstimate, pendingEstimate, migrationEvidence } from "./own-work-adapter.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
 import { pilotDir } from "./deps.mjs";
 import { pathToFileURL } from "node:url";
@@ -777,6 +777,7 @@ export async function runTriage(opts) {
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
     const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
+    if (pending.mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work is no longer confirmed" };
     try {
       if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== pending.workspace || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode or workspace changed");
     } catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
@@ -793,6 +794,8 @@ export async function runTriage(opts) {
   const mode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
   receipt.mode = mode;
   const proposalPoints = proposeOwnWork(ticket);
+  // A direct-child listing does not establish complete descendant membership.
+  receipt.own_work_rollup = { ...rollupOwnWork([classifyOwnWork(ticket).points, null]), scope: "subtree_unverified" };
   if (mode !== "epic") {
     const current = classifyOwnWork(ticket);
     receipt.own_work = current;
@@ -813,6 +816,8 @@ export async function runTriage(opts) {
       }
     }
   }
+  receipt.own_work_rollup = { ...rollupOwnWork([receipt.own_work?.points ?? null, null]), scope: "subtree_unverified" };
+  if (opts.migrationOperationId && opts.migrationJournalDir && opts.migrationWorkspace) receipt.migration_evidence = await migrationEvidence({ operationId: opts.migrationOperationId, directory: opts.migrationJournalDir, workspace: opts.migrationWorkspace, ticket });
   let size;
   let sizeSource;
   if (mode === "epic") { size = "XL"; sizeSource = "container"; }
@@ -949,6 +954,7 @@ export async function runTriage(opts) {
       ticket = final.ticket;
       const finalBlock = triageBlock(ticket);
       if (finalBlock) return { ...receipt, outcome: "skipped", why: `changed during triage: ${finalBlock}` };
+      if (mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work is no longer confirmed" };
       const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
       try { if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== startingWorkspace || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode or workspace changed"); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
