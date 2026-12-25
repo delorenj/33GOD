@@ -82,7 +82,7 @@ test("the process answers JSON and a nonzero exit on a refusal", { skip: !hasPil
   assert.equal(spawnSync(process.execPath, ["--no-warnings", TOOL], { encoding: "utf8" }).status, 2);
 });
 
-test("a child whose size is refused is still filed and linked", () => {
+test("a child whose size is refused is filed and linked, but the apply is not a success", () => {
   const pxImpl = (a) => {
     if (a[0] === "estimate") return { ok: false, error: "no_scheme" };
     if (a[0] === "link") return { ok: true, link: { from: { ref: a[2] }, to: { ref: a[3] }, type: "blocks", verified: true, dry_run: false } };
@@ -90,7 +90,7 @@ test("a child whose size is refused is still filed and linked", () => {
   };
   const intent = { intent_id: "x", rule: { state: "todo", blocks_parent: true }, handle: null };
   const { children, errors } = fileChildren({ ref: "T-1", id: "p", label_names: [] }, { subtasks: [{ title: "api", why: "w", size: "M" }] }, "L", { pxImpl, intent });
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, ["T-2 size M: no_scheme"]);
   assert.equal(children[0].blocks_parent, true);
   assert.equal(children[0].size_error, "no_scheme");
 });

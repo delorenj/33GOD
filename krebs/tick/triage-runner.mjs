@@ -1048,10 +1048,13 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     proposedRefs.add(childRef);
     const child = { ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) };
     linkChild(child);
-    // Best effort, and only while unsized: an unsized child is sized by its own triage.
+    // Only while unsized. An unconfirmed size fails the apply, so the next tick adopts the child and retries.
     if (t.size) {
       const sized = pxImpl(["estimate", childRef, t.size, "--if-unset"], { cwd: projectPath, session });
-      if (!sized.ok) child.size_error = sized.error ?? "size not confirmed";
+      if (!sized.ok) {
+        child.size_error = sized.error ?? "size not confirmed";
+        errors.push(`${childRef} size ${t.size}: ${child.size_error}`);
+      }
     }
   });
   if (handle && children.length) {
