@@ -39,6 +39,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journal.mjs";
 import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket } from "./triage-size.mjs";
+import { classifyOwnWork, proposeOwnWork, confirmOwnWork, reserveEstimate, clearEstimate, pendingEstimate } from "./own-work-adapter.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
 import { pilotDir } from "./deps.mjs";
 import { pathToFileURL } from "node:url";
@@ -71,7 +72,6 @@ export function triageStateDir(env = process.env) {
  * else is px. An overridden px (TRIAGE_PX_BIN) answers every call itself.
  */
 export function commandFor(args, env = process.env) {
-  if (args[0] === "estimate" && args.length > 2 && !env.TRIAGE_PX_BIN) return [process.execPath, ["--no-warnings", SIZE_TOOL, ...args.slice(1), "--json"]];
   return [PX, [...args, "--json"]];
 }
 
@@ -758,11 +758,13 @@ export async function runTriage(opts) {
     return { ...receipt, outcome: "skipped", why: blocked };
   }
 
+  if (pendingEstimate(ticket, triageStateDir())) return { ...receipt, outcome: "failed", error_code: "estimate_pending_reconciliation", error: "prior own-work request is unresolved; do not retry blindly" };
   const pendingPath = intentPath(ticket);
   let pending;
   try { pending = readIntent(pendingPath, ticket); }
   catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_unreadable", error: err.message }; }
   if (pending && !dryRun) {
+    if (pending.mode !== "epic" && classifyOwnWork(ticket).status !== "set") return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", error: "pending child intent requires a current numeric estimate" };
     const episode = await currentTriageEpisode(ticket, opts, projectPath);
     let current;
     try { if (!episode.ok) throw new Error(episode.why); current = episodeValue(episode.startMs); }
@@ -787,46 +789,38 @@ export async function runTriage(opts) {
     return { ...receipt, size: pending.size, mode: pending.mode, intent_replayed: true, ...applied };
   }
 
-  // ---- size -------------------------------------------------------------------------------
-  // An epic container is never sized for dispatch: it gets the XL workflow's planning pass.
+  // ---- numeric own-work and independent workflow budget -----------------------------------
   const mode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
   receipt.mode = mode;
+  const proposalPoints = proposeOwnWork(ticket);
+  if (mode !== "epic") {
+    const current = classifyOwnWork(ticket);
+    receipt.own_work = current;
+    if (pendingEstimate(ticket, triageStateDir())) return { ...receipt, outcome: "failed", error_code: "estimate_pending_reconciliation", error: "prior own-work request is unresolved; do not retry blindly" };
+    if (current.status === "legacy") return { ...receipt, outcome: "failed", error_code: "estimate_migration_required", proposed_own_work: proposalPoints, error: "legacy estimate requires Pilot's explicit migration and retained evidence" };
+    if (current.status === "unknown") return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", proposed_own_work: proposalPoints, error: "native own-work state is unknown" };
+    if (current.status === "unset") {
+      receipt.proposed_own_work = proposalPoints;
+      if (!dryRun) {
+        const reservation = reserveEstimate(ticket, proposalPoints.points, triageStateDir());
+        if (reservation.pending) return { ...receipt, outcome: "failed", error_code: "estimate_pending_reconciliation" };
+        const operationId = reservation.intent.operation_id;
+        const wrote = estimatePx(["estimate", ref, String(proposalPoints.points), "--if-unset", "--operation-id", operationId], { cwd: projectPath, session });
+        const confirmed = confirmOwnWork(wrote, ticket, proposalPoints.points, operationId);
+        if (!confirmed) return { ...receipt, outcome: "failed", error_code: "estimate_unconfirmed_state_unknown", error: "numeric estimate outcome unconfirmed; pending intent retained", estimate_diagnostic: { write: wrote, operation_id: operationId } };
+        receipt.own_work = confirmed;
+        clearEstimate(reservation);
+      }
+    }
+  }
   let size;
   let sizeSource;
-  let autoSized = false;
-  if (mode !== "epic" && !opts.size && !initialEstimateValid(ticket)) {
-    return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", error: "initial estimate state is unknown or inconsistent" };
-  }
-  if (mode === "epic") {
-    size = "XL";
-    sizeSource = "container";
-  } else if (opts.size) {
-    size = opts.size;
-    sizeSource = "forced";
-  } else if (ticket.size) {
-    size = ticket.size === "XXL" ? "XL" : ticket.size;
-    sizeSource = "existing";
-  } else {
+  if (mode === "epic") { size = "XL"; sizeSource = "container"; }
+  else if (opts.size) { size = opts.size; sizeSource = "forced"; }
+  else {
     const sized = await sizeTicket(ticket, { jev: noJev ? false : undefined, sizer: policy.sizer ?? undefined });
-    size = sized.size;
-    sizeSource = sized.source;
+    size = sized.size; sizeSource = sized.source;
     receipt.sizer = { version: SIZER_VERSION, thresholds: policy.sizer?.version ?? "default", size: sized.size, source: sized.source, floor: sized.floor, basis: sized.basis, jev: sized.jev?.size ? { size: sized.jev.size, confidence: sized.jev.confidence, model: sized.jev.model, latency_ms: sized.jev.latency_ms } : { error: sized.jev?.error ?? null } };
-    if (!dryRun) {
-      const marker = `[${SIZER_VERSION} ${opts.triageId ?? ticket.id}]`;
-      const wrote = writeSize(ref, size, `${marker} ${sized.basis}`, { projectPath, session });
-      const confirmed = confirmedSize(wrote, ticket, size);
-      if (!confirmed) {
-        const readback = estimatePx(["estimate", ref], { cwd: projectPath, session });
-        const retained = observedSize(readback, ticket);
-        return { ...receipt, size, size_source: sizeSource, outcome: "failed",
-          error_code: retained ? "estimate_unconfirmed_current_size_retained" : "estimate_unconfirmed_state_unknown",
-          error: "estimate write was not confirmed", estimate_diagnostic: { write: wrote, current_size: retained } };
-      }
-      if (wrote.document.estimate.scheme_provisioned) receipt.scheme_provisioned = wrote.document.estimate.scheme_provisioned;
-      size = confirmed.size === "XXL" ? "XL" : confirmed.size;
-      if (confirmed.source === "existing") sizeSource = "existing";
-      else autoSized = true;
-    }
   }
   receipt.size = size;
   receipt.size_source = sizeSource;
@@ -919,20 +913,15 @@ export async function runTriage(opts) {
     ticket = again.ticket;
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
-    // A size someone set while the model ran is theirs: an escalation must not overwrite it.
-    const nowSized = ticket.size === "XXL" ? "XL" : ticket.size;
-    if (sizeSource !== "existing" && sizeSource !== "forced" && nowSized && nowSized !== size) sizeSource = "existing";
-
+    if (mode !== "epic" && (ticket.id !== shownIdentity.id || ticket.ref !== shownIdentity.ref || ticket.project !== shownIdentity.project || classifyOwnWork(ticket).status !== "set")) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "ticket identity or numeric own-work is no longer confirmed" };
+    // Workflow escalation changes only the budget, never native own-work points.
     if (proposal.verdict === "escalate") {
       const next = decideEscalation({ size, escalations, allowed: policy.escalations, mode, to: proposal.escalate_to });
       if (next) {
-        if (autoSized) return { ...receipt, outcome: "failed", error_code: "escalation_size_unprotected", error: "cannot safely replace an automatically written estimate" };
         escalations++;
         const note = `[${RUNNER_VERSION} ${ticket.ref} escalate] ${size} -> ${next}: ${proposal.escalate_reason || "the triage found more scope than its size"}`;
         // The marker comment is what counts the escalation across retries, so it is always posted.
         px(["comment", ref, "-m", note], { cwd: projectPath, session });
-        // A size the sizer wrote is ours to raise; a person's or agent's size is left as it is.
-        if (sizeSource !== "existing" && sizeSource !== "forced") px(["estimate", ref, next], { cwd: projectPath, session });
         escalatedFrom = size;
         size = next;
         receipt.escalated_from = escalatedFrom;
@@ -1048,14 +1037,7 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     proposedRefs.add(childRef);
     const child = { ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) };
     linkChild(child);
-    // Only while unsized. An unconfirmed size fails the apply, so the next tick adopts the child and retries.
-    if (t.size) {
-      const sized = pxImpl(["estimate", childRef, t.size, "--if-unset"], { cwd: projectPath, session });
-      if (!sized.ok) {
-        child.size_error = sized.error ?? "size not confirmed";
-        errors.push(`${childRef} size ${t.size}: ${child.size_error}`);
-      }
-    }
+    // Child workflow size is planning guidance only; its own-work is estimated in its own triage.
   });
   if (handle && children.length) {
     const joined = pxImpl(["epic", "add", ticket.ref, ...children.map((c) => c.ref)], { cwd: projectPath, session });
