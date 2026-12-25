@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, chmodSync, readdirSync, mkdir
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pilotDir } from "../deps.mjs";
 import { applyProposal, validateProposal } from "../triage-runner.mjs";
@@ -42,6 +43,23 @@ test("runTriage replays original missing child after failed create, not an empty
   const s = w.read(); assert.deepEqual(s.ticket.sub_issues.map((c) => c.name), ["API", "UI"]); assert.equal(s.modelCalls, 1);
   assert.deepEqual(s.relations.sort(), ["T-2>T-1", "T-3>T-1", "T-90>T-91"]);
   assert.equal(w.run().outcome, "skipped"); assert.equal(Object.keys(w.read().byKey).length, 2);
+});
+
+test("legacy v1 child intent is preserved until numeric state is confirmed", () => {
+  const w = world({ failCreate: "UI" }); assert.equal(w.run().outcome, "failed");
+  const folder=join(w.dir,"runtime","pending"), file=join(folder,readdirSync(folder)[0]);
+  const envelope=JSON.parse(readFileSync(file)); delete envelope.data.own_work;
+  envelope.digest=createHash("sha256").update(JSON.stringify(envelope.data)).digest("hex");
+  writeFileSync(file,JSON.stringify(envelope));
+  const original=readFileSync(file,"utf8"), before=w.read();
+  w.update(s=>{s.ticket.own_work={status:"unknown",points:null,point:null};});
+  assert.equal(w.run().error_code,"estimate_changed_or_unknown");
+  assert.equal(readFileSync(file,"utf8"),original);
+  assert.equal(w.read().calls.filter(a=>a[1]==="create").length,before.calls.filter(a=>a[1]==="create").length);
+  w.update(s=>{s.ticket.own_work={status:"set",points:5,point:"p-5"};});
+  assert.equal(w.run().outcome,"triaged");
+  const after=w.read(); assert.deepEqual(after.ticket.sub_issues.map(c=>c.name),["API","UI"]); assert.equal(after.modelCalls,1);
+  assert.equal(Object.keys(after.byKey).length,2);
 });
 
 test("child intent replay refuses a concurrent estimate change", () => {

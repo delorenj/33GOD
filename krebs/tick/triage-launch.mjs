@@ -26,6 +26,7 @@ export function launchArgv(spec, { node = process.execPath, env = process.env } 
       "--property=TimeoutStopSec=30",
       `--setenv=PATH=${path}`,
       `--setenv=HOME=${env.HOME || homedir()}`,
+      ...(env.XDG_STATE_HOME ? [`--setenv=XDG_STATE_HOME=${env.XDG_STATE_HOME}`] : []),
       ...(env.KREBS_STATE_DIR ? [`--setenv=KREBS_STATE_DIR=${env.KREBS_STATE_DIR}`] : []),
       ...(env.TRIAGE_HUB_DIR ? [`--setenv=TRIAGE_HUB_DIR=${env.TRIAGE_HUB_DIR}`] : []),
       ...(env.TRIAGE_STATE_DIR ? [`--setenv=TRIAGE_STATE_DIR=${env.TRIAGE_STATE_DIR}`] : []),

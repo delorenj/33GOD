@@ -1,7 +1,8 @@
 // Adapter for Pilot's numeric own-work interface. Workflow sizes never pass here.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, constants, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, isAbsolute } from "node:path";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { pilotDir } from "./deps.mjs";
 import { OWN_WORK_POINTS } from "./triage-size.mjs";
@@ -20,8 +21,7 @@ export function classifyOwnWork(ticket) {
 export function proposeOwnWork(ticket) {
   const text = String(ticket.description_text ?? "");
   const n = text.split(/\r?\n/).filter(line => /^\s*(?:[-*+]\s+|\d+[.)]\s+)\S/.test(line)).length;
-  const children = Array.isArray(ticket.sub_issues) ? ticket.sub_issues.length : 0;
-  const points = children >= 8 ? 21 : children >= 5 ? 13 : children >= 3 ? 8 : children >= 2 || text.length > 5000 ? 5 : n >= 6 || text.length > 2000 ? 3 : text.length < 150 && n <= 1 ? 1 : 2;
+  const points = text.length > 5000 ? 5 : n >= 6 || text.length > 2000 ? 3 : text.length < 150 && n <= 1 ? 1 : 2;
   return { points, warning: points === 21 ? "21 points: consider splitting the work" : null, basis: "structural own-work estimate" };
 }
 
@@ -33,6 +33,17 @@ export function confirmOwnWork(result, ticket, requested, operationId) {
   return null;
 }
 
+export function confirmRefusal(result, ticket, operationId) {
+  const d = result?.document, e = d?.estimate, r = d?.own_work_write;
+  const early = ["read_only", "managed_board", "actor_unknown"].includes(r?.reason);
+  const reasons = ["bad_points", "actor_unknown", "bad_operation", "not_found", "ambiguous_numeric_scheme", "numeric_scheme_unavailable", "inactive_numeric_scheme", "estimate_changed", "conversion_source_mismatch", "legacy_or_unknown", "operation_conflict", "witness_ambiguous"];
+  if (result?.status !== 1 || result.signal || result.error || d?.ok !== false || !validText(ticket?.id) || !validText(ticket?.ref) || e?.id !== ticket.id || e?.ref !== ticket.ref || e.if_unset !== true || r?.status !== "refused" || r.outcome !== "not_attempted" || !validText(r.reason) || !(early || reasons.includes(r.reason))) return null;
+  if (r.operation_id !== undefined && r.operation_id !== operationId) return null;
+  if (!early && r.operation_id !== operationId) return null;
+  if (r.issue_id !== undefined && r.issue_id !== ticket.id) return null;
+  return { status: "refused", outcome: "not_attempted", reason: r.reason, operation_id: operationId, issue_id: ticket.id };
+}
+
 export async function migrationEvidence({ operationId, directory, ticket, workspace, pilot = pilotDir() }) {
   if (!operationId || !directory) return { status: "unavailable" };
   try {
@@ -41,9 +52,46 @@ export async function migrationEvidence({ operationId, directory, ticket, worksp
     const journal = createLineageJournal(directory), record = await journal.load(operationId), receipt = await journal.phase(operationId, "provider");
     const q = record?.request, plan = q?.evidence;
     if (!q || record.payload_sha256 !== lineageIntentDigest(q)) return { status: "unavailable" };
-    if (q.convert !== true || q.operation_id !== operationId || q.issue !== ticket.id || q.board !== ticket.project || q.workspace !== workspace || plan?.issue !== ticket.id || plan?.board !== q.board || plan?.workspace !== q.workspace || plan?.previous?.point !== q.previous_point || plan?.points !== q.points || !validText(plan?.evidence?.updated_at) || receipt?.status !== "reported" || receipt?.outcome !== "applied_reported" || receipt.issue_id !== ticket.id || receipt.operation_id !== operationId || receipt.previous?.point !== q.previous_point || receipt.result?.point !== ticket.own_work?.point || String(receipt.result?.value) !== String(ticket.own_work?.points)) return { status: "unavailable" };
+    const { LEGACY_POINTS } = await import(pathToFileURL(join(pilot, "src", "own-work.js")).href);
+    if (q.convert !== true || q.if_unset !== false || q.operation_id !== operationId || !validText(q.actor) || q.issue !== ticket.id || q.board !== ticket.project || !validText(workspace) || q.workspace !== workspace || plan?.version !== 1 || plan?.status !== "planned" || plan?.issue !== ticket.id || plan?.board !== q.board || plan?.workspace !== q.workspace || !validText(q.previous_point) || plan?.previous?.point !== q.previous_point || !Object.hasOwn(LEGACY_POINTS, plan?.previous?.value ?? "") || LEGACY_POINTS[plan.previous.value] !== q.points || plan.points !== q.points || !validPoint(ticket.own_work) || !validText(plan?.evidence?.updated_at) || receipt?.status !== "reported" || receipt?.outcome !== "applied_reported" || receipt.issue_id !== ticket.id || receipt.operation_id !== operationId || receipt.actor_member_uuid !== q.actor || receipt.previous?.point !== q.previous_point || receipt.previous?.value !== plan.previous.value || receipt.result?.point !== ticket.own_work.point || String(receipt.result?.value) !== String(q.points) || ticket.own_work.points !== q.points) return { status: "unavailable" };
     return { status: "recorded", operation_id: operationId, previous: plan.previous, points: q.points, updated_at: plan.evidence.updated_at };
   } catch { return { status: "unavailable" }; }
+}
+
+// Pilot has no listing method: enumerate only its intent envelopes to obtain IDs,
+// then use Pilot's journal API for integrity and phase validation. Never write here.
+export async function discoverMigrationEvidence({ ticket, projectPath, env = process.env, pilot = pilotDir(env) }) {
+  try {
+    const { loadConfig } = await import(pathToFileURL(join(pilot, "src", "config.js")).href);
+    const binding = loadConfig({}, { cwd: projectPath });
+    if (binding.provider !== "plane" || binding.board !== ticket.project || !validText(binding.workspace)) return { status: "unavailable", reason: "binding_unknown" };
+    const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+    if (!isAbsolute(state)) return { status: "unavailable", reason: "journal_path_invalid" };
+    const directory = join(state, "pilot", "own-work-journal");
+    const { createLineageJournal } = await import(pathToFileURL(join(pilot, "src", "lineage-journal.js")).href);
+    let journal;
+    try { journal = createLineageJournal(directory); } catch (err) { return { status: "unavailable", reason: err.code === "ENOENT" ? "journal_absent" : "journal_unreadable" }; }
+    const names = readdirSync(directory).filter(n => /^[a-f0-9]{64}\.intent\.json$/.test(n));
+    if (names.length > 10000) return { status: "unavailable", reason: "journal_scan_limit" };
+    const matches = [];
+    for (const name of names) {
+      const fd = openSync(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      let raw;
+      try {
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.uid !== process.getuid() || (st.mode & 0o077) || st.size > 1048576) throw Error("invalid intent");
+        raw = JSON.parse(readFileSync(fd, "utf8"));
+      } finally { closeSync(fd); }
+      const id = raw?.body?.operation_id;
+      if (typeof id !== "string" || createHash("sha256").update(id.toLowerCase()).digest("hex") + ".intent.json" !== name) throw Error("invalid intent locator");
+      const record = await journal.load(id);
+      if (record?.request?.convert !== true || record.request.issue !== ticket.id || record.request.board !== ticket.project || record.request.workspace !== binding.workspace) continue;
+      const evidence = await migrationEvidence({ operationId: id, directory, ticket, workspace: binding.workspace, pilot });
+      if (evidence.status === "recorded") matches.push(evidence);
+    }
+    if (matches.length === 1) return matches[0];
+    return { status: "unavailable", reason: matches.length ? "ambiguous" : "no_matching_conversion" };
+  } catch { return { status: "unavailable", reason: "journal_or_binding_unreadable" }; }
 }
 
 function uuid7() {

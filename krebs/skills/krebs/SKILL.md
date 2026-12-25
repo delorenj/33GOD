@@ -204,7 +204,29 @@ fixture with `python3 krebs/skills/krebs/check-generated-commands.py`.
 - `krebs tick` — `--board <KEY>`, `--dry-run`, `--json`, `--trigger <KIND>`, `--verbose`, `--registry <PATH>`, `--journal <PATH>`, `-h --help`
 - `krebs watch` — `--consumer <NAME>`, `--registry <PATH>`, `--journal <PATH>`, `--verbose`, `-h --help`
 - `krebs status` — `--board <KEY>`, `--ticket <KEY>`, `--json`, `--registry <PATH>`, `--journal <PATH>`, `-h --help`
+- `krebs size` — `--if-unset`, `--json`, `-h --help`
+- `krebs delivery` — `-h --help`
+- `krebs delivery ingest` — `--input <PATH>`, `--json`
+- `krebs delivery validate-observation` — `--input <PATH>`, `--json`
+- `krebs delivery read-observation` — `--id <SHA256>`, `--json`
+- `krebs delivery read-snapshot` — `--sha256 <SHA256>`, `--json`
+- `krebs delivery observation-schema` — `--json`
 - `krebs coverage` — `--board <KEY>`, `--workspace <W>`, `--repo <PATH>`, `--json`, `--registry <PATH>`, `-h --help`
+- `krebs authority` — `--db <PATH>`, `--json`, `-h --help`
+- `krebs authority init` — `--json`
+- `krebs authority mutate` — `--json`
+- `krebs authority operation` — `--json`
+- `krebs authority close` — `--json`
+- `krebs authority snapshot` — `--json`
+- `krebs authority project` — `--rebuild`, `--json`
+- `krebs authority submit` — `--json`
+- `krebs authority bind` — `--json`
+- `krebs authority binding` — `--json`
+- `krebs authority observe-turn` — `--json`
+- `krebs authority publish` — `--json`
+- `krebs authority backup` — `--json`
+- `krebs authority restore` — `--json`
+- `krebs authority payload-hash` — `--json`
 <!-- skillex:commands:end -->
 
 ## Never
