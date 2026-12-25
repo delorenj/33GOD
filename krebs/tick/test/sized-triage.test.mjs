@@ -238,15 +238,16 @@ test("children: idempotent per parent and index, each blocks the parent; epic st
   const { children, errors } = fileChildren(ticket, proposal, "L", { policy: POLICY_SHAPE, pxImpl });
   assert.deepEqual(errors, []);
   assert.deepEqual(children.map((c) => c.ref), ["T-11", "T-12"]);
-  assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1 --size M$/);
+  assert.match(calls[0], /^todo create api --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} --idempotency-source krebs-triage -d the endpoint[\s\S]* --parent T-1$/);
   assert.equal(calls[1], "link add T-11 T-1 --blocks");
-  assert.match(calls[2], /^todo create ui --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} /);
+  assert.equal(calls[2], "estimate T-11 M --if-unset", "the size is krebs' own write, never px create --size");
+  assert.match(calls[3], /^todo create ui --idempotency-key krebs-triage:parent-uuid:[0-9a-f]{12} /);
   // The key follows the title, not the position: a retry that reorders its children adopts them.
   const key = (c) => c.match(/--idempotency-key (\S+)/)[1];
   const again = [];
   fileChildren(ticket, { subtasks: [proposal.subtasks[1], proposal.subtasks[0]] }, "L", { policy: POLICY_SHAPE, pxImpl: (a) => (again.push(a.join(" ")), a[1] === "create" ? confirmedCreate(a, "T-99", true) : { ok: true }) });
-  assert.equal(key(again[0]), key(calls[2]));
-  assert.ok(!calls[2].includes("--size"));
+  assert.equal(key(again[0]), key(calls[3]));
+  assert.ok(!calls.some((c) => c.includes("--size") || c.startsWith("estimate T-12")));
   // XL stories land in Backlog.
   calls.length = 0;
   fileChildren(ticket, proposal, "XL", { policy: POLICY_SHAPE, pxImpl });

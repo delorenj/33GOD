@@ -48,6 +48,16 @@ cmd status help="Read-only: what is happening on each board and when each ticket
     }
     flag "-h --help" help="Show usage"
 }
+cmd size help="Read or set one ticket's workflow size (XS, S, M, L, XL), from its bound repo; picks the triage workflow, separate from px estimate points" {
+    arg <REF>
+    arg "[SIZE]" help="XS, S, M, L or XL; omit to read"
+    flag --if-unset help="Write only while the ticket has no size"
+    flag "-m --message" help="Basis, posted as a comment when the size changed" {
+        arg <BASIS>
+    }
+    flag --json help="Machine-readable receipt"
+    flag "-h --help" help="Show usage"
+}
 cmd delivery help="Observation-only schema, validation, intake and readback; no completion authority" {
     cmd ingest help="Retain observation bytes and candidate associations; no completion authority or effects" {
         flag --input required=#true help="Absolute path to krebs.delivery.observation.v1 JSON" { arg <PATH> }

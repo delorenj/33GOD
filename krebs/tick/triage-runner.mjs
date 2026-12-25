@@ -51,6 +51,7 @@ const PRIORITIES = new Set(["urgent", "high", "medium", "low"]);
 const THIN_DESCRIPTION = 200;
 const HERMES = process.env.TRIAGE_HERMES_BIN || join(homedir(), ".local", "bin", "hermes");
 const PX = process.env.TRIAGE_PX_BIN || "px";
+const SIZE_TOOL = fileURLToPath(new URL("./workflow-size.mjs", import.meta.url));
 const HERMES_PYTHON = process.env.TRIAGE_HERMES_PYTHON || join(homedir(), ".hermes", "hermes-agent", "venv", "bin", "python");
 const INTERRUPT = fileURLToPath(new URL("./hermes-interrupt.py", import.meta.url));
 /** Provider-outage stderr: an HTTP 429/5xx status, a rate limit, an overloaded or unreachable upstream. */
@@ -64,9 +65,20 @@ export function triageStateDir(env = process.env) {
 
 // ---- px ---------------------------------------------------------------------------------
 
+/**
+ * The command behind a runner call. A workflow-size write (`estimate REF SIZE`) goes to krebs' own
+ * size tool: `px estimate` writes own-work points and refuses t-shirt sizes (PX-57). Everything
+ * else is px. An overridden px (TRIAGE_PX_BIN) answers every call itself.
+ */
+export function commandFor(args, env = process.env) {
+  if (args[0] === "estimate" && args.length > 2 && !env.TRIAGE_PX_BIN) return [process.execPath, ["--no-warnings", SIZE_TOOL, ...args.slice(1), "--json"]];
+  return [PX, [...args, "--json"]];
+}
+
 /** Run px with --json in the bound repo; returns the parsed document (ok false included). */
 export function px(args, { cwd, session, input } = {}) {
-  const r = spawnSync(PX, [...args, "--json"], {
+  const [bin, argv] = commandFor(args);
+  const r = spawnSync(bin, argv, {
     cwd,
     encoding: "utf8",
     input,
@@ -543,7 +555,8 @@ function lock(ticketId, wallSeconds) {
 
 /** Estimate calls additionally need process status: success JSON from a killed or failed px is not a receipt. */
 export function estimatePx(args, { cwd, session, spawnImpl = spawnSync } = {}) {
-  const r = spawnImpl(PX, [...args, "--json"], {
+  const [bin, argv] = commandFor(args);
+  const r = spawnImpl(bin, argv, {
     cwd, encoding: "utf8", timeout: 180_000, maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, PX_AGENT_CLIENT: "krebs-triage", PX_AGENT_SESSION: session ?? "" },
   });
@@ -926,7 +939,7 @@ export async function runTriage(opts) {
         receipt.size = size;
         continue;
       }
-      const why = `[${RUNNER_VERSION} ${ticket.ref}] triage at ${size} asked to escalate again (${proposal.escalate_reason || "no reason given"}); parked instead of looping. Re-size it (px estimate ${ticket.ref} <SIZE>) and remove lifecycle:needs-input.`;
+      const why = `[${RUNNER_VERSION} ${ticket.ref}] triage at ${size} asked to escalate again (${proposal.escalate_reason || "no reason given"}); parked instead of looping. Re-size it (krebs size ${ticket.ref} <SIZE>) and remove lifecycle:needs-input.`;
       const parked = px(["attention", ref, "-m", why], { cwd: projectPath, session });
       return { ...receipt, outcome: "parked", why, ok_write: parked.ok };
     }
@@ -1013,7 +1026,6 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
     const args = [verb, "create", t.title, "--idempotency-key", key, "--idempotency-source", "krebs-triage",
       "-d", `${t.why || t.title}\n\nFiled by triage of ${ticket.ref} (${mode === "epic" ? "epic story" : `${size} subtask`}).`];
     if (mode !== "epic" || !handle) args.push("--parent", ticket.ref);
-    if (t.size) args.push("--size", t.size);
     const made = pxImpl(args, { cwd: projectPath, session });
     const idem = made.idempotency;
     const winner = idem?.reconcile?.winner;
@@ -1034,7 +1046,13 @@ export function fileChildren(ticket, proposal, size, { policy, mode = "ticket", 
       return;
     }
     proposedRefs.add(childRef);
-    linkChild({ ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) });
+    const child = { ref: childRef, title: t.title, size: t.size, adopted: Boolean(made.adopted) };
+    linkChild(child);
+    // Best effort, and only while unsized: an unsized child is sized by its own triage.
+    if (t.size) {
+      const sized = pxImpl(["estimate", childRef, t.size, "--if-unset"], { cwd: projectPath, session });
+      if (!sized.ok) child.size_error = sized.error ?? "size not confirmed";
+    }
   });
   if (handle && children.length) {
     const joined = pxImpl(["epic", "add", ticket.ref, ...children.map((c) => c.ref)], { cwd: projectPath, session });
