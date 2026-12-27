@@ -403,7 +403,7 @@ export async function runTick({
   const releasedBefore = releaseCounts(journalEntries, started.getTime() - ORPHAN_LOOP_WINDOW_MS);
   // Board turns Krebs sent per TICKET in the look-back window (not per version: the pickup chip rewrites the version every turn).
   const turnSends = boardTurnSends(journalEntries, started.getTime() - TURN_WINDOW_MS);
-  // Triage sends of any age: a version already sent is judged by every send of its episode, however old.
+  // Triage sends of any age: a version already sent is judged by every sized run of its episode, however old.
   const allTriageSends = boardTurnSends(journalEntries).triage;
   // The kind of the last board turn each scope was sent: when a scope has both kinds waiting,
   // it alternates, so a review backlog never starves triage (the flow's gate) and a triage
@@ -1008,7 +1008,8 @@ export async function runTick({
         // without ever recording an end: then the episode rules below decide (wait, try again, or park where a
         // person sees it). A failure an earlier send left behind says nothing about the latest one.
         const seen = triaged.has(ids.commandId);
-        const last = (allTriageSends.get(t.id) ?? []).at(-1) ?? null;
+        const everySend = allTriageSends.get(t.id) ?? [];
+        const last = everySend.at(-1) ?? null;
         const lastFailure = triageFailures.get(t.id) ?? null;
         const failure = last && lastFailure?.commandId === last.commandId ? lastFailure : null;
         const open = last?.sized === true && !sizedEnds.has(last.commandId);
@@ -1017,8 +1018,11 @@ export async function runTick({
           out.triageSeen.push(t.key);
           continue;
         }
-        const sendsByTicket = seen ? allTriageSends : turnSends.triage;
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends: sendsByTicket.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, sendsByTicket), failure: seen ? failure : null });
+        // A gateway turn counts only inside the look-back window: past it, Candystore no longer says whether it
+        // was a provider outage, which is no attempt. A sized run's outage stays in the journal.
+        const recent = turnSends.triage.get(t.id) ?? [];
+        const sends = seen ? everySend.filter((s) => s.sized || recent.some((r) => r.commandId === s.commandId)) : recent;
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends, nowMs, outageIds: await outageIdsOf(t, board, sends), failure: seen ? failure : null });
         if (v.action === "send") {
           // A retry's ids must be new: the attempt count restarts with each episode, the ids do not.
           let retry = seen ? Math.max(2, v.attempt) : null;
@@ -1036,7 +1040,8 @@ export async function runTick({
       }
       // Review turns: an episode (since the handback) gets REVIEW_MAX_ATTEMPTS sends, REVIEW_RETRY_MS apart, then it is parked.
       for (const t of reviewCandidatesOf(mine, nowMs, reviewMinAgeMs)) {
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends: turnSends.review.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, turnSends.review) });
+        const sends = turnSends.review.get(t.id) ?? [];
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends, nowMs, outageIds: await outageIdsOf(t, board, sends) });
         if (v.action === "send") {
           fresh.push({ t, kind: "review", attempt: v.attempt, ...reviewIds({ fleet, nats }, { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId, attempt: v.attempt }) });
         } else if (v.action === "park") {
@@ -1228,10 +1233,10 @@ export async function runTick({
    * outage): they are no attempt toward the cap. Read only for a ticket that has prior sends, through the same
    * cached liveness probe; an unknown probe counts every send, as before.
    */
-  async function outageIdsOf(t, board, sendsByTicket) {
-    if (!(sendsByTicket.get(t.id) ?? []).length) return new Set();
+  async function outageIdsOf(t, board, sends) {
+    if (!sends.length) return new Set();
     // A sized triage that ended on a provider outage says so in the journal (it has no gateway end event).
-    const fromJournal = [...sizedOutages].filter((id) => (sendsByTicket.get(t.id) ?? []).some((s) => s.commandId === id));
+    const fromJournal = [...sizedOutages].filter((id) => sends.some((s) => s.commandId === id));
     if (!liveness) return new Set(fromJournal);
     const v = await liveness({ boardId: board, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
     return new Set([...(v?.outageIds ?? []), ...fromJournal]);

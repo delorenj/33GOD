@@ -69,6 +69,7 @@ Regression command `TMPDIR=/home/delorenj/.hermes/profiles/33god-pm/cache/scratc
 - 2026-12-27, 33GOD-223 review of `db56678` ("do not land", 3 findings, all fixed): a size counts as legacy only when the ticket's own estimate point names it; a failure no retry can fix parks only the ticket version that failed; a sized run that never records an end is retried after 3 hours and parked after the third attempt.
 - 2026-12-27, 33GOD-223 review of `9b33017` ("do not land", 4 findings): a sized failure counts only when it belongs to the ticket's latest triage send, so an old one no longer makes krebs repeat a gateway triage; a failure older than the 7 day attempt window is tried again under unused ids instead of being skipped forever; systemd stops a hung run (`RuntimeMaxSec`) before krebs presumes it dead. The fourth, a ticket edited after 3 failures is parked without a new run, is the episode cap working as designed; the README now says so.
 - 2026-12-27, 33GOD-223 review of `992313f` ("do not land", 2 findings, both from that commit, both fixed): a version already sent is judged by every send of its episode, not only those of the last 7 days. A failure no retry can fix is therefore parked however old it is, and retries days apart still stop at 3.
+- 2026-12-27, 33GOD-223 review of `f280551` ("do not land", 1 finding, from that commit, fixed): only sized runs count past 7 days. A gateway turn that old no longer has its outage on record, so counting it could park a ticket after one real attempt.
 
 ## Review Triage Log
 

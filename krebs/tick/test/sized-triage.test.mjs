@@ -173,6 +173,20 @@ test("33GOD-223: failures days apart still use up one episode's 3 attempts: retr
   }
 });
 
+test("33GOD-223: gateway turns too old to be known as provider outages never count toward a sized run's 3 attempts", async () => {
+  const launches = [];
+  const { journal, run } = setup({ launches });
+  const parks = () => journal.read().filter((e) => e.action === "loop.park").length;
+  for (const day of [10, 9]) journal.append({ ts: new Date(NOW.getTime() - day * DAY).toISOString(), action: "triage.publish", ok: true, command_id: `gateway-${day}`, agent_id: "solo-pm", board_id: SOLO, ticket_id: "i-1", key: "SOLO-1" });
+  for (let m = 0; m <= 180; m += 10) {
+    const before = launches.length;
+    await run({ now: () => new Date(NOW.getTime() + m * 60000) });
+    if (launches.length > before) journal.append(endOf(launches.at(-1), m + 1));
+    if (m === 10) assert.deepEqual([launches.length, parks()], [1, 0], "one real attempt does not park it");
+  }
+  assert.deepEqual([launches.length, parks()], [3, 1]);
+});
+
 test("33GOD-223: a failure no retry can fix is parked however old it is, and removing agent:failed starts one new run", async () => {
   const launches = [];
   const { journal, plane, run } = setup({ launches });
