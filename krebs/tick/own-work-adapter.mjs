@@ -13,8 +13,32 @@ export function classifyOwnWork(ticket) {
   const w = ticket?.own_work;
   if (validPoint(w)) return { status: "set", points: w.points, point: w.point, warning: w.points === 21 ? "21 points: consider splitting the work" : null };
   if (w?.status === "unset" && w.points === null && w.point === null) return { status: "unset", points: null };
-  const legacy = typeof ticket?.size === "string" && ["XS", "S", "M", "L", "XL", "XXL"].includes(ticket.size);
-  return { status: legacy ? "legacy" : "unknown", points: null };
+  if (LEGACY_SIZES.includes(ticket?.size)) return { status: "legacy", points: null, size: ticket.size, point: w?.point ?? null };
+  return { status: "unknown", points: null };
+}
+
+const LEGACY_SIZES = Object.freeze(["XS", "S", "M", "L", "XL", "XXL"]);
+// Proven not-attempted refusals that describe the BOARD: it has no active Fibonacci scheme, so no
+// ticket on it can hold points. Any other refusal is about this ticket or this write, and stops triage.
+export const BOARD_WITHOUT_POINTS = Object.freeze(["numeric_scheme_unavailable", "inactive_numeric_scheme", "ambiguous_numeric_scheme"]);
+
+/**
+ * An own-work state triage may proceed from (33GOD-223): confirmed points; a legacy t-shirt size, left
+ * exactly as it is; or unset on a board proven unable to store points. Points are never invented for
+ * the last two: they stay null, visible, and out of any complete rollup.
+ */
+export function settledOwnWork(w) {
+  if (w?.status === "set") return validPoint(w);
+  if (w?.status === "legacy") return LEGACY_SIZES.includes(w.size);
+  return w?.status === "unset" && w.points === null && BOARD_WITHOUT_POINTS.includes(w.unstorable);
+}
+
+/** The ticket still carries the settled own-work state: any change since is someone else's write. */
+export function sameOwnWork(settled, ticket) {
+  const now = classifyOwnWork(ticket);
+  if (!settledOwnWork(settled) || now.status !== settled.status) return false;
+  if (now.status === "set") return now.points === settled.points && now.point === settled.point;
+  return now.status === "unset" || (now.size === settled.size && now.point === (settled.point ?? null));
 }
 
 // Structural estimate of implementation work, not a mapping from workflow budget.

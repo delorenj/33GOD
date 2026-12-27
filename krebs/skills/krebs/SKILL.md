@@ -58,7 +58,7 @@ ticket that carries it you write nothing at all (no label, state, comment or cla
 turn for triage by default. For every Todo ticket without `lifecycle:triaged` or a hold label, it
 starts the sized triage runner (`krebs/tick/triage-runner.mjs`):
 
-1. **Size.** Pilot stores Fibonacci own-work points, using an if-unset write so an existing estimate wins. Jev and structural floors select a separate t-shirt workflow budget; that budget is not written to the native estimate.
+1. **Size.** Pilot stores Fibonacci own-work points, using an if-unset write so an existing estimate wins. Jev and structural floors select a separate t-shirt workflow budget; that budget is not written to the native estimate. On a board with no active Fibonacci scheme nothing is written: a t-shirt-sized ticket keeps its size, which also picks the budget, and an unsized one stays unset. Both are triaged.
 2. **Triage at that size.** One capped one-shot runs that size's workflow from the
    `triage` skill hub (`~/.agents/skills/triage`: `policy.json` caps the route, turns,
    token budget, wall clock and the `todo`-only toolset). The model sees a bounded pack: the

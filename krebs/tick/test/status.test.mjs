@@ -388,6 +388,21 @@ test("recentActivity keeps the newest N actions of one agent only", () => {
   assert.equal(out[0].ageMinutes, 56);
 });
 
+test("recentActivity shows a failed triage with its reason, and no line for one that worked", () => {
+  const end = (key, over) => ({ ts: at("11:00:00"), action: "triage.end", ok: true, agent_id: "a-pm", key, ...over });
+  const out = recentActivity([end("A-1", { outcome: "triaged" }), end("A-2", { outcome: "failed", error_code: "estimate_refused", error: "Pilot refused" })], { agentId: "a-pm", nowMs: Date.parse(at("11:10:00")) });
+  assert.deepEqual(out.map((x) => [x.key, x.ok, x.detail]), [["A-2", false, "triage failed: Pilot refused (estimate_refused)"]]);
+});
+
+test("33GOD-223: an untriaged ticket's row names its last failed triage; a triaged one's does not", async () => {
+  const p = await plan({ issues: [issue({ seq: 1, updated: at("11:08:10") }), issue({ seq: 2, labels: ["lifecycle:triaged"], updated: at("11:08:10") })] });
+  const failure = { commandId: "c", at: at("11:09:00"), code: "estimate_refused", error: "Pilot refused", retryable: true };
+  const [untriaged, triaged] = p.inspected[0].tickets.toSorted((a, b) => a.key.localeCompare(b.key));
+  const rows = byKey(classify(p, { journal: { triageFailures: new Map([[untriaged.id, failure], [triaged.id, failure]]) } }));
+  assert.match(rows["SOLO-1"].reason, /; its last triage \(11:09Z\) failed: Pilot refused \(estimate_refused\)$/);
+  assert.doesNotMatch(rows["SOLO-2"].reason, /last triage/);
+});
+
 test("whyNothingMoved on an empty board", () => {
   assert.match(whyNothingMoved({ scope: { wip: 2 }, rows: [], occupied: [] }), /nothing to do/);
 });

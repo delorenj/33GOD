@@ -29,7 +29,8 @@ export const STAGES = Object.freeze({
  * Returns one of
  *   {action: "send", attempt, outages?} the next command ordinal in the episode (outages: turns not counted)
  *   {action: "wait", why, sent}                inside the retry gap
- *   {action: "park", attempts, lastAt}         the episode has used every attempt
+ *   {action: "park", attempts, lastAt, stop?}  the episode has used every attempt, or (stop) its last
+ *                                              turn failed in a way another turn would only repeat
  *   {action: "unreadable", why}                the activity log could not be read: do nothing
  * A ticket with no prior send never reads the log (the first turn of a healthy ticket costs nothing extra).
  *
@@ -37,8 +38,12 @@ export const STAGES = Object.freeze({
  * could not serve it: an infrastructure outage, 2026-12-03/04). Such a turn is no attempt: it never counts
  * toward the cap, so an outage cannot park a ticket with agent:failed. It still spaces the retry (the
  * gap runs from the latest send of any outcome), so a long outage is not hammered every tick.
+ *
+ * `failure` is the ticket's latest sized triage failure (journal.failedTriageEnds). One marked not
+ * retryable parks the ticket at once, but only when it ended this episode's latest send: after a
+ * person clears agent:failed, a new episode starts and the ticket is tried again.
  */
-export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, nowMs, outageIds = new Set() }) {
+export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, nowMs, outageIds = new Set(), failure = null }) {
   const rule = STAGES[stage];
   let sent = sends;
   if (sends.length) {
@@ -51,6 +56,9 @@ export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, n
   const last = counted[counted.length - 1];
   const lastAny = sent[sent.length - 1];
   const lastMs = lastAny ? Date.parse(lastAny.at ?? "") : NaN;
+  if (failure?.retryable === false && lastAny && lastAny.commandId === failure.commandId) {
+    return { action: "park", attempts: counted.length, lastAt: lastAny.at ?? null, stop: { code: failure.code, error: failure.error } };
+  }
   if (counted.length >= rule.max) return { action: "park", attempts: counted.length, lastAt: last?.at ?? null };
   if (Number.isFinite(lastMs) && nowMs - lastMs < rule.retryMs) {
     return { action: "wait", why: `${rule.noun} sent ${Math.round((nowMs - lastMs) / 60000)} min ago${outages ? " (the model provider was unavailable)" : ""}`, sent: counted.length, ...(outages ? { outages } : {}) };
@@ -59,9 +67,18 @@ export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, n
   return { action: "send", attempt: sent.length + 1, ...(outages ? { outages } : {}) };
 }
 
+const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /** The one comment a parked ticket gets (plain words: the reader is Jarad, not the PM). */
-export function parkComment(stage, attempts, lastAtIso) {
+export function parkComment(stage, attempts, lastAtIso, stop = null) {
   const rule = STAGES[stage];
+  if (stop) {
+    return (
+      `<p>Krebs could not triage this ticket${lastAtIso ? ` (${lastAtIso.slice(0, 16).replace("T", " ")}Z)` : ""}: ${escapeHtml(stop.error || "no detail recorded")} ` +
+      `(<code>${escapeHtml(stop.code)}</code>). Trying again would fail the same way, so it stopped after this attempt and added <code>agent:failed</code>. ` +
+      `Fix that cause, then remove <code>agent:failed</code>: Krebs triages the ticket again when you do.</p>`
+    );
+  }
   const what =
     stage === "review"
       ? "asked the project manager to review this handed-back ticket"

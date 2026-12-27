@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { loadBloodbank } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
 import { runTick } from "../run.mjs";
-import { MemoryJournal, endedTriageIds, sentBoardTurnsByAgent, sentCommands, triageOutageIds } from "../journal.mjs";
+import { MemoryJournal, endedTriageIds, failedTriageEnds, sentBoardTurnsByAgent, sentCommands, triageOutageIds } from "../journal.mjs";
 import { FakePlane, NOW, SOLO, fakePublisher, issue, registryFixture } from "./helpers.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp, validatePolicy } from "../triage-policy.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -33,7 +33,7 @@ function setup({ launches, journal = new MemoryJournal(), publish = fakePublishe
     launches.push(spec);
     return { unit: unitName(spec.key, spec.commandId) };
   };
-  return { journal, publish, run: (over = {}) => runTick({ registry, scopes, skipped, plane, fleet, nats, publish, journal, now: () => NOW, timeZone: "America/New_York", launchTriage, ...over }) };
+  return { journal, publish, plane, run: (over = {}) => runTick({ registry, scopes, skipped, plane, fleet, nats, publish, journal, now: () => NOW, timeZone: "America/New_York", launchTriage, ...over }) };
 }
 
 test("sized triage: krebs launches the runner instead of publishing a gateway turn, and journals it", async () => {
@@ -53,6 +53,54 @@ test("sized triage: krebs launches the runner instead of publishing a gateway tu
   // A second tick while the run is going: the scope is busy (the send has no end on record).
   await run();
   assert.equal(launches.length, 1, "same command id is never launched twice");
+});
+
+// A failed sized run writes nothing, so the ticket's updated_at (its version) never moves on its own.
+const endOf = (spec, minute, over = {}) => ({ ts: new Date(NOW.getTime() + minute * 60000).toISOString(), action: "triage.end", ok: true, command_id: spec.commandId, agent_id: spec.agentId, board_id: SOLO, ticket_id: "i-1", key: "SOLO-1", outcome: "failed", error_code: "model_failed", error: "no JSON <b>", retryable: true, ...over });
+async function failing(over, { ticks = 20 } = {}) {
+  const launches = [];
+  const env = setup({ launches });
+  for (let m = 0; m < ticks * 10; m += 10) {
+    const before = launches.length;
+    const report = await env.run({ now: () => new Date(NOW.getTime() + m * 60000) });
+    assert.equal(report.ok, true, JSON.stringify(report.scopes.map((s) => s.errors)));
+    if (launches.length > before) env.journal.append(endOf(launches.at(-1), m, over));
+  }
+  return { ...env, launches, comments: env.plane.calls.filter((c) => c.method === "comment"), parks: env.journal.read().filter((e) => e.action === "loop.park") };
+}
+
+test("33GOD-223: a failed run is retried on the unchanged ticket, under its own ids, then parked at the cap", async () => {
+  const { launches, comments, parks } = await failing({});
+  assert.equal(launches.length, 3);
+  assert.equal(new Set(launches.map((l) => l.commandId)).size, 3, "systemd refuses a reused unit name");
+  assert.deepEqual(parks.map((p) => [p.stage, p.attempts, p.ok]), [["triage", 3, true]]);
+  assert.match(comments[0].html, /3 times/);
+});
+
+test("33GOD-223: a failure no retry can fix is parked after one run, with its reason", async () => {
+  const { launches, comments, parks } = await failing({ retryable: false, error_code: "estimate_refused", error: "Pilot refused <managed> & stopped" });
+  assert.equal(launches.length, 1);
+  assert.deepEqual(parks.map((p) => [p.attempts, p.error_code]), [[1, "estimate_refused"]]);
+  assert.equal(comments.length, 1);
+  assert.match(comments[0].html, /Pilot refused &lt;managed&gt; &amp; stopped/);
+  assert.match(comments[0].html, /agent:failed/);
+});
+
+test("33GOD-223: journal lines from before `retryable` stay ordinary attempts, and a later success clears the failure", async () => {
+  const { launches } = await failing({ retryable: undefined, error: undefined, error_code: "estimate_refused" }, { ticks: 5 });
+  assert.equal(launches.length, 2, "tried again after the 30 minute gap, not parked");
+  const spec = { commandId: "c", agentId: "solo-pm" };
+  assert.equal(failedTriageEnds([endOf(spec, 0)]).get("i-1").retryable, true);
+  assert.equal(failedTriageEnds([endOf(spec, 0), endOf(spec, 1, { outcome: "triaged" })]).size, 0);
+});
+
+test("33GOD-223: a sent version with no failure on record is still sent only once", async () => {
+  const launches = [];
+  const { journal, run } = setup({ launches });
+  await run();
+  journal.append(endOf(launches[0], 0, { outcome: "needs_input", error_code: null }));
+  await run({ now: () => new Date(NOW.getTime() + 60 * 60000) });
+  assert.equal(launches.length, 1);
 });
 
 test("sized triage: without a launcher the gateway publish is unchanged", async () => {

@@ -214,7 +214,8 @@ export function releaseCounts(entries, sinceMs) {
 /**
  * Command ids of catch-up triages already published (action triage.publish,
  * ok true). A triage command id is derived from board + ticket + updated_at, so
- * one id is one ticket version: a version in this set is never triaged again.
+ * one id is one ticket version: a version in this set is not triaged again, unless its
+ * sized run failed (failedTriageEnds): that retry gets an id of its own (run.mjs triageIds).
  */
 export function triagedCommandIds(entries) {
   const ids = new Set();
@@ -313,6 +314,18 @@ export function endedTriageIds(entries) {
   const ids = new Set();
   for (const e of entries) if (e?.action === "triage.end" && e.command_id) ids.add(e.command_id);
   return ids;
+}
+
+/** Each ticket's latest sized triage run, when it failed: Map(ticket_id -> {commandId, at, code, error, retryable}). */
+export function failedTriageEnds(entries) {
+  const out = new Map();
+  for (const e of entries) {
+    if (e?.action !== "triage.end" || !e.ticket_id) continue;
+    if (e.outcome !== "failed") out.delete(e.ticket_id);
+    // Lines before 33GOD-223 carry no `retryable`: they stay ordinary attempts.
+    else out.set(e.ticket_id, { commandId: e.command_id ?? null, at: e.ts, code: e.error_code ?? "unknown", error: e.error || null, retryable: e.retryable !== false });
+  }
+  return out;
 }
 
 /** Sized triage runs that ended on a model-provider outage: no attempt toward the cap. */
