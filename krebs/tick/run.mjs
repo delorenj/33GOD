@@ -30,8 +30,8 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
-import { QUIET_MS, mapLimit } from "./liveness.mjs";
+import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, endedTriageIds, failedTriageEnds, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
+import { MAX_OPEN_TRIAGE_MS, QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
 import { triageExecutor } from "./triage-launch.mjs";
@@ -206,10 +206,12 @@ export function dispatchCommand({ fleet }, { scope, ticket, route, inProgressNam
 
 /**
  * The deterministic ids of one catch-up triage: board + ticket id + updated_at +
- * "triage". One id is one ticket version, so it is triaged at most once ever.
+ * "triage". One id is one ticket version, so a version is triaged once, unless its
+ * sized run ended in failure: a failed run writes nothing, so the version never moves
+ * on its own, and `retry` (the episode's attempt number) gives the next try its own id.
  */
-export function triageIds({ fleet, nats }, { boardId, ticketId, updatedAt, agentId }) {
-  const triageId = nats.deterministicUuid(`krebs:triage:${boardId}:${ticketId}:${updatedAt ?? ""}:triage`);
+export function triageIds({ fleet, nats }, { boardId, ticketId, updatedAt, agentId, retry = null }) {
+  const triageId = nats.deterministicUuid(`krebs:triage:${boardId}:${ticketId}:${updatedAt ?? ""}:triage${retry ? `:${retry}` : ""}`);
   const commandId = fleet.fleetCommandId(triageId, TRIAGE_OPERATION, agentId);
   return { triageId, commandId };
 }
@@ -387,6 +389,8 @@ export async function runTick({
   const triaged = triagedCommandIds(journalEntries);
   const sentByTicket = sentCommands(journalEntries);
   const sizedOutages = triageOutageIds(journalEntries);
+  const triageFailures = failedTriageEnds(journalEntries);
+  const sizedEnds = endedTriageIds(journalEntries);
   // One Candystore verdict per ticket per tick: the orphan sweep and the board-turn pick may
   // both ask about the same ticket (a ticket released this tick becomes a triage candidate).
   const livenessSeen = new Map();
@@ -399,6 +403,8 @@ export async function runTick({
   const releasedBefore = releaseCounts(journalEntries, started.getTime() - ORPHAN_LOOP_WINDOW_MS);
   // Board turns Krebs sent per TICKET in the look-back window (not per version: the pickup chip rewrites the version every turn).
   const turnSends = boardTurnSends(journalEntries, started.getTime() - TURN_WINDOW_MS);
+  // Triage sends of any age: a version already sent is judged by every sized run of its episode, however old.
+  const allTriageSends = boardTurnSends(journalEntries).triage;
   // The kind of the last board turn each scope was sent: when a scope has both kinds waiting,
   // it alternates, so a review backlog never starves triage (the flow's gate) and a triage
   // stream never starves reviews.
@@ -994,19 +1000,38 @@ export async function runTick({
       }
       candidates.sort(compareTriage);
       const fresh = [];
-      const toPark = []; // {kind, t, attempts, lastAt}: the episode has used every attempt
+      const toPark = []; // {kind, t, attempts, lastAt, stop?}: the episode has used every attempt, or its last failure would only repeat
       for (const t of candidates) {
-        const ids = triageIds({ fleet, nats }, { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId });
-        if (triaged.has(ids.commandId)) {
+        const version = { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId };
+        const ids = triageIds({ fleet, nats }, version);
+        // A version already sent is done with, unless its latest send was a sized run that failed, or that died
+        // without ever recording an end: then the episode rules below decide (wait, try again, or park where a
+        // person sees it). A failure an earlier send left behind says nothing about the latest one.
+        const seen = triaged.has(ids.commandId);
+        const everySend = allTriageSends.get(t.id) ?? [];
+        const last = everySend.at(-1) ?? null;
+        const lastFailure = triageFailures.get(t.id) ?? null;
+        const failure = last && lastFailure?.commandId === last.commandId ? lastFailure : null;
+        const open = last?.sized === true && !sizedEnds.has(last.commandId);
+        const running = open && nowMs - Date.parse(last.at) < MAX_OPEN_TRIAGE_MS;
+        if (seen && (running || !(failure || open))) {
           out.triageSeen.push(t.key);
           continue;
         }
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends: turnSends.triage.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, turnSends.triage) });
-        if (v.action === "send") fresh.push({ t, ...ids });
-        else if (v.action === "park") {
-          toPark.push({ kind: "triage", t, attempts: v.attempts, lastAt: v.lastAt });
+        // A gateway turn counts only inside the look-back window: past it, Candystore no longer says whether it
+        // was a provider outage, which is no attempt. A sized run's outage stays in the journal.
+        const recent = turnSends.triage.get(t.id) ?? [];
+        const sends = seen ? everySend.filter((s) => s.sized || recent.some((r) => r.commandId === s.commandId)) : recent;
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends, nowMs, outageIds: await outageIdsOf(t, board, sends), failure: seen ? failure : null });
+        if (v.action === "send") {
+          // A retry's ids must be new: the attempt count restarts with each episode, the ids do not.
+          let retry = seen ? Math.max(2, v.attempt) : null;
+          while (retry && triaged.has(triageIds({ fleet, nats }, { ...version, retry }).commandId)) retry += 1;
+          fresh.push({ t, ...(retry ? { ...triageIds({ fleet, nats }, { ...version, retry }), retry } : ids) });
+        } else if (v.action === "park") {
+          toPark.push({ kind: "triage", t, attempts: v.attempts, lastAt: v.lastAt, stop: v.stop });
           out.triageSeen.push(t.key);
-          out.triageHeld.push({ key: t.key, why: `${v.attempts} triage turns ended without lifecycle:triaged` });
+          out.triageHeld.push({ key: t.key, why: v.stop ? `triage failed and a retry cannot fix it: ${v.stop.error ?? v.stop.code} (${v.stop.code})` : `${v.attempts} triage turns ended without lifecycle:triaged` });
         } else {
           out.triageSeen.push(t.key);
           out.triageHeld.push({ key: t.key, why: v.why });
@@ -1015,7 +1040,8 @@ export async function runTick({
       }
       // Review turns: an episode (since the handback) gets REVIEW_MAX_ATTEMPTS sends, REVIEW_RETRY_MS apart, then it is parked.
       for (const t of reviewCandidatesOf(mine, nowMs, reviewMinAgeMs)) {
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends: turnSends.review.get(t.id) ?? [], nowMs, outageIds: await outageIdsOf(t, board, turnSends.review) });
+        const sends = turnSends.review.get(t.id) ?? [];
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "review", sends, nowMs, outageIds: await outageIdsOf(t, board, sends) });
         if (v.action === "send") {
           fresh.push({ t, kind: "review", attempt: v.attempt, ...reviewIds({ fleet, nats }, { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId, attempt: v.attempt }) });
         } else if (v.action === "park") {
@@ -1054,7 +1080,7 @@ export async function runTick({
           out.boardTurnBusy = { why: v.why, turns: v.turns.map((x) => ({ invocationId: x.id, reason: x.reason, key: x.key, state: x.state, since: new Date(x.since).toISOString() })) };
         }
       }
-      for (const { t, commandId, kind = "triage", attempt } of fresh) {
+      for (const { t, commandId, kind = "triage", attempt, retry = null } of fresh) {
         const entry = { ...ticketRef(t), updatedAt: t.updatedAt, agentId: scope.agentId, commandId, ...(kind === "review" ? { attempt } : {}) };
         const list = kind === "review" ? out.reviews : out.triage;
         const capped = kind === "review" ? out.reviewsCapped : out.triageCapped;
@@ -1096,7 +1122,7 @@ export async function runTick({
         }
         chosen++;
         list.push(entry);
-        triagePlans.push({ kind, attempt, scope, snap, out, entry, ticket: t });
+        triagePlans.push({ kind, attempt, retry, scope, snap, out, entry, ticket: t });
       }
     }
 
@@ -1207,10 +1233,10 @@ export async function runTick({
    * outage): they are no attempt toward the cap. Read only for a ticket that has prior sends, through the same
    * cached liveness probe; an unknown probe counts every send, as before.
    */
-  async function outageIdsOf(t, board, sendsByTicket) {
-    if (!(sendsByTicket.get(t.id) ?? []).length) return new Set();
+  async function outageIdsOf(t, board, sends) {
+    if (!sends.length) return new Set();
     // A sized triage that ended on a provider outage says so in the journal (it has no gateway end event).
-    const fromJournal = [...sizedOutages].filter((id) => (sendsByTicket.get(t.id) ?? []).some((s) => s.commandId === id));
+    const fromJournal = [...sizedOutages].filter((id) => sends.some((s) => s.commandId === id));
     if (!liveness) return new Set(fromJournal);
     const v = await liveness({ boardId: board, ticketId: t.id, key: t.key, sent: sentByTicket.get(t.id) ?? [] });
     return new Set([...(v?.outageIds ?? []), ...fromJournal]);
@@ -1221,7 +1247,7 @@ export async function runTick({
    * loop stops and a person can see why. Re-reads the ticket live and applies the same guard the send
    * would, and asks Candystore that no turn is live; anything uncertain leaves the ticket for the next tick.
    */
-  async function parkLoop({ scope, snap, out, kind, t, attempts, lastAt }) {
+  async function parkLoop({ scope, snap, out, kind, t, attempts, lastAt, stop = null }) {
     const ws = scope.workspace;
     const board = scope.boardId;
     const entry = { ...ticketRef(t), kind, attempts };
@@ -1237,7 +1263,7 @@ export async function runTick({
       return;
     }
     const record2 = (ok, extra = {}) =>
-      record({ action: "loop.park", stage: kind, agent_id: scope.agentId, board_id: board, workspace: ws, key: t.key, ticket_id: t.id, attempts, ok, ...extra });
+      record({ action: "loop.park", stage: kind, agent_id: scope.agentId, board_id: board, workspace: ws, key: t.key, ticket_id: t.id, attempts, ok, ...(stop ? { error_code: stop.code } : {}), ...extra });
     if (dryRun) {
       entry.action = `+${LABEL.failed}`;
       entry.result = "planned";
@@ -1281,7 +1307,7 @@ export async function runTick({
       return;
     }
     try {
-      await plane.comment(t.id, parkComment(kind, attempts, lastAt), ws, board);
+      await plane.comment(t.id, parkComment(kind, attempts, lastAt, stop), ws, board);
     } catch (err) {
       out.warnings.push(`${t.key}: parked, but the comment failed: ${message(err)}`);
     }
@@ -1391,7 +1417,9 @@ export async function runTick({
       out.errors.push(`${ticket.key}: triage ${entry.why}`);
       continue;
     }
-    const { triageId, commandId } = triageIds({ fleet, nats }, { boardId: board, ticketId: ticket.id, updatedAt: ticket.updatedAt, agentId: route.agentId });
+    // Only the version whose run failed is retried under its own id; one edited since is simply new.
+    const retry = ticket.updatedAt === plan.ticket.updatedAt ? plan.retry : null;
+    const { triageId, commandId } = triageIds({ fleet, nats }, { boardId: board, ticketId: ticket.id, updatedAt: ticket.updatedAt, agentId: route.agentId, retry });
     Object.assign(entry, { updatedAt: ticket.updatedAt, triageId, commandId });
     if (triaged.has(commandId)) {
       entry.result = "skipped";

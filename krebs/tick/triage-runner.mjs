@@ -39,7 +39,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Journal, defaultJournalPath, PROVIDER_UNAVAILABLE_CAUSE } from "./journal.mjs";
 import { isContainer } from "./lifecycle.mjs";
 import { SIZES, SIZER_VERSION, sizeTicket, rollupOwnWork } from "./triage-size.mjs";
-import { classifyOwnWork, proposeOwnWork, confirmOwnWork, confirmRefusal, reserveEstimate, clearEstimate, pendingEstimate, migrationEvidence, discoverMigrationEvidence } from "./own-work-adapter.mjs";
+import { BOARD_WITHOUT_POINTS, classifyOwnWork, sameOwnWork, settledOwnWork, proposeOwnWork, confirmOwnWork, confirmRefusal, reserveEstimate, clearEstimate, pendingEstimate, migrationEvidence, discoverMigrationEvidence } from "./own-work-adapter.mjs";
 import { admission, buildPrompt, hermesArgv, loadPolicy, sizeUp } from "./triage-policy.mjs";
 import { pilotDir } from "./deps.mjs";
 import { pathToFileURL } from "node:url";
@@ -662,7 +662,7 @@ function readIntent(path, ticket) {
   const p = envelope?.data;
   if (!p || envelope.digest !== intentDigest(p) || p.version !== 1 || p.ticket_id !== ticket.id || p.ref !== ticket.ref || p.board !== (ticket.project ?? null) ||
       typeof p.project_path !== "string" || !isAbsolute(p.project_path) || !["ticket", "epic"].includes(p.mode) || !SIZES.includes(p.size) || typeof p.intent_id !== "string" || !/^[0-9a-f-]{36}$/.test(p.intent_id) ||
-      !(p.workspace === null || (typeof p.workspace === "string" && p.workspace.length > 0)) || !(p.episode === null || Number.isFinite(p.episode)) || (p.mode === "ticket" && Object.hasOwn(p, "own_work") && classifyOwnWork({own_work:p.own_work}).status !== "set") || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
+      !(p.workspace === null || (typeof p.workspace === "string" && p.workspace.length > 0)) || !(p.episode === null || Number.isFinite(p.episode)) || (p.mode === "ticket" && Object.hasOwn(p, "own_work") && !settledOwnWork(p.own_work)) || p.proposal?.verdict !== "triaged" || !Array.isArray(p.proposal.subtasks) || !p.proposal.subtasks.length ||
       !["todo", "backlog"].includes(p.rule?.state) || typeof p.rule.blocks_parent !== "boolean" || !(p.handle === null || typeof p.handle === "string") ||
       !["acceptance_criteria", "scope_in", "scope_out", "test_notes", "risks", "labels_add", "plan_outline"].every((k) => Array.isArray(p.proposal[k]) && p.proposal[k].every((v) => typeof v === "string")) ||
       !p.proposal.subtasks.every((t) => t && typeof t.title === "string" && t.title && typeof t.why === "string" && (t.size === null || typeof t.size === "string"))) {
@@ -765,7 +765,7 @@ export async function runTriage(opts) {
   catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_unreadable", error: err.message }; }
   if (pending && !dryRun) {
     const replayEstimate = pending.mode === "epic" ? null : (pending.own_work ?? classifyOwnWork(ticket));
-    if (pending.mode !== "epic" && (replayEstimate.status !== "set" || classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== replayEstimate.point || ticket.own_work.points !== replayEstimate.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "pending child intent requires the same numeric estimate" };
+    if (pending.mode !== "epic" && !sameOwnWork(replayEstimate, ticket)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "pending child intent requires the same own-work estimate" };
     const episode = await currentTriageEpisode(ticket, opts, projectPath);
     let current;
     try { if (!episode.ok) throw new Error(episode.why); current = episodeValue(episode.startMs); }
@@ -778,7 +778,7 @@ export async function runTriage(opts) {
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
     const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
-    if (pending.mode !== "epic" && (classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== replayEstimate.point || ticket.own_work.points !== replayEstimate.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work changed during intent replay" };
+    if (pending.mode !== "epic" && !sameOwnWork(replayEstimate, ticket)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "own-work changed during intent replay" };
     try {
       if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== pending.workspace || episodeValue(finalEpisode.startMs) !== pending.episode) throw new Error(finalEpisode.why ?? "triage episode or workspace changed");
     } catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
@@ -801,7 +801,8 @@ export async function runTriage(opts) {
     const current = classifyOwnWork(ticket);
     receipt.own_work = current;
     if (pendingEstimate(ticket, triageStateDir())) return { ...receipt, outcome: "failed", error_code: "estimate_pending_reconciliation", error: "prior own-work request is unresolved; do not retry blindly" };
-    if (current.status === "legacy") return { ...receipt, outcome: "failed", error_code: "estimate_migration_required", proposed_own_work: proposalPoints, error: "legacy estimate requires Pilot's explicit migration and retained evidence" };
+    // A legacy t-shirt estimate is never converted or overwritten here (Pilot's migration owns that): triage goes on beside it.
+    if (current.status === "legacy") receipt.proposed_own_work = proposalPoints;
     if (current.status === "unknown") return { ...receipt, outcome: "failed", error_code: "estimate_initial_unknown", proposed_own_work: proposalPoints, error: "native own-work state is unknown" };
     if (current.status === "unset") {
       receipt.proposed_own_work = proposalPoints;
@@ -815,12 +816,15 @@ export async function runTriage(opts) {
           const refusal = confirmRefusal(wrote, ticket, operationId);
           if (refusal) {
             clearEstimate(reservation);
-            return { ...receipt, outcome: "failed", error_code: "estimate_refused", error: `Pilot refused the estimate without attempting a write: ${refusal.reason}`, estimate_diagnostic: refusal };
-          }
-          return { ...receipt, outcome: "failed", error_code: "estimate_unconfirmed_state_unknown", error: "numeric estimate outcome unconfirmed; pending intent retained", estimate_diagnostic: { write: wrote, operation_id: operationId } };
+            receipt.estimate_diagnostic = refusal;
+            if (!BOARD_WITHOUT_POINTS.includes(refusal.reason)) return { ...receipt, outcome: "failed", error_code: "estimate_refused", error: `Pilot refused the estimate without attempting a write: ${refusal.reason}` };
+            // Nothing was written and nothing can be on this board: the ticket stays visibly unset.
+            receipt.own_work = { ...current, unstorable: refusal.reason };
+          } else return { ...receipt, outcome: "failed", error_code: "estimate_unconfirmed_state_unknown", error: "numeric estimate outcome unconfirmed; pending intent retained", estimate_diagnostic: { write: wrote, operation_id: operationId } };
+        } else {
+          receipt.own_work = confirmed;
+          clearEstimate(reservation);
         }
-        receipt.own_work = confirmed;
-        clearEstimate(reservation);
       }
     }
   }
@@ -830,6 +834,8 @@ export async function runTriage(opts) {
   let sizeSource;
   if (mode === "epic") { size = "XL"; sizeSource = "container"; }
   else if (opts.size) { size = opts.size; sizeSource = "forced"; }
+  // A legacy t-shirt size IS a workflow size (this runner or a person wrote it as one), so it still picks the budget.
+  else if (receipt.own_work.status === "legacy") { size = receipt.own_work.size === "XXL" ? "XL" : receipt.own_work.size; sizeSource = "existing"; }
   else {
     const sized = await sizeTicket(ticket, { jev: noJev ? false : undefined, sizer: policy.sizer ?? undefined });
     size = sized.size; sizeSource = sized.source;
@@ -926,7 +932,7 @@ export async function runTriage(opts) {
     ticket = again.ticket;
     const late = triageBlock(ticket);
     if (late) return { ...receipt, outcome: "skipped", why: `changed during triage: ${late}` };
-    if (mode !== "epic" && (ticket.id !== shownIdentity.id || ticket.ref !== shownIdentity.ref || ticket.project !== shownIdentity.project || classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== receipt.own_work?.point || ticket.own_work.points !== receipt.own_work?.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "ticket identity or numeric own-work changed or is no longer confirmed" };
+    if (mode !== "epic" && (ticket.id !== shownIdentity.id || ticket.ref !== shownIdentity.ref || ticket.project !== shownIdentity.project || !sameOwnWork(receipt.own_work, ticket))) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "ticket identity or own-work changed or is no longer confirmed" };
     // Workflow escalation changes only the budget, never native own-work points.
     if (proposal.verdict === "escalate") {
       const next = decideEscalation({ size, escalations, allowed: policy.escalations, mode, to: proposal.escalate_to });
@@ -962,13 +968,13 @@ export async function runTriage(opts) {
       ticket = final.ticket;
       const finalBlock = triageBlock(ticket);
       if (finalBlock) return { ...receipt, outcome: "skipped", why: `changed during triage: ${finalBlock}` };
-      if (mode !== "epic" && (classifyOwnWork(ticket).status !== "set" || ticket.own_work.point !== receipt.own_work?.point || ticket.own_work.points !== receipt.own_work?.points)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "numeric own-work changed before child effects" };
+      if (mode !== "epic" && !sameOwnWork(receipt.own_work, ticket)) return { ...receipt, outcome: "failed", error_code: "estimate_changed_or_unknown", error: "own-work changed before child effects" };
       const finalEpisode = await currentTriageEpisode(ticket, opts, projectPath);
       try { if (!finalEpisode.ok || (finalEpisode.workspace ?? null) !== startingWorkspace || episodeValue(finalEpisode.startMs) !== episodeStart) throw new Error(finalEpisode.why ?? "triage episode or workspace changed"); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_episode_changed", error: err.message }; }
       const actualMode = isContainer((ticket.label_names ?? []).map((l) => String(l).toLowerCase())) ? "epic" : "ticket";
       if (ticket.id !== shownIdentity.id || ticket.project !== shownIdentity.project || ticket.ref !== shownIdentity.ref || actualMode !== mode || (mode === "epic" && epicHandle(ticket.label_names) !== epicHandle(again.ticket.label_names)) || scopeRepo(homePath, ticket.label_names) !== projectPath) return { ...receipt, outcome: "failed", error_code: "intent_scope_changed", error: "ticket scope or container identity changed during triage" };
-      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, workspace: startingWorkspace, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, own_work: mode === "epic" ? null : classifyOwnWork(ticket), rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
+      intent = { version: 1, ticket_id: ticket.id, ref: ticket.ref, board: ticket.project ?? null, workspace: startingWorkspace, project_path: resolve(projectPath), episode: episodeStart, intent_id: randomUUID(), size, mode, own_work: mode === "epic" ? null : receipt.own_work, rule: childRule(policy, size, mode), handle: mode === "epic" ? epicHandle(ticket.label_names) : null, proposal };
       try { saveIntent(pendingPath, intent); }
       catch (err) { return { ...receipt, outcome: "failed", error_code: "intent_write_failed", error: err.message }; }
     }
@@ -1129,6 +1135,13 @@ function parseArgs(argv) {
   return out;
 }
 
+// Failures another run would repeat exactly, until a person changes something. Krebs parks the ticket on the
+// first one instead of spending every retry on it (turns.mjs). Anything a later read could change is not here.
+const UNRETRYABLE = new Set(["estimate_pending_reconciliation", "estimate_unconfirmed_state_unknown", "intent_unreadable"]);
+export function unretryable(result) {
+  return UNRETRYABLE.has(result.error_code) || (result.error_code === "estimate_refused" && result.estimate_diagnostic?.reason === "managed_board");
+}
+
 /** Journal triage.end (only for a krebs-launched run) and append the receipt. */
 export function recordEnd(result, { journalPath = defaultJournalPath(), agentId } = {}) {
   const total = result.runs?.reduce((n, r) => n + (r.tokens?.total ?? 0), 0) ?? 0;
@@ -1155,6 +1168,7 @@ export function recordEnd(result, { journalPath = defaultJournalPath(), agentId 
         key: result.key,
         outcome: result.outcome,
         error_code: result.error_code ?? null,
+        ...(result.outcome === "failed" ? { error: String(result.error ?? "").slice(0, 300), retryable: !unretryable(result) } : {}),
         size: result.size ?? null,
         escalated_from: result.escalated_from ?? null,
         session_ids: (result.runs ?? []).map((r) => r.session_id).filter(Boolean),

@@ -20,7 +20,7 @@ function world(extra = {}) {
   const px = join(dir, "px");
   writeFileSync(px, `#!/usr/bin/env node
 const fs=require('fs'), p=${JSON.stringify(state)}, s=JSON.parse(fs.readFileSync(p)), a=process.argv.slice(2).filter(x=>x!=='--json'); s.calls.push(a); const t=s.ticket, flag=f=>a[a.indexOf(f)+1]; let out={ok:true};
-if(a[0]==='show')out={ok:true,ticket:t}; else if(a[0]==='schema')out={ok:true,labels:[]};else if(a[0]==='task'&&a[1]==='list')out={ok:true,issues:[]};
+if(a[0]==='show')out={ok:true,ticket:t}; else if(a[0]==='estimate'){out={ok:false,estimate:{id:t.id,ref:t.ref,if_unset:true},own_work_write:{status:'refused',outcome:'not_attempted',operation_id:flag('--operation-id'),reason:'numeric_scheme_unavailable'}};process.exitCode=1} else if(a[0]==='schema')out={ok:true,labels:[]};else if(a[0]==='task'&&a[1]==='list')out={ok:true,issues:[]};
 else if(a[1]==='create'){const title=a[2],key=flag('--idempotency-key'),payload=JSON.stringify(a.filter((x,i)=>i!==a.indexOf('--idempotency-key')+1)); if(s.unverifiedCreate===title){out={ok:true,ref:'T-50',id:'wrong',created:{id:'wrong',ref:'T-50',created:false,adopted:true},was_created:false,adopted:true,idempotencyKey:key,idempotency:{fingerprint_verified:false,outcome:'adopted',reconcile:{confirmed:true,winner:{id:'wrong',ref:'T-50'}}}}}else if(s.failCreate===title){s.failCreate=null;out={ok:false,error:'create failed'}}else{let c=s.byKey[key];const adopted=!!c;if(c && c.payload!==payload)out={ok:false,error:'fingerprint conflict'};else{if(!c){c={ref:'T-'+s.next++,name:title,payload};s.byKey[key]=c;t.sub_issues.push(c)}if(s.loseCreate===title){s.loseCreate=null;out={ok:false,error:'response lost'}}else out={ok:true,id:c.ref,ref:c.ref,created:{id:c.ref,ref:c.ref,created:!adopted,adopted},was_created:!adopted,adopted,idempotencyKey:key,idempotency:{fingerprint_verified:true,outcome:adopted?'adopted':'created',reconcile:{confirmed:true,winner:{id:c.ref,ref:c.ref}}}}}}}
 else if(a[0]==='link'){const from=a[2],to=a[3],k=from+'>'+to;if(s.failLink===from){s.failLink=null;if(s.commitOnFail&&!s.relations.includes(k))s.relations.push(k);out={ok:false,error:'readback unavailable'}}else {if(!s.relations.includes(k))s.relations.push(k);out={ok:true,link:{from:{ref:from},to:{ref:to},type:'blocks',verified:!s.unconfirmed,dry_run:false}}}}
 else if(a[0]==='comment')t.comments.push({text:flag('-m')});else if(a[0]==='label')t.label_names.push(a[3]);fs.writeFileSync(p,JSON.stringify(s));console.log(JSON.stringify(out));`);
@@ -72,6 +72,22 @@ test("child intent replay refuses a concurrent estimate change", () => {
   assert.equal(after.modelCalls, before.modelCalls);
   assert.equal(after.calls.filter(a => a[1] === "create" || a[0] === "link").length, before.calls.filter(a => a[1] === "create" || a[0] === "link").length);
   assert.ok(!after.ticket.label_names.includes("lifecycle:triaged"));
+});
+
+test("33GOD-223: children file and replay on a t-shirt board, sized or unsized, and a change in between still stops", () => {
+  for (const [own, change] of [
+    [{ size: "L", own_work: { status: "unknown", points: null, point: "uuid-l", value: "L" } }, (t) => { t.size = "M"; Object.assign(t.own_work, { point: "uuid-m", value: "M" }); }],
+    [{ size: null, own_work: { status: "unset", points: null, point: null } }, (t) => { t.own_work = { status: "set", points: 5, point: "p-5" }; }],
+  ]) {
+    const start = () => { const w = world({ failCreate: "UI" }); w.update((s) => Object.assign(s.ticket, structuredClone(own))); assert.equal(w.run().error_code, "apply_failed"); return w; };
+    const w = start(), again = w.run(), s = w.read();
+    assert.equal(again.outcome, "triaged", JSON.stringify(again)); assert.equal(s.modelCalls, 1);
+    assert.deepEqual(s.ticket.sub_issues.map((c) => c.name), ["API", "UI"]); assert.deepEqual(s.ticket.own_work, own.own_work);
+    const moved = start(), before = moved.read().calls.filter((a) => a[1] === "create").length;
+    moved.update((x) => change(x.ticket));
+    assert.equal(moved.run().error_code, "estimate_changed_or_unknown");
+    assert.equal(moved.read().calls.filter((a) => a[1] === "create").length, before);
+  }
 });
 
 test("lost create response adopts its keyed child on replay", () => {

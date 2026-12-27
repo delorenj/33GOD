@@ -23,6 +23,7 @@ import {
   reviewGuard,
   triageGuard,
 } from "./select.mjs";
+import { failedTriageEnds } from "./journal.mjs";
 import { MAX_DETACHED_MS, MAX_OPEN_TRIAGE_MS, MAX_OPEN_TURN_MS, HISTORY_MS, mapLimit } from "./liveness.mjs";
 import { REVIEW_MAX_ATTEMPTS, REVIEW_RETRY_MS, TRIAGE_MAX_ATTEMPTS, TRIAGE_RETRY_MS } from "./run.mjs";
 
@@ -44,6 +45,7 @@ const PROJECTION_TICKS = 144;
 const RECENT_LIMIT = 10;
 const JOURNAL_ACTIONS = new Set([
   "triage.publish",
+  "triage.end",
   "review.publish",
   "dispatch.publish",
   "dispatch.dropped",
@@ -321,7 +323,7 @@ function fmtMin(n) {
  *   tickets  normalized tickets owned by the scope (select.normalizeTicket)
  *   nowMs    the clock
  *   turns    Map(ticketId -> {turns, history}) from Candystore, or null when Candystore is unreachable
- *   journal  {lastBoardTurn: "triage"|"review"|undefined, reviewsSent: Map("<ticket id>|<updated_at>" -> [{attempt, at}])}
+ *   journal  {lastBoardTurn: "triage"|"review"|undefined, reviewsSent: Map("<ticket id>|<updated_at>" -> [{attempt, at}]), triageFailures: failedTriageEnds()}
  *   busyUntil Map(ticket key -> ms): tickets with recent agent activity on them (Candystore's 30-minute quiet rule:
  *            the tick skips them as "turn live" without spending the scope's board turn); null/absent when unknown
  *   watch    true when `krebs watch` is alive: board turns are projected on events, not on the 10-minute mark
@@ -537,6 +539,12 @@ export function classifyScope({ scope, out, tickets, nowMs, turns, journal = {},
       row.providerOutage = true;
       row.reason = `${row.reason}${row.reason ? "; " : ""}${OUTAGE_WHY}`;
     }
+    // An untriaged ticket whose last triage failed says so, whatever stage it is in: "sent" alone reads like progress.
+    const failed = journal.triageFailures?.get(t.id);
+    if (failed && t.lane === "todo" && !t.labels.includes(LABEL.triaged) && !liveTurns(t).length) {
+      row.triageFailure = failed;
+      row.reason = `${row.reason}${row.reason ? "; " : ""}its last triage (${hhmm(ms(failed.at))}Z) failed: ${failed.error ?? "no detail recorded"} (${failed.code})`;
+    }
     rows.push(row);
   }
 
@@ -612,12 +620,17 @@ export function recentActivity(entries, { agentId, nowMs, limit = RECENT_LIMIT, 
     const e = entries[i];
     if (!e || !JOURNAL_ACTIONS.has(e.action) || e.agent_id !== agentId) continue;
     if (key && e.key !== key) continue;
+    // A triage that worked shows as the ticket moving on; only a failed one needs its own line.
+    if (e.action === "triage.end" && e.outcome !== "failed") continue;
     const t = ms(e.ts);
-    const base = { ts: e.ts, ageMinutes: t === null ? null : Math.round((nowMs - t) / 60000), action: e.action, key: e.key ?? null, ok: e.ok !== false };
+    const base = { ts: e.ts, ageMinutes: t === null ? null : Math.round((nowMs - t) / 60000), action: e.action, key: e.key ?? null, ok: e.ok !== false && e.action !== "triage.end" };
     let detail = "";
     switch (e.action) {
       case "triage.publish":
         detail = e.ok === false ? `triage command failed to publish: ${e.error}` : "triage turn sent";
+        break;
+      case "triage.end":
+        detail = `triage failed: ${e.error || "no detail recorded"} (${e.error_code ?? "unknown"})`;
         break;
       case "review.publish":
         detail = e.ok === false ? `review command failed to publish: ${e.error}` : `review turn sent${e.attempt > 1 ? ` (attempt ${e.attempt})` : ""}`;
@@ -674,6 +687,7 @@ export function lastTickOf(entries) {
 export function buildStatus({ inspected, journalEntries, nowMs, turnsByScope, candystore, lastBoardTurn, reviewsSent, busyByScope = new Map(), watch = null, include = defaultInclude, registryPath = null, journalPath = null }) {
   const watching = Boolean(watch?.alive);
   const lastTick = lastTickOf(journalEntries);
+  const triageFailures = failedTriageEnds(journalEntries);
   const nextTickMs = nextTickAfter(nowMs);
   const overdue = lastTick ? nowMs - Date.parse(lastTick.at) > 2.5 * TICK_MS : true;
   const scopes = [];
@@ -686,7 +700,7 @@ export function buildStatus({ inspected, journalEntries, nowMs, turnsByScope, ca
       tickets,
       nowMs,
       turns: turns?.ok ? turns.byTicket : null,
-      journal: { lastBoardTurn: lastBoardTurn.get(`${scope.agentId}|${scope.boardId}`), reviewsSent },
+      journal: { lastBoardTurn: lastBoardTurn.get(`${scope.agentId}|${scope.boardId}`), reviewsSent, triageFailures },
       busyUntil: busyByScope.get(scopeKey) ?? null,
       triageEpics,
       watch: watching,
