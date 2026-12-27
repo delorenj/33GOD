@@ -76,7 +76,7 @@ test("child intent replay refuses a concurrent estimate change", () => {
 
 test("33GOD-223: children file and replay on a t-shirt board, sized or unsized, and a change in between still stops", () => {
   for (const [own, change] of [
-    [{ size: "L", own_work: { status: "unknown", points: null, point: "uuid-l" } }, (t) => { t.size = "M"; t.own_work.point = "uuid-m"; }],
+    [{ size: "L", own_work: { status: "unknown", points: null, point: "uuid-l", value: "L" } }, (t) => { t.size = "M"; Object.assign(t.own_work, { point: "uuid-m", value: "M" }); }],
     [{ size: null, own_work: { status: "unset", points: null, point: null } }, (t) => { t.own_work = { status: "set", points: 5, point: "p-5" }; }],
   ]) {
     const start = () => { const w = world({ failCreate: "UI" }); w.update((s) => Object.assign(s.ticket, structuredClone(own))); assert.equal(w.run().error_code, "apply_failed"); return w; };

@@ -103,6 +103,45 @@ test("33GOD-223: a sent version with no failure on record is still sent only onc
   assert.equal(launches.length, 1);
 });
 
+test("33GOD-223: a ticket edited after a failure no retry can fix gets a run, not the old failure's park", async () => {
+  const launches = [];
+  const { journal, plane, run } = setup({ launches });
+  await run();
+  journal.append(endOf(launches[0], 1, { retryable: false, error_code: "estimate_pending_reconciliation" }));
+  plane.board(SOLO).issues.get("i-1").updated_at = new Date(NOW.getTime() + 2 * 60000).toISOString();
+  await run({ now: () => new Date(NOW.getTime() + 10 * 60000) });
+  assert.deepEqual([launches.length, journal.read().filter((e) => e.action === "loop.park").length], [1, 0], "inside the retry gap: waits, never parked");
+  await run({ now: () => new Date(NOW.getTime() + 40 * 60000) });
+  assert.equal(launches.length, 2);
+  journal.append(endOf(launches[1], 41, { retryable: false, error_code: "estimate_pending_reconciliation" }));
+  await run({ now: () => new Date(NOW.getTime() + 50 * 60000) });
+  assert.deepEqual([launches.length, journal.read().filter((e) => e.action === "loop.park").length], [2, 1], "that version failed too: now it is parked");
+});
+
+test("33GOD-223: a run that dies without recording an end is tried again once presumed dead, then parked", async () => {
+  for (const firstFails of [true, false]) {
+    const launches = [];
+    const { journal, run } = setup({ launches });
+    const parks = () => journal.read().filter((e) => e.action === "loop.park");
+    const at = async (minute) => { const r = await run({ now: () => new Date(NOW.getTime() + minute * 60000) }); assert.equal(r.ok, true); };
+    await at(0);
+    if (firstFails) { journal.append(endOf(launches[0], 1)); await at(40); }
+    const sent = launches.length, t0 = firstFails ? 40 : 0;
+    assert.equal(sent, firstFails ? 2 : 1);
+    await at(t0 + 170);
+    assert.deepEqual([launches.length, parks().length], [sent, 0], "it may still be running");
+    for (let m = t0 + 190; launches.length < 3 && m < 1000; m += 190) await at(m);
+    assert.equal(launches.length, 3, "a run that never ended is tried again");
+    const lastAt = Date.parse(journal.read().filter((e) => e.action === "triage.publish").at(-1).ts);
+    const minutes = (lastAt - NOW.getTime()) / 60000;
+    await at(minutes + 170);
+    assert.equal(parks().length, 0, "the last attempt is not parked while it may still be running");
+    await at(minutes + 190);
+    assert.deepEqual([launches.length, parks().length], [3, 1]);
+    assert.equal(new Set(launches.map((l) => l.commandId)).size, 3);
+  }
+});
+
 test("sized triage: without a launcher the gateway publish is unchanged", async () => {
   const launches = [];
   const { publish, run } = setup({ launches });

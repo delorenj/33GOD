@@ -30,8 +30,8 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, failedTriageEnds, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
-import { QUIET_MS, mapLimit } from "./liveness.mjs";
+import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, endedTriageIds, failedTriageEnds, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
+import { MAX_OPEN_TRIAGE_MS, QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
 import { triageExecutor } from "./triage-launch.mjs";
@@ -390,6 +390,7 @@ export async function runTick({
   const sentByTicket = sentCommands(journalEntries);
   const sizedOutages = triageOutageIds(journalEntries);
   const triageFailures = failedTriageEnds(journalEntries);
+  const sizedEnds = endedTriageIds(journalEntries);
   // One Candystore verdict per ticket per tick: the orphan sweep and the board-turn pick may
   // both ask about the same ticket (a ticket released this tick becomes a triage candidate).
   const livenessSeen = new Map();
@@ -1003,14 +1004,17 @@ export async function runTick({
         const ids = triageIds({ fleet, nats }, version);
         const sends = turnSends.triage.get(t.id) ?? [];
         const failure = triageFailures.get(t.id) ?? null;
-        // A version already sent is done with, unless the ticket's last send is on record as failed: then the
-        // episode rules below decide (wait, try again, or park where a person sees it).
+        // A version already sent is done with, unless its sized run failed, or died without ever recording an
+        // end: then the episode rules below decide (wait, try again, or park where a person sees it).
         const seen = triaged.has(ids.commandId);
-        if (seen && !(failure && sends[sends.length - 1]?.commandId === failure.commandId)) {
+        const last = sends[sends.length - 1];
+        const open = last?.sized === true && !sizedEnds.has(last.commandId);
+        const running = open && nowMs - Date.parse(last.at) < MAX_OPEN_TRIAGE_MS;
+        if (seen && (!last || running || !(failure || open))) {
           out.triageSeen.push(t.key);
           continue;
         }
-        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends, nowMs, outageIds: await outageIdsOf(t, board, turnSends.triage), failure });
+        const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends, nowMs, outageIds: await outageIdsOf(t, board, turnSends.triage), failure: seen ? failure : null });
         if (v.action === "send") fresh.push({ t, ...(seen ? { ...triageIds({ fleet, nats }, { ...version, retry: v.attempt }), retry: v.attempt } : ids) });
         else if (v.action === "park") {
           toPark.push({ kind: "triage", t, attempts: v.attempts, lastAt: v.lastAt, stop: v.stop });

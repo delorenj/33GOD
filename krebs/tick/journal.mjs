@@ -264,7 +264,7 @@ export function boardTurnSends(entries, sinceMs = Number.NEGATIVE_INFINITY) {
     const at = Date.parse(e.ts ?? "");
     if (!Number.isFinite(at) || at < sinceMs) continue;
     const list = into.get(e.ticket_id) ?? [];
-    list.push({ at: e.ts, commandId: e.command_id, updatedAt: e.ticket_updated_at ?? null });
+    list.push({ at: e.ts, commandId: e.command_id, updatedAt: e.ticket_updated_at ?? null, ...(e.executor === "sized-cli" ? { sized: true } : {}) });
     into.set(e.ticket_id, list);
   }
   for (const map of [review, triage]) for (const list of map.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

@@ -66,6 +66,7 @@ Regression command `TMPDIR=/home/delorenj/.hermes/profiles/33god-pm/cache/scratc
 ## Spec Change Log
 
 - 2026-12-27, 33GOD-223: requiring numeric own-work before triage stopped every ticket on a t-shirt board (14 failed runs, 10 tickets, none triaged after `b58bf33`). Of the two options on the ticket, the compatible path was chosen, not a board migration (Grolf's disposition, 2026-12-25). A legacy size, or an unset estimate on a board Pilot proves cannot store points, no longer stops triage; neither is written or converted. A legacy size picks the workflow budget again, as it did before this spec. Numeric boards and every other stop are unchanged. Details: `krebs/tick/README.md`, "Numeric own-work and migration evidence".
+- 2026-12-27, 33GOD-223 review of `db56678` ("do not land", 3 findings, all fixed): a size counts as legacy only when the ticket's own estimate point names it; a failure no retry can fix parks only the ticket version that failed; a sized run that never records an end is retried after 3 hours and parked after the third attempt.
 
 ## Review Triage Log
 

@@ -41,7 +41,8 @@ export const STAGES = Object.freeze({
  *
  * `failure` is the ticket's latest sized triage failure (journal.failedTriageEnds). One marked not
  * retryable parks the ticket at once, but only when it ended this episode's latest send: after a
- * person clears agent:failed, a new episode starts and the ticket is tried again.
+ * person clears agent:failed, a new episode starts and the ticket is tried again. The caller passes
+ * it only for the ticket version that failed: one edited since may have been fixed, and gets its turn.
  */
 export async function judgeBoardTurn({ plane, ws, board, ticket, stage, sends, nowMs, outageIds = new Set(), failure = null }) {
   const rule = STAGES[stage];

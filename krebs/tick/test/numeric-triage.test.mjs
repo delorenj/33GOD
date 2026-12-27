@@ -19,7 +19,7 @@ test("Pilot numeric receipts: strict identity, outcome and concurrent winner", (
 });
 test("unknown is not unset; legacy is not silently converted; estimates independent of workflow", () => {
   assert.equal(classifyOwnWork(t).status, "unset");
-  assert.equal(classifyOwnWork({ ...t, own_work: { status: "unknown", point: "p" }, size: "XL" }).status, "legacy");
+  assert.equal(classifyOwnWork({ ...t, own_work: { status: "unknown", points: null, point: "p", value: "XL" }, size: "XL" }).status, "legacy");
   assert.equal(classifyOwnWork({ ...t, own_work: { status: "unknown" } }).status, "unknown");
   assert.equal(proposeOwnWork(t).points, 2);
   assert.equal(proposeOwnWork({ ...t, sub_issues: Array(8).fill({}) }).points, 2);
@@ -73,7 +73,7 @@ test("33GOD-223: an unsized ticket on a board that cannot store points is triage
   }
 });
 test("33GOD-223: a legacy-sized ticket is triaged at its size with no estimate write", () => {
-  const legacy={size:"XS",own_work:{status:"unknown",points:null,point:"uuid-xs"}};
+  const legacy={size:"XS",own_work:{status:"unknown",points:null,point:"uuid-xs",value:"XS"}};
   const w=world({ticket:legacy}); const {result:r,state:s}=w.run([]);
   assert.equal(r.outcome,"triaged",JSON.stringify(r)); assert.equal(r.size,"XS"); assert.equal(r.size_source,"existing");
   assert.deepEqual(r.own_work,{status:"legacy",points:null,size:"XS",point:"uuid-xs"}); assert.equal(r.proposed_own_work.points,2);
@@ -82,18 +82,28 @@ test("33GOD-223: a legacy-sized ticket is triaged at its size with no estimate w
 });
 test("33GOD-223: an own-work change while the model runs still stops the write-up", () => {
   for (const options of [
-    {ticket:{size:"S",own_work:{status:"unknown",points:null,point:"uuid-s"}},resizeTo:"M"},
-    {ticket:{size:"S",own_work:{status:"unknown",points:null,point:"uuid-s"}},ownWorkTo:{status:"unknown",points:null,point:"uuid-m"}},
+    {ticket:{size:"S",own_work:{status:"unknown",points:null,point:"uuid-s",value:"S"}},resizeTo:"M"},
+    {ticket:{size:"S",own_work:{status:"unknown",points:null,point:"uuid-s",value:"S"}},ownWorkTo:{status:"unknown",points:null,point:"uuid-m"}},
     {refuse:true,ownWorkTo:{status:"set",points:5,point:"p-5"}},
   ]) { const {result:r,state:s}=world(options).run(); assert.equal(r.outcome,"failed",JSON.stringify(r)); assert.equal(s.model,1); assert.ok(!s.calls.some(a=>a[0]==='comment'||a[0]==='label'||a[1]==='create')); assert.deepEqual(s.ticket.label_names,[]); }
 });
 test("settled own-work: only confirmed, legacy or proven-unstorable states, and only while unchanged", () => {
   const set={status:"set",points:5,point:"p-5"}, legacy={status:"legacy",points:null,size:"M",point:"m"}, unset={status:"unset",points:null,unstorable:"numeric_scheme_unavailable"};
   for (const w of [set,legacy,unset]) assert.equal(settledOwnWork(w),true,JSON.stringify(w));
-  for (const w of [null,{},{status:"unknown",points:null},{status:"set",points:4,point:"p"},{status:"legacy",size:"HUGE"},{status:"unset",points:null},{status:"unset",points:null,unstorable:"managed_board"}]) assert.equal(settledOwnWork(w),false,JSON.stringify(w));
+  for (const w of [null,{},{status:"unknown",points:null},{status:"set",points:4,point:"p"},{status:"legacy",size:"HUGE",point:"p"},{status:"legacy",size:"M"},{status:"legacy",size:"M",point:null},{status:"unset",points:null},{status:"unset",points:null,unstorable:"managed_board"}]) assert.equal(settledOwnWork(w),false,JSON.stringify(w));
   assert.equal(sameOwnWork(set,{own_work:set}),true); assert.equal(sameOwnWork(set,{own_work:{...set,points:8}}),false);
-  assert.equal(sameOwnWork(legacy,{size:"M",own_work:{status:"unknown",point:"m"}}),true); assert.equal(sameOwnWork(legacy,{size:"L",own_work:{status:"unknown",point:"m"}}),false);
+  assert.equal(sameOwnWork(legacy,{size:"M",own_work:{status:"unknown",points:null,point:"m",value:"M"}}),true); assert.equal(sameOwnWork(legacy,{size:"L",own_work:{status:"unknown",points:null,point:"m",value:"L"}}),false);
   assert.equal(sameOwnWork(unset,{own_work:{status:"unset",points:null,point:null}}),true); assert.equal(sameOwnWork(unset,{own_work:set}),false);
+});
+test("33GOD-223: a size is legacy only when the ticket's own point says so; anything else is unknown and stops", () => {
+  const w={status:"unknown",points:null,point:"m",value:"M"}, e={status:"set",value:"M",point:"m"}, bare={status:"unknown",points:null,point:"m"};
+  // Both shapes Pilot prints: the point expanded in own_work, or only named in `estimate`.
+  for (const ticket of [{size:"M",own_work:w},{size:"M",own_work:{...w,value:" m "}},{size:"M",estimate_point:"m",estimate:e,own_work:w},{size:"M",estimate_point:"m",estimate:e,own_work:bare}]) assert.equal(classifyOwnWork(ticket).status,"legacy",JSON.stringify(ticket));
+  const unknown=[{size:"M"},{size:"M",own_work:null},{size:"M",own_work:{}},{size:"M",own_work:bare},{size:"M",own_work:{...w,point:null}},{size:"M",own_work:{...w,value:"L"}},{size:"M",own_work:{...w,points:3}},{size:"M",own_work:{status:"set",points:4,point:"m"}},
+    {size:"M",own_work:w,estimate_point:"other"},{size:"M",own_work:w,estimate:null},{size:"M",own_work:w,estimate:{...e,value:"L"}},{size:"M",own_work:w,estimate:{...e,point:"other"}},{size:"M",own_work:bare,estimate:{...e,status:"unknown"}}];
+  for (const ticket of unknown) { assert.equal(classifyOwnWork(ticket).status,"unknown",JSON.stringify(ticket)); assert.equal(sameOwnWork({status:"legacy",points:null,size:"M",point:"m"},ticket),false); }
+  const {result:r,state:s}=world({ticket:{size:"M",own_work:{status:"unknown",points:null,point:null}}}).run();
+  assert.equal(r.error_code,"estimate_initial_unknown"); assert.equal(s.model,0); assert.deepEqual(s.ticket.label_names,[]);
 });
 test("runner calls numeric Pilot once and preserves concurrent winner", () => {
   for (const options of [{}, {winner:8}, {winner:21}]) { const {result:r,state:s}=world(options).run(); assert.equal(r.outcome,"triaged",JSON.stringify(r)); assert.equal(r.own_work.points,options.winner||2); assert.equal(Boolean(r.own_work.warning),options.winner===21); assert.equal(r.own_work_rollup.status,"incomplete"); assert.equal(r.own_work_rollup.total,null); const writes=s.calls.filter(a=>a[0]==='estimate'); assert.equal(writes.length,1); assert.equal(writes[0][2],"2"); assert.ok(writes[0].includes('--if-unset')); assert.ok(!writes[0].includes('-m')); }
