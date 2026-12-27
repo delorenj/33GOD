@@ -25,7 +25,8 @@ export const STAGES = Object.freeze({
 
 /**
  * What to do with one board-turn candidate.
- *   sends   this ticket's published turns of the kind in the look-back window, oldest first ([{at}]).
+ *   sends   this ticket's published turns of the kind, oldest first ([{at}]): those in the look-back window, or
+ *           every one when the version was already sent, so a slow retry still meets the cap.
  * Returns one of
  *   {action: "send", attempt, outages?} the next command ordinal in the episode (outages: turns not counted)
  *   {action: "wait", why, sent}                inside the retry gap

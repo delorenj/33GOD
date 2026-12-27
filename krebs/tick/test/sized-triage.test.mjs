@@ -56,6 +56,7 @@ test("sized triage: krebs launches the runner instead of publishing a gateway tu
   assert.equal(launches.length, 1, "same command id is never launched twice");
 });
 
+const DAY = 24 * 60 * 60000;
 // A failed sized run writes nothing, so the ticket's updated_at (its version) never moves on its own.
 const endOf = (spec, minute, over = {}) => ({ ts: new Date(NOW.getTime() + minute * 60000).toISOString(), action: "triage.end", ok: true, command_id: spec.commandId, agent_id: spec.agentId, board_id: SOLO, ticket_id: "i-1", key: "SOLO-1", outcome: "failed", error_code: "model_failed", error: "no JSON <b>", retryable: true, ...over });
 async function failing(over, { ticks = 20 } = {}) {
@@ -155,19 +156,45 @@ test("33GOD-223: an old sized failure never makes krebs repeat a gateway triage"
   assert.equal(journal.read().filter((e) => e.action === "loop.park").length, 0);
 });
 
-test("33GOD-223: a failure older than the attempt window is tried again under new ids, not skipped forever", async () => {
-  for (const end of [{}, { retryable: false, error_code: "estimate_refused" }, null]) {
+test("33GOD-223: failures days apart still use up one episode's 3 attempts: retried, never skipped forever or endless", async () => {
+  for (const end of [{}, null]) {
     const launches = [];
     const { journal, run } = setup({ launches });
-    const at = async (minute) => { const r = await run({ now: () => new Date(NOW.getTime() + minute * 60000) }); assert.equal(r.ok, true); };
-    await at(0);
-    if (end) journal.append(endOf(launches[0], 1, end));
-    if (end && end.retryable !== false) { await at(40); journal.append(endOf(launches[1], 41, end)); }
-    const before = launches.length;
-    await at(8 * 24 * 60);
-    assert.equal(launches.length, before + 1, JSON.stringify(end));
-    assert.equal(new Set(launches.map((l) => l.commandId)).size, launches.length, "no command id is used twice");
+    const parks = () => journal.read().filter((e) => e.action === "loop.park").map((p) => p.attempts);
+    for (let day = 0; day <= 48; day += 8) {
+      const before = launches.length;
+      const r = await run({ now: () => new Date(NOW.getTime() + day * DAY) });
+      assert.equal(r.ok, true);
+      if (end && launches.length > before) journal.append(endOf(launches.at(-1), day * 24 * 60 + 1, end));
+    }
+    assert.equal(launches.length, 3, JSON.stringify(end));
+    assert.deepEqual(parks(), [3]);
+    assert.equal(new Set(launches.map((l) => l.commandId)).size, 3, "no command id is used twice");
   }
+});
+
+test("33GOD-223: a failure no retry can fix is parked however old it is, and removing agent:failed starts one new run", async () => {
+  const launches = [];
+  const { journal, plane, run } = setup({ launches });
+  const parks = () => journal.read().filter((e) => e.action === "loop.park").length;
+  const at = (ms) => run({ now: () => new Date(NOW.getTime() + ms) });
+  const stop = { retryable: false, error_code: "estimate_pending_reconciliation" };
+  await at(0);
+  journal.append(endOf(launches[0], 1, stop));
+  await at(8 * DAY);
+  assert.deepEqual([launches.length, parks()], [1, 1], "parked, not repeated");
+  // A person clears the park 9 days later without changing anything else: the version is the one already sent.
+  const ticket = plane.board(SOLO).issues.get("i-1");
+  ticket.labels = [];
+  ticket.updated_at = OLD;
+  const cleared = new Date(NOW.getTime() + 17 * DAY).toISOString();
+  plane.activity["i-1"] = [{ created_at: cleared, verb: "updated", field: "labels", old_value: "agent:failed", new_value: "" }];
+  await at(17 * DAY + 60 * 60000);
+  assert.deepEqual([launches.length, parks()], [2, 1], "one new run");
+  journal.append(endOf(launches[1], (17 * DAY) / 60000 + 61, stop));
+  await at(18 * DAY);
+  assert.deepEqual([launches.length, parks()], [2, 2], "the same failure parks it again");
+  assert.notEqual(launches[0].commandId, launches[1].commandId);
 });
 
 test("sized triage: without a launcher the gateway publish is unchanged", async () => {
