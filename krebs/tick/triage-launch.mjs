@@ -9,6 +9,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { MAX_OPEN_TRIAGE_MS } from "./liveness.mjs";
+
+/**
+ * systemd ends a hung run before krebs presumes it dead (MAX_OPEN_TRIAGE_MS) and sends another, so two
+ * runs never work one ticket. Far above a real run: the longest, an escalated XL, is two 20 minute walls.
+ */
+export const RUNTIME_MAX_S = MAX_OPEN_TRIAGE_MS / 1000 - 300;
+
 export const RUNNER = fileURLToPath(new URL("./triage-runner.mjs", import.meta.url));
 
 export function unitName(key, commandId) {
@@ -24,6 +32,7 @@ export function launchArgv(spec, { node = process.execPath, env = process.env } 
     argv: [
       "--user", "--collect", "--quiet", `--unit=${unit}`,
       "--property=TimeoutStopSec=30",
+      `--property=RuntimeMaxSec=${RUNTIME_MAX_S}`,
       `--setenv=PATH=${path}`,
       `--setenv=HOME=${env.HOME || homedir()}`,
       ...(env.XDG_STATE_HOME ? [`--setenv=XDG_STATE_HOME=${env.XDG_STATE_HOME}`] : []),

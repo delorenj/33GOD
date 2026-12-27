@@ -403,6 +403,8 @@ export async function runTick({
   const releasedBefore = releaseCounts(journalEntries, started.getTime() - ORPHAN_LOOP_WINDOW_MS);
   // Board turns Krebs sent per TICKET in the look-back window (not per version: the pickup chip rewrites the version every turn).
   const turnSends = boardTurnSends(journalEntries, started.getTime() - TURN_WINDOW_MS);
+  // Each ticket's latest triage send of any age: an old one still says how a version already sent ended.
+  const lastTriageSend = new Map([...boardTurnSends(journalEntries).triage].map(([id, list]) => [id, list[list.length - 1]]));
   // The kind of the last board turn each scope was sent: when a scope has both kinds waiting,
   // it alternates, so a review backlog never starves triage (the flow's gate) and a triage
   // stream never starves reviews.
@@ -1003,19 +1005,26 @@ export async function runTick({
         const version = { boardId: board, ticketId: t.id, updatedAt: t.updatedAt, agentId: scope.agentId };
         const ids = triageIds({ fleet, nats }, version);
         const sends = turnSends.triage.get(t.id) ?? [];
-        const failure = triageFailures.get(t.id) ?? null;
-        // A version already sent is done with, unless its sized run failed, or died without ever recording an
-        // end: then the episode rules below decide (wait, try again, or park where a person sees it).
+        // A version already sent is done with, unless its latest send was a sized run that failed, or that died
+        // without ever recording an end: then the episode rules below decide (wait, try again, or park where a
+        // person sees it). A failure an earlier send left behind says nothing about the latest one.
         const seen = triaged.has(ids.commandId);
-        const last = sends[sends.length - 1];
+        const last = lastTriageSend.get(t.id) ?? null;
+        const lastFailure = triageFailures.get(t.id) ?? null;
+        const failure = last && lastFailure?.commandId === last.commandId ? lastFailure : null;
         const open = last?.sized === true && !sizedEnds.has(last.commandId);
         const running = open && nowMs - Date.parse(last.at) < MAX_OPEN_TRIAGE_MS;
-        if (seen && (!last || running || !(failure || open))) {
+        if (seen && (running || !(failure || open))) {
           out.triageSeen.push(t.key);
           continue;
         }
         const v = await judgeBoardTurn({ plane, ws, board, ticket: t, stage: "triage", sends, nowMs, outageIds: await outageIdsOf(t, board, turnSends.triage), failure: seen ? failure : null });
-        if (v.action === "send") fresh.push({ t, ...(seen ? { ...triageIds({ fleet, nats }, { ...version, retry: v.attempt }), retry: v.attempt } : ids) });
+        if (v.action === "send") {
+          // A retry's ids must be new: the attempt count restarts when old sends leave the window, the ids do not.
+          let retry = seen ? Math.max(2, v.attempt) : null;
+          while (retry && triaged.has(triageIds({ fleet, nats }, { ...version, retry }).commandId)) retry += 1;
+          fresh.push({ t, ...(retry ? { ...triageIds({ fleet, nats }, { ...version, retry }), retry } : ids) });
+        }
         else if (v.action === "park") {
           toPark.push({ kind: "triage", t, attempts: v.attempts, lastAt: v.lastAt, stop: v.stop });
           out.triageSeen.push(t.key);

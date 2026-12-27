@@ -18,6 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { OUTAGE, OUTAGE_GRACE, packComments, routeHonoured, routeServable, sessionTokens, scopeRepo, applyProposal, decideEscalation, epicHandle, escalationsUsed, extractJson, fileChildren, recentOutages, runHermes, triageBlock, validateProposal, writeUp, buildPack, writeSize } from "../triage-runner.mjs";
 import { triageGuard } from "../select.mjs";
 import { launchArgv, unitName, triageExecutor } from "../triage-launch.mjs";
+import { MAX_OPEN_TRIAGE_MS } from "../liveness.mjs";
 import { acceptanceCount, briefFromTicket, jevClassify, sizeTicket } from "../triage-size.mjs";
 
 const { fleet, nats, registry: bbRegistry } = loadBloodbank();
@@ -142,6 +143,33 @@ test("33GOD-223: a run that dies without recording an end is tried again once pr
   }
 });
 
+test("33GOD-223: an old sized failure never makes krebs repeat a gateway triage", async () => {
+  const launches = [];
+  const { journal, plane, publish, run } = setup({ launches });
+  await run();
+  journal.append(endOf(launches[0], 1));
+  plane.board(SOLO).issues.get("i-1").updated_at = new Date(NOW.getTime() + 2 * 60000).toISOString();
+  for (let m = 60; m <= 24 * 60; m += 60) await run({ launchTriage: null, now: () => new Date(NOW.getTime() + m * 60000) });
+  assert.equal(launches.length, 1);
+  assert.equal(publish.sent.length, 1, "the edited version is sent once through the gateway");
+  assert.equal(journal.read().filter((e) => e.action === "loop.park").length, 0);
+});
+
+test("33GOD-223: a failure older than the attempt window is tried again under new ids, not skipped forever", async () => {
+  for (const end of [{}, { retryable: false, error_code: "estimate_refused" }, null]) {
+    const launches = [];
+    const { journal, run } = setup({ launches });
+    const at = async (minute) => { const r = await run({ now: () => new Date(NOW.getTime() + minute * 60000) }); assert.equal(r.ok, true); };
+    await at(0);
+    if (end) journal.append(endOf(launches[0], 1, end));
+    if (end && end.retryable !== false) { await at(40); journal.append(endOf(launches[1], 41, end)); }
+    const before = launches.length;
+    await at(8 * 24 * 60);
+    assert.equal(launches.length, before + 1, JSON.stringify(end));
+    assert.equal(new Set(launches.map((l) => l.commandId)).size, launches.length, "no command id is used twice");
+  }
+});
+
 test("sized triage: without a launcher the gateway publish is unchanged", async () => {
   const launches = [];
   const { publish, run } = setup({ launches });
@@ -254,6 +282,9 @@ test("launcher: a transient user unit named for the ticket and command, running 
   const { unit, argv } = launchArgv({ key: "POOL-12", commandId: "0f3a9c21-aaaa", triageId: "t", agentId: "pool-pm", boardId: "b", ticketId: "i", projectPath: "/repo" }, { env: { PATH: "/bin", HOME: "/home/x" } });
   assert.equal(unit, "krebs-triage-pool-12-0f3a9c21");
   assert.ok(argv.includes("--user") && argv.includes("--collect"));
+  const limit = Number(argv.find((a) => a.startsWith("--property=RuntimeMaxSec="))?.split("=")[2]);
+  assert.ok((limit + 30) * 1000 < MAX_OPEN_TRIAGE_MS, "a hung run is stopped before krebs presumes it dead and sends another");
+  assert.ok(limit > 2 * Math.max(...Object.values(loadPolicy(HUB).sizes).map((s) => s.wall_seconds)), "a real run, escalated once, fits");
   assert.ok(argv.some((a) => a.endsWith("triage-runner.mjs")));
   assert.equal(argv[argv.indexOf("--profile") + 1], "pool-pm");
   assert.equal(triageExecutor({}), "sized-cli");
