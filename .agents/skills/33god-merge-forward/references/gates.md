@@ -161,8 +161,9 @@ Select checks that demonstrate the slice's actual behavior:
   select container contexts explicitly and restart only affected units.
   Verify the running artifact and intended client's reachability, not just
   server-local health. For changed readiness probes, prove an unreachable
-  endpoint fails. For startup changes, distinguish service restart, GUI login,
-  and boot recovery; claim only the path exercised.
+  endpoint fails. For startup or credential-unlock changes, distinguish warm
+  service restart, GUI login, and boot recovery; claim only the path and installed
+  artifact exercised. A warm restart can restore service without proving boot repair.
   For loop-clone landings, discover affected units by effective checkout/script
   paths and imported code, not unit-name prefixes alone. Use the owning redeploy
   path to remove temporary clone overrides, restart affected units on the landed

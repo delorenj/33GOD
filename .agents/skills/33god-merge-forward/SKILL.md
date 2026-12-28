@@ -59,7 +59,7 @@ Changes to these boundaries require an explicit product decision. Routine implem
 
 ## Delivery
 
-1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Coordinate before taking over another agent's live or abandoned work. If a component requires an In Progress ticket, claim it through `px` before dispatching edits; do not park owned work in Backlog to deter duplicate dispatch. Give workers explicit edit, test, and landing ownership within their tool limits. An authorized integrator may land an edit-only handoff, but never bypass a worker's permission denial. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
+1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Resolve the executing checkout or installed package on each affected target; do not assume the session checkout is live. Coordinate before taking over another agent's live or abandoned work. If a component requires an In Progress ticket, claim it through `px` before dispatching edits; do not park owned work in Backlog to deter duplicate dispatch. Give workers explicit edit, test, and landing ownership within their tool limits. An authorized integrator may land an edit-only handoff, but never bypass a worker's permission denial. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
 2. Define the smallest outcome and select the checks in [references/gates.md](references/gates.md).
 3. Implement only the owning component and its immediate interface changes.
 4. Run checks sufficient to prove the changed behavior; verify the selected
@@ -93,8 +93,9 @@ Changes to these boundaries require an explicit product decision. Routine implem
    acceptance gate. Before retiring a branch after a squash or rebase merge,
    check provider merge state and unpushed content, because local ancestry may
    be absent even though the work landed.
-6. Report implementation, installation/runtime proof, and activation readiness
-   separately. For bind-mounted web assets, edits may already change the origin
+6. Report the pushed revision, installed/running artifact per affected target,
+   and activation readiness separately; a pushed fix is not an installed repair.
+   For bind-mounted web assets, edits may already change the origin
    before commit; distinguish that from CDN-visible delivery and follow the
    scoped delivery check in [references/gates.md](references/gates.md).
    Include the actual observation window for any soak. Landing
