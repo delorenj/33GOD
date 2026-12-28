@@ -1,0 +1,69 @@
+{
+  "record_kind": "operator_pushback_concept_intake",
+  "contract_status": "candidate_not_deployed_schema",
+  "project": "33god",
+  "pillar": "belsky-doctrine",
+  "concept_source": {
+    "event_id": "d1c0dfd2-9c3d-5c66-acfb-94ac5e4cb2c2",
+    "event_type": "bloodbank.conversation.turn.started",
+    "time": "2026-12-28T17:55:45.286Z",
+    "correlation_id": "7c291e9f-473d-5f50-b56d-af448093b474",
+    "native_thread_id": "ses_d423d2002ffeLAp9chkRdas4Ba",
+    "native_turn_id": "msg_2bdcb3dd0001UjVCwavREjvHSF",
+    "author_basis": "attended operator prompt; event actor identifies OpenCode carrier",
+    "prompt_preservation": "full available prompt quoted in REPORT.md section 2"
+  },
+  "example": {
+    "label": "resolve-applied-fixes-without-a-human-verification-backlog",
+    "initial_recommendation": {
+      "text": "The reboot record should currently say ‘mitigation applied; resolution unverified,’ not ‘resolved.’",
+      "representation": "transcription from visible inherited conversation; typographic quotes normalized",
+      "source_event_id": null,
+      "coverage_gap": "No content-bearing event for this intermediate assistant reply was established"
+    },
+    "objection": {
+      "event_id": "6478ac4d-60a5-5939-9c30-0193959cfbd8",
+      "time": "2026-12-28T17:26:16.465Z",
+      "text": "With there no way for me to verify every single thing I foresee a future of just hundreds of resolution unverified, which is just as useless. Or perhaps more useless. Imagine the opposite. If everything was just resolved, giving you the benefit of the doubt, most will be correct. The ones that are not resolved you will find in the history and then mark unresolved. I think this is a better compromise."
+    },
+    "accepted_revision": {
+      "text": "Resolve by default after the fix is applied; reopen when recurrence or contrary evidence shows it didn’t hold.",
+      "representation": "visible inherited assistant response",
+      "source_event_id": null,
+      "assessment_basis": "operator workflow constraint; avoids manual verification backlog while preserving evidence and reopening",
+      "assessment_kind": "agent_assessed_operational_policy_improvement",
+      "independent_product_quality_evidence": null
+    },
+    "adoption": "accepted",
+    "planning_change": {
+      "repository": "delorenj/33GOD",
+      "commit": "6d076ca0eebda13c916959983cb5e9377b70fd6c",
+      "path": "_bmad-output/planning-artifacts/incident-records/PLAN.md",
+      "section": "1. Outcome and operating policy"
+    },
+    "source_completion_event": {
+      "event_id": "dca59b06-d42b-5576-9cdf-39fce141716d",
+      "time": "2026-12-28T17:33:00.755Z",
+      "reply_text_present": false,
+      "limitation": "Turn completion only; does not prove the assistant response text"
+    }
+  },
+  "metrics": {
+    "eligible_decisions": null,
+    "challenged_decisions": null,
+    "accepted_improvement_decisions": null,
+    "project_lifetime_percentage": null,
+    "coverage": "one illustrative case, not a complete decision cohort",
+    "intervention_rate_definition": "100 * distinct challenged eligible decisions / distinct eligible decisions",
+    "accepted_influence_rate_definition": "100 * distinct accepted-improvement decisions / distinct eligible decisions",
+    "zero_denominator": "undefined",
+    "quality_or_causality_claim": false
+  },
+  "dogfood_status": {
+    "existing_decision_and_artifact_paths": "planned for this idea capture; receipts must be verified and recorded separately",
+    "reserved_decision_event_id": "c5c708fa-6f3d-4557-848b-3449f74fe6e1",
+    "parallel_provenance_intake": "not verified in bounded inspected checkouts",
+    "operator_pushback_event_family": "not implemented or emitted",
+    "handoff": "import this report and evidence through the parallel owner's supported intake; preserve record kind and gaps"
+  }
+}
