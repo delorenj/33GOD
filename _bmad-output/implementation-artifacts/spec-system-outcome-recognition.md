@@ -1,0 +1,52 @@
+---
+title: Source-linked system outcomes and today's accomplishments
+created: 2026-12-28
+status: done
+route: dispatch
+baseline_commit: 33dae5bad2322a1403591cc565ac30365a088807
+---
+
+# Intent
+
+Jarad asked to formally recognize the completed DeLoDocs knowledge-workspace integration as today's accomplishment, preserving the originating prompt and conversation-to-multi-repo-change provenance. Build the bounded platform-wide outcome-recognition path, not an incident or a feature-per-repo list. This uses existing repo.decision.recorded for the real operator decision to recognize a system outcome; no new event family is claimed. Accomplishment is an operator value judgment, separate from sourced delivery facts. Full prompts remain in a private evidence store, never the fanout event, public Git, public HTML, or automatic note mirroring. Bus records carry metadata, hashes and opaque archive references only; optional bounded text must be synthetic or already public.
+
+# Approved design and scope
+
+Existing authoritative transport is Bloodbank and durable records are Candystore. Platform owns this thin author/read workflow, adjacent to but independent of the incident/pushback projects. Do not edit other worktrees, event schemas, shared validator, Candystore implementation, incident/pushback files, skill selections, launchers or schedules. Source owning hub and safe catalog activation handled by parent. No hidden reasoning or general provenance engine. Corrections append new recognition facts with explicit supersedes event id, retain old. One outcome counts once even with multiple components/commits.
+
+# Source map
+
+Work only in the dedicated worktree; preserve unrelated work elsewhere. Existing repo.decision.recorded schema requires repo and decision and allows extension data. Use type bloodbank.repo.decision.recorded, service/producer system-outcomes, explicit UUID event id and correlation/causation, data.repo=33god, data.outcome.record_kind=system_outcome_recognition, format_version=1. The event is exactly a recognition decision, not a surrogate completion/deployment fact. Read Bloodbank schemas/bloodbank/repo/decision.recorded.json and schemas/_common/cloudevent_base.v1.json. Current codegraph was queried for Bloodbank/Candystore and didn't find outcome functions. Generic Candystore GET /events supports type, producer, from, to, limit<=1000 offset, total=0 and returns events/rows, newest first. Exact GET /events/<uuid>/raw returns raw envelope. Generic feed API has inclusive times; selected day filtering must be half-open in requested IANA timezone. Do not assume new outcome/incidents API exists. `bb emit --check` and --strict --ack --print-ids existing publisher; build CLI invocation using args list and JSON stdin, no transport reimplementation.
+
+# Tasks
+
+1. Add `33god-platform/outcomes/README.md` defining system outcome vs operator-recognized accomplishment; source-backed prompts -> public decisions -> change evidence -> result; original symptom can differ from design trigger, no planned goal required; evidence attribution vs proven causation; native message vs event/correlation vs author/carrier; internal sources and report redaction. Mention incident/pushback only as independent related record kinds, no new service or shared engine.
+2. Add stdlib `33god-platform/outcomes/outcomes.py` narrow CLI: `record INPUT --dry-run` (default), explicit `--apply` publishes recognition through existing bb and read-backs exact Candystore event; `list --date today|YYYY-MM-DD --timezone America/New_York [--project ...] [--json]`; `show EVENT_ID [--json]`. Existing APIs and literal checked record shape; no DB/cache/scheduler. Accept configurable --base-url for same trusted Candystore, default localhost:8683. API path ids validate UUID; no network fetching arbitrary refs. Read query bounds/caps with reported coverage and fail if malformed recognized rows rather than omit. Explicit recorded fetch range from 1970 to captured now plus producer/type filter, paginate bounded e.g. 50x200; filter recognized_at day and affected_project after full read so late recording does not change day. Output whether truncated; don't treat errors/caps as empty complete. Use offset pages with event-id dedupe and state live pagination isn't atomic; optional upper time captured before query. Corrected/superseded outcome recognition should dedupe by stable outcome_id; unresolved conflicting competing latest corrections report conflict rather than arbitrary merge. At minimum reject malformed supersession/self/cycle or show explicit conflict; no newly invented generic event fold. `--date` recognized day, not installation/commit time; current report generation time separate.
+3. Validate bounded structured outcome record, required title/outcome UUID/recognized_at/source recognition event/affected_project ids/operator assessment/source prompt metadata + hashes + private evidence references (optional synthetic/public text only)/change refs/results/unknowns. Data not instructions; byte cap 64KiB whole payload; text hashes represent stored UTF8 text not original wire. Validation function reusable from tests, local JSON schema optional not new wire contract. Do not accept NaN or naive datetimes/invalid timezone. No assert-based production validation. Dry-run no filesystem writes/HTTP mutation; apply publisher failure/pending/projection unavailable reported honestly. Stable event id supplied in input reserved before publish (same logical recognition retries same id); do not claim full exact-envelope replay if bb regenerates envelope timestamp. Before retry compare existing record when id already exists; mismatch refuse, identical return existing; compare payload not reconstruct wire. Preserve event id/correlation record references and don't capture subprocess secret env.
+4. Add focused stdlib unittest suite covers date timezone/DST/half-open midnight, late recording, stable multi-project dedupe, source hash validation, malformed records, pagination error/cap, supersession/conflicts and publisher readback mocking. Pure fakes for unit, actual source emission parent does. CLI source code only, no production tests mutate notes or services.
+5. Add platform source hub route to lazy `references/system-outcomes.md` with exact executable command path resolved via source checkout/skill show (no arbitrary new global tool), short table daily accomplishments/query/record vs other owners. Update pipeline machine/human changelog for workflow distribution only. No global selection changes required.
+
+# First record parent owns
+
+Parent owns the first private record, verification of source prompts and delivery evidence, publication and exact readback. Do not duplicate prompt snapshots, native private identifiers or sensitive operational details in this public repository, and do not create the first record in this implementation. A sanitized public summary is separate. Parent owns independent review, landing and source hub refresh.
+
+# Acceptance
+
+- Given the DeLoDocs record, when listed for today's local day, then exactly one operator-recognized outcome appears with cross-project identities and inspectable exact source refs, not five component accomplishments.
+- Given delivery claims and operator praise, when shown, then source evidence and assessment remain distinct, missing causal edges labeled rather than inferred from time.
+- Given query/publish failure or cap, then no false complete/empty/delivered claim.
+- Given parallel incident/pushback threads, then their source or runtime is untouched and no independent transport/state store was created.
+
+# Verification
+
+Run focused unittest discover under outcomes/tests and source hub lint. Parent reviewer examines actual diff, native dry-run/apply and Candystore list/show, exact source identity and committed first record. Existing platform validator git-hooks path failure is known unrelated; don't fix it in this slice. No fleet-wide sweep or proof platform.
+
+# Delivery and review
+
+Implemented source author/read workflow with explicit closed input shapes, metadata-only source references, source hashes, service publisher identity, raw-versus-preview causation checks, bounded publish wait/readback, correction/conflict folding before recognition-day/project filters, and conservative multi-page coverage warnings. No new event schema, source store, daemon, clock or I-20 success claim. Independent correctness/privacy reviewers found unknown-field publication leakage, raw missing-causation fallback and static pagination tie ambiguity; focused repairs and regression tests cover them. Optional completion dates and source recognition membership are validated; concise human views differ from trusted JSON detail.
+
+Thirteen focused unit tests and affected hub lint passed. Real dry-run passed existing Bloodbank schema and naming validation. Applied recognition was independently read back exactly from Candystore, including cause/correlation and metadata; event7b25f796-3572-532e-bb4c-f002a36f0fd8, stable outcome67b1f47f-bfa9-5ad2-9468-33604954a7ea. It records operator recognition, not independent success. Sequential repeat returned already_recorded. Native daily query for2026-12-28 America/New_York and affected project returned exactly one recognition with five source refs, one short untruncated page and no detected pagination gap; online retention and non-atomic query limits remain stated.
+
+Full source text was matched exactly between native user messages and Candystore and archived in an explicitly private repository with immutable Git references. The bus payload contains no source prompt text, only reviewed metadata, opaque references and stored-text hashes. A generic decision contract was reused for the actual platform-scoped recognition decision; existing summarizer/handoff consumers read decision text without PM-authorship enforcement. No incident/pushback owner source or runtime was modified; coordination was sent to the existing incident session.
+
+Global hub update uses supported vendor sync after source landed, preserves unrelated catalog changes, and exposes the new lazy outcome route. No selection or permissions changed. The existing platform-wide git-hooks locator failure is unrelated and is not reported passed. This slice does not promise private-archive access to unauthenticated readers or complete retention of every historic accomplishment.
