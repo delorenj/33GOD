@@ -26,6 +26,17 @@ code still runs for reading and as the watchdog's plumbing.
   client-visible sends, spending, deletes, or credential and permission changes. Releases,
   deploys and merges are **not** reserved (standing approval, 2026-11-15).
   → [references/officer-contract.md](references/officer-contract.md)
+- When an actual attended session is needed, alert once through the existing active-seat
+  path: `earshot say --seat auto '<registered project name> needs me attended.'` (e.g.
+  `earshot say --seat auto '33GOD needs me attended.'`). Every Crank Earshot utterance starts
+  with only a registered project name, never a tab, pane, binding or numeric substitute.
+  Resolve identity from a trusted project manifest or registry; a generic registered project
+  is acceptable. If unavailable, do not guess or speak; record an explicit local identity
+  blocker. Raw watchdog and `unattended:<tab>` keys alone do not request attendance. Use
+  existing deduplication support if available, without assuming it exists; implementation and
+  tests are pending PJAN-254. A send receipt does not prove the operator heard it. Continue
+  independent unblocked work, preserve approval/login restrictions and do not retry around
+  a prior denial. No new notification path or clock.
 - Policy is declared, never inferred from a tab or pane name. Use the `.project.json` `crank`
   block, then `~/.config/33god/crank.toml`, then the built-in default.
 - `crank.lua` is the only writer of `crank:*` and `zcrank:*` keys. Change state through its

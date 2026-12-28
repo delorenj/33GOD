@@ -38,6 +38,7 @@ changelog, skill routing, and backfill coordination.
 | One prompt's end-to-end flight record (hooks, events, consumers, model calls) and its Factory replay | Waybill (`33god-platform/waybill`, `manual/sandbox`) via the `waybill` skill |
 | The Factory: the 3D warehouse of 33GOD, where each Atlas component stands on the floor, its 3D asset and animation, the nightly forge | The Factory (`33god-platform/manual/sandbox`) via the [the-factory sub-skill](subskills/the-factory/SUBSKILL.md) |
 | Audio and document enrichment pipelines; voice/transcription interface | HeyMa / Wax (the `heyma` hub); TTS via Vox |
+| DeLoDocs knowledge workspace, originals and managed projections | `delodocs` hub (`skillex skill show delodocs`); [knowledge boundary](references/knowledge-workspace.md) |
 | Selling anything: the AutomaticAI Store (`store.automaticai.io`), product catalog and prices, checkout gates, license keys, on-sale sign-ups, the Monetization Register | The store repo's `monetization` hub (`~/code/automaticai-store/skills/monetization/SKILL.md`; `skillex skill show monetization`) |
 | The AutomaticAI gateway at `api.automaticai.io` (routes, accounts, channels, consumer tokens, OAuth grants, tokies, the `automaticai/auto` router, deploys to the `aai-gateway` VM), moving any agent or service off a direct provider onto it, and the automaticai.io portal | The client-portal repo's `client-portal` hub (`~/code/client-portal/skills/client-portal/SKILL.md`; `skillex skill show client-portal`); consumer moves use its consumer-migration sub-skill |
 
@@ -49,6 +50,7 @@ matching one rather than re-deriving its decisions here.
 | Load when | Skill |
 |---|---|
 | Resuming project work, switching agent CLIs, or finding recent requests, outcomes, decisions, and unfinished work in the event trail | `candystore-context` |
+| Coordinating exact cross-component contract offers, affected-owner acceptance and counterproposals | `owner-seam-contract-planning` |
 | Adding or renaming a Plane label, choosing between a label and a state, wiring automation that writes to a board, scaffolding or reconciling a project board | `board-taxonomy` |
 | Landing a change forward across the component repos | `merge-forward` (a wild skill: the generic base method) |
 | Publishing or composing skill packs | `skillex-skill-registry` (owned by the skillex repo) |
@@ -130,11 +132,78 @@ touches it. Root PM delegates component work to that board's owning PM.
 Load [references/event-journey.md](references/event-journey.md) before changing
 any producer, consumer, webhook, subject, projection, or command route.
 
+### Investigate unresolved project attribution
+
+1. Match the reported numbers to the archived report and record its source,
+   generation time, timezone and exact half-open reporting window. An event
+   count is not a job count; job registration alone does not prove that each
+   emitted event carries resolvable project identity.
+2. Trace the report's grouping to the actual read-side resolver before proposing
+   a producer fix. The daily developer report reads Candystore's
+   `/summary/by-project`, in bounded time slices, and folds unresolved labels
+   into `unknown`; inspect the current collector and Candystore query for their
+   current resolution rules. For adjacent slices, account for the API's
+   inclusive upper bound so boundary events are not double-counted.
+3. Using an authorized, bounded read, group the unresolved events by type and
+   producer, then inspect only a small stratified sample of identity metadata.
+   Compare the producer's fields with the resolver and project registry; do not
+   dump prompts, tool results or secrets. Distinguish legitimately projectless
+   infrastructure facts from missing or unrecognized project signals, and the
+   originating project from a command's target project. Check the canonical
+   event schema and publisher before classifying infrastructure: a scheduler's
+   global heartbeat is not necessarily a job invocation. Treat key-shape and
+   identity matches as candidates until full validation and conflict checks pass.
+   Keep valid origin evidence; leave conflicting or unsupported origin unresolved.
+4. Route the evidenced defect to the producer, registry/resolver or reporting
+   owner as appropriate, with counts, window and a completion handoff. Report
+   the eligible event slice and its denominator separately from excluded event
+   types; a join to current registrations is not proof of event-time attribution.
+   Label any identical-mix calculation as a hypothetical benchmark, not a
+   forecast or measured reduction. For a proposed additive accounting partition,
+   show project-bound, infrastructure-not-applicable and unresolved counts that
+   sum to the baseline; state the candidate denominator and validation conditions,
+   and verify legacy buckets remain unchanged. Classification is not a project
+   assignment or a producer-origin fix. Do not guess a project from a service
+   name or rewrite historical facts to make the chart look complete. Mark any
+   unmeasured breakdown as unknown, not a finding.
+
+## Crank status and attendance speech
+
+When asked whether a spoken crank is the only one running, inventory live session bindings with `pj crank sessions --all`, then read the relevant Candybar rows and their recent terminal invocations with `uv run candybar show <name> -n 1 --json`. Include separate coordination desks, legacy beats and watchdogs as distinct roles, not session cranks. Check pagination or response caps before claiming a fleet-wide count; a scheduler success proves an invocation completed, not useful progress or audible playback. Compare a claimed retirement against the live registration before reporting it as paused; investigate ownership and overlap before disabling anything.
+
+For Crank speech, lead genuine attended-session alerts with the registered project name and reuse the shared attendance facade's stable blocker and persistent deduplication only when available; never assume pending suppression is implemented. Do not speak pane or terminal numbers or repeat an unchanged parked status. Preserve real human-only alerts and healthy cranks rather than globally muting the PM. Trace unintended speech from subprocess spawn through automatic reply hooks as well as explicit alert calls: a headless CLI summary can be spoken independently even when the officer withheld an alert. Correlate timestamps and normalized message lengths as clues only; without producer-bound identity and generation, do not claim an exact audio or playback join. Coordinate any producer-origin marker and hook filter with their component owners, and verify the actual spawn-to-hook boundary while retaining interactive replies and explicit alerts. A source landing or ticket comment alone is not live activation or a consumed handoff.
+
+## Operator-seat and speech routing
+
+When asked where the operator is or why an alert went to the wrong device, run
+`earshot seat --json`, then `earshot seat --explain` and `earshot seat history -n 6 --json`.
+Report the current resolved seat, its evidence and confidence separately from the previous
+seat and the destination of any earlier send. A seat read can refresh stale state and create
+a transition: check the history's cause and actor before calling that transition automatic.
+Compare the ages of phone interaction, heartbeat and location signals; an online or carried
+phone is not by itself proof that it was selected as the active seat. Inspect the resolver's
+activity window, hold period and refresh triggers, and correlate the exact send receipt with
+the seat at send time before calling an earlier office route a reproduced defect. Telegram
+origin alone does not establish which physical device was in use. A successful speech
+send confirms a routing receipt, not that the operator heard it. Do not force an override or
+send test audio merely to investigate; trace a missing or stale signal to its owning component.
+
 ## Operating procedure
 
 When resuming work, use an existing startup handoff or run
 `candystore context latest --project <registered-project-slug>` for recent
 event-backed context. Check current source and service state before acting on it.
+For a record-only handback, read the named durable record and preserve its scoped
+acceptance, pending decisions and restrictions; do not turn it into a new planning
+or implementation pass. Record reported planning, worker start, source landing and
+runtime proof as distinct stages, and distinguish owner-reported evidence from
+checks you actually performed; an accepted planning callback is not delivery.
+Save the outstanding delivery callback and next owner in a durable checkpoint,
+including the candidate effect, its conditions and separate producer owners;
+update any shared summary so it no longer calls the consumed intake pending.
+Before any later retry, reconcile the recorded command and receipt IDs so pending
+owner requests are not duplicated. Honor an explicit no-acknowledgment instruction
+without sending a reply or invoking yourself again.
 
 1. Read `33god-platform/components.yaml` ([references/component-map.md](references/component-map.md)).
 2. Load the matching `components/<id>.yaml`.

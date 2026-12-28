@@ -3,6 +3,12 @@
 This changelog records changes that affect more than one 33GOD component. It is
 fed by `changes/*.jsonl`; update both when a contract shifts.
 
+## 2026-12-28
+
+### DeLoDocs knowledge workspace boundary
+
+DeLoDocs now owns its knowledge-workspace hub, while Skillex distributes it and the official Obsidian CLI definition. Originals and independent annotations remain distinct from producer-managed projections; source ownership follows the producing component. The accepted decision is `docs/decisions/2026-12-28-delodocs-knowledge-workspace.md`. Desktop access is explicit and verified, without making headless producers depend on Obsidian. This is a source contract; activation and live verification are separate steps.
+
 ## 2026-12-20
 
 ### Marketing site owns its nightly refinement

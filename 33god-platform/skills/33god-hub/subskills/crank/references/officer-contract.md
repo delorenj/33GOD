@@ -44,13 +44,33 @@ passed. The operator checks later and reopens what is bad. When a pane lists one
 on the operator, tell it to count the check as passed, close it, and continue with the next
 unblocked work in its scope. A pane is **fully parked** (send nothing) only when every
 remaining item is an operator-only fact, a reserved action below, or a login only the
-operator holds, and the pane names no unblocked work.
+operator holds, and the pane names no unblocked work. Send nothing **to the pane** when
+fully parked; the attended-session alert below still applies if actually needed.
 
 ## Reserved (park with one exact ask)
 
 A Crank "yes" is never the operator's approval for: client-visible sends, spending, deleting
 data, or credential or permission changes. Releases, deploys and merges are **not**
 reserved. Mobile versions still ship only through mobile-deploy-hub.
+
+## Genuine attended-session alerts
+
+When an actual attended session is needed for a human-only intervention, use the existing
+active-seat path once: `earshot say --seat auto '<registered project name> needs me attended.'`
+(for example, `earshot say --seat auto '33GOD needs me attended.'`). Every Crank Earshot
+utterance starts with only the registered project name; never substitute a tab, pane, binding,
+or number. Resolve identity through a trusted project manifest or registry; a generic
+registered project is acceptable. If unavailable, do not guess or speak: record an explicit
+local identity blocker. A raw watchdog or `unattended:<tab>` key alone is not a request for
+attendance. The attention officer otherwise stays silent and records local conditions.
+
+Reuse existing notice-deduplication support if available; do not assume it exists or claim
+repeat suppression is implemented. PJAN-254 owns the pending implementation and tests. A
+successful Earshot send is not proof the operator heard it. Continue independent unblocked
+work; maintain reserved-action and login restrictions, and never retry around a prior denial.
+Do not introduce another TTS, notification path, or clock. The officer's three-call budget
+includes the alert: use identity in the brief or resolve it within budget; if not available,
+record the local blocker rather than exceeding budget.
 
 ## How to send
 
