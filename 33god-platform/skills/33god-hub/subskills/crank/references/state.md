@@ -1,13 +1,14 @@
 # Crank state: crank.lua, Redis and the prompt segment
 
-Crank state lives in Redis (127.0.0.1:6379, AOF on since 2026-11-18). **One writer** holds
+*Live* crank state lives in Redis (127.0.0.1:6379, AOF on since 2026-11-18). *History* (periods,
+goals, fires, flags) lives in Postgres; see [fire-and-officer.md](fire-and-officer.md). **One writer** holds
 it: `crank.lua`, a Redis Functions library named `crank`. Every proposer (pj, zcrankctl,
 zcrank.py, the prompt) sends signals or asks questions; none writes a key or carries a copy
 of a rule.
 
 ## The arbiter
 
-- Source: `~/.agents/tools/jev-clairic/bin/crank.lua`. It is loaded through
+- Source: `~/code/33GOD/crank/bin/crank.lua`. It is loaded through
   `statekit.Library` (`bloodbank/services/agent-hooks/core/statekit.py`) by
   `crank_arbiter.py`, or by hand with `zcrankctl arbiter-load`. The library carries a
   `crank_version` function, and callers reload it when the sha differs or on
@@ -67,7 +68,7 @@ After editing the prompt: `npm run build`, then copy `dist/prompt*.js*` into
 ## Tests
 
 - pjangler: `TMPDIR=/tmp node scripts/run-tests.mjs --no-build crank prompt`
-- jev-clairic: `tests/test_crank_arbiter.py`, `tests/test_crank_review_fixes.py`
+- crank: `mise run test` (each file in its own process)
 - agent-hooks: `tests/test_statekit.py`
 
 All of them start a throwaway redis-server on a port the kernel picks. Never the live 6379.

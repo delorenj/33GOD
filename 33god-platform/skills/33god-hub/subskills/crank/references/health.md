@@ -19,7 +19,7 @@ latest invocation is stale or failing is a **clock fault**.
 ## 2. What the fires did
 
 `pj crank log`, or `~/.local/state/crank/log/<binding>.jsonl`, has one row per fire: the
-class seen and whether the officer ran. A run of `working` rows on a pane that is plainly
+class seen and whether the crank agent ran. `pj crank history --skipped` reads the same from the ledger. A run of `working` rows on a pane that is plainly
 stuck means the gate misread it. See [fire-and-officer.md](fire-and-officer.md) for the
 liveness checks:
 
@@ -46,7 +46,7 @@ hash under a quiet engine. See [state.md](state.md).
   `~/.local/state/zcrank/watchdog.json.local-report.json`. `scheduling-policy-drift` writes
   `~/.local/state/candybar-scheduling-policy/transitions.json.local-report.json`.
 - `crank-attention-officer` (Candybar exec row, `10,25,40,55`) runs
-  `~/.agents/tools/jev-clairic/bin/crank-attention`. It reads both reports through
+  `~/code/33GOD/crank/bin/crank-attention`. It reads both reports through
   `zcrank-gate.py`'s readers and wakes its officer only for a key nobody has read, or one
   unread for 1h+ (PJAN-218).
 - `crank-attention --status [KEY]` shows who read alarm KEY and what they concluded.

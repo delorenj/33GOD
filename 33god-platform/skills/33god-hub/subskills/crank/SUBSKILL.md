@@ -1,6 +1,6 @@
 ---
 name: crank
-description: Crank, the 33GOD momentum layer that prods idle agent sessions forward while the operator is away. Crank v2 (PJAN-214/215/216/218) gives one Candybar-clocked crank to every live interactive agent session in a project whose .project.json crank block is on. Covers pj crank (enable, disable, interval, config, sessions, attach, detach, reap, fire, log, tui, panes), the crank-pane gate and crank officer, crank-attention and crank-watchdog, zcrank-send and the [crank] tag, the crank.lua Redis arbiter on statekit, the prompt and status-line crank segment, and the retired tab-keyed legacy beat (zcrankctl, zcrank:tab:*, crank-beat). Use when turning crank on or off, asking "is the crank alive?", seeing "⚠ crank stalled", "crank off" or no crank segment, a pane being poked wrongly or never poked, a binding that will not attach or end, or changing crank code.
+description: Crank, the 33GOD momentum layer that prods idle agent sessions forward while the operator is away. Crank v2 (PJAN-214/215/216/218) gives one Candybar-clocked crank to every live interactive agent session in a project whose .project.json crank block is on. Covers pj crank (enable, disable, interval, config, sessions, attach, detach, reap, fire, log, history, goals, flags, periods, stats, tui, panes), the crank-pane gate and crank agent, the project goal it falls back to, the Postgres ledger and drift flags, crank-attention and crank-watchdog, zcrank-send and the [crank] tag, the crank.lua Redis arbiter on statekit, the prompt and status-line crank segment, and the retired tab-keyed legacy beat (zcrankctl, zcrank:tab:*, crank-beat). Use when turning crank on or off, asking "is the crank alive?", seeing "⚠ crank stalled", "crank off" or no crank segment, a pane being poked wrongly or never poked, a binding that will not attach or end, or changing crank code.
 ---
 
 # Crank
@@ -9,8 +9,11 @@ Crank is the operator's stand-in attention. **Crank v2** is the live system: eve
 interactive agent session that starts in a crank-enabled project gets its own **binding**.
 A binding is one exec Candybar row, `crank-<cli>-<sid8>-<pid>`, clocked on a staggered cron.
 Each fire runs `pj crank fire <binding>`, which proves the agent process is still the same
-incarnation and then runs the `crank-pane` gate. The gate wakes the LLM **crank officer**
-only when the pane needs it. An unchanged pane costs 0 tokens.
+incarnation and then runs the `crank-pane` gate. The gate calls the **crank agent** (one model
+call, no tools) only when the pane needs it. An unchanged pane costs 0 tokens.
+
+Code: `~/code/33GOD/crank` (`delorenj/crank`): engine, agent prompt, ledger, `zcrank-send`,
+`crank.lua`, watchdog. Its README is the short tour. `pj crank` is the control surface.
 
 The tab-keyed **legacy** crank (zcrankctl switches, `crank-beat`) is retired (PJAN-216). Its
 code still runs for reading and as the watchdog's plumbing.
@@ -49,12 +52,16 @@ code still runs for reading and as the watchdog's plumbing.
 | Question | Ask |
 |---|---|
 | Is crank on for this project, and why? | `pj crank status` (each value with its source) |
+| What was said, to whom, and what had the agent been doing? | `pj crank history [--all] [--json]` |
+| What is each session cranked towards, and is it done? | `pj crank goals` |
+| Has anything drifted, or is a nudge not landing? | `pj crank flags` |
+| When was crank on, and what did it cost? | `pj crank periods`; `pj crank stats` |
 | Which sessions are being cranked right now? | `pj crank sessions --all` |
 | What did each fire see and do? | `pj crank log`; `~/.local/state/crank/log/<binding>.jsonl` |
 | Did a binding attach or end, and why? | `~/.local/state/crank/hooks.jsonl`, `events.jsonl` |
 | Is a binding's clock firing? | `cd ~/code/33GOD/candybar && uv run candybar show <binding>` |
 | Which agent CLI and session is in each pane? | `pj crank panes` (from /proc, read-only) |
-| Did anyone read a watchdog alarm? | `~/.agents/tools/jev-clairic/bin/crank-attention --status [KEY]` |
+| Did anyone read a watchdog alarm? | `~/code/33GOD/crank/bin/crank-attention --status [KEY]` |
 | What does Redis hold for a binding? | `redis-cli FCALL_RO crank_get 0 <session> terminal_<N>` |
 
 ## Routes — read exactly one, then come back
@@ -62,7 +69,7 @@ code still runs for reading and as the watchdog's plumbing.
 | When you are… | Read |
 |---|---|
 | Turning crank on or off, setting an interval, attaching or ending a session, or reading what a binding is | [references/sessions.md](references/sessions.md) |
-| Debugging why a pane was or was not poked, or changing the gate, officer brief or exit codes | [references/fire-and-officer.md](references/fire-and-officer.md) |
+| Debugging why a pane was or was not poked, or changing the gate, the brief, the goal, the ledger or exit codes | [references/fire-and-officer.md](references/fire-and-officer.md) |
 | Writing or judging what Crank says into a pane (the safety contract) | [references/officer-contract.md](references/officer-contract.md) |
 | Answering "is the crank alive?", or seeing a watchdog alarm or a stalled crank | [references/health.md](references/health.md) |
 | Touching `crank.lua`, Redis keys, the transition stream or statekit, or a prompt/status-line segment that looks wrong | [references/state.md](references/state.md) |

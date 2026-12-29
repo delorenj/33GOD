@@ -2,8 +2,8 @@
 id: crank
 name: Crank
 role: agent
-repo: ''
-description: Nudges idle agent panes to keep work moving when the operator is away.
+repo: delorenj/crank
+description: Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.
 changelog:
   topics:
   - g10
@@ -15,15 +15,15 @@ c4:
   level: container
   parent: ''
 status: live
-summary: Nudges idle agent panes to keep work moving when the operator is away.
+summary: Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.
 role_in_system: Momentum while unattended.
 tech:
 - zellij
 runtime: >-
   Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session
   (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach /
-  crank-detach (pj crank attach|detach --hook). Each fire runs pj crank fire -> crank-pane, which wakes the
-  33god-pm crank officer only on poke/interrogateN/burnN. Candybar crank-attention-officer (10,25,40,55) reads the
+  crank-detach (pj crank attach|detach --hook). Each fire runs pj crank fire -> crank-pane (crank.engine),
+  which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the
   crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is
   paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce
   the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only
@@ -31,29 +31,38 @@ relations:
 - to: jev-litellm
   kind: calls
   via: POST jev.delo.sh/typesafe/v1/systemone (zcrank-gate)
-  evidence: ~/.agents/tools/jev-clairic/bin/zcrank-gate.py:65
+  evidence: crank/bin/zcrank-gate.py:65
   anchor: import os as _os; JEV_URL = _os.environ.get("JEV_URL") or "https://jev.delo.sh/typesafe/v1/systemone"
 - to: cloudflare
   kind: calls
   via: Workers AI @cf/cloudflare/clairic (zcrank-gate)
-  evidence: ~/.agents/tools/jev-clairic/bin/zcrank-gate.py:66
+  evidence: crank/bin/zcrank-gate.py:66
   anchor: CLAIRIC_FMT = ("https://api.cloudflare.com/client/v4/accounts/"
 - to: redis
   kind: reads
   via: FCALL_RO crank_resolve (the one copy of the on/off + interval rule) over zcrank:tab:*, zcrank:pane:*, zcrank:config; redis-cli KEYS/HGET zcrank:tab:* for tab-key matching
-  evidence: ~/.agents/tools/jev-clairic/bin/crank_arbiter.py:209
+  evidence: crank/bin/crank_arbiter.py:209
   anchor: 'def resolve(keys: list[str], owners: list[str] | None = None, pane: str | None = None) -> dict:'
 - to: redis
   kind: writes
   via: FCALL crank_apply (zcrankctl; every registry write, incl. the checked log row) and FCALL crank_scan (zcrank.py engine, one call per 5m tick for every live pane) on the Functions library "crank"; resolved state crank:p:<session>:<pane>, streams crank:t:<session>:<pane> and crank:t, channel crank:transitions, heartbeat crank:engine
-  evidence: ~/.agents/tools/jev-clairic/bin/crank_arbiter.py:192
+  evidence: crank/bin/crank_arbiter.py:192
   anchor: 'def apply(ops: list[dict], by: str) -> dict:'
 - to: asm
   kind: reads
   via: GET asm:idx:pane:<session>:<N> -> HGET asm:a:<scope> state (zcrank.py classify; the gate then sees state_source asm|screen per pane)
-  evidence: ~/.agents/tools/jev-clairic/bin/zcrank.py:383
+  evidence: crank/bin/zcrank.py:383
   anchor: 'def asm_state(pane: str, session: str = SESSION) -> str:'
+- to: postgres
+  kind: writes
+  via: database crank (project_period, run, invocation, flag)
+  evidence: crank/src/crank/ledger.py
+- to: candystore
+  kind: reads
+  via: GET /events?session= (operator prompt, crank prompt event ids)
+  evidence: crank/src/crank/candystore.py
 evidence:
+- crank/src/crank/engine.py
 - ~/.local/bin/zcrank-send
 confidence: medium
 # Every crank.* event is Crank's, whoever puts it on the bus (pj crank publishes crank.binding.*, Wingman
@@ -62,7 +71,7 @@ surfaces:
 - source:*#crank.*
 notes: |-
   Built on statekit (consumer 2 of bloodbank/services/agent-hooks/core/statekit.py; the ASM is consumer 1).
-  The arbiter is ~/.agents/tools/jev-clairic/bin/crank.lua, a Redis Functions library "crank" loaded through
+  The arbiter is crank/bin/crank.lua, a Redis Functions library "crank" loaded through
   statekit.Library by bin/crank_arbiter.py (`zcrankctl arbiter-load`). It is the single writer of the crank keys:
   zcrank.py, zcrankctl and pjangler send signals (crank_apply, crank_scan) and ask crank_resolve; none writes a key
   or carries the rule. Registry keys are unchanged (zcrank:tab:<key>, zcrank:pane:<owner>:<pane>, zcrank:log:<key>,

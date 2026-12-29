@@ -153,6 +153,8 @@ flowchart LR
   c_crank -->|reads| c_redis
   c_crank -->|writes| c_redis
   c_crank -->|reads| c_hook_hub
+  c_crank -->|writes| c_postgres
+  c_crank -->|reads| c_candystore
   c_curator -->|calls| c_hermes_fleet
   c_curator -->|calls| c_hindsight
   c_daily_report -->|reads| c_candystore

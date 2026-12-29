@@ -491,8 +491,8 @@ delegations:
     request: exact read-only inventory of live agent panes (pane -> pid -> agent CLI -> session id/status)
     ticket_ref: PJAN-202
   - owner_project: crank
-    request: crank-owned bindings to agent sessions and a lean engine; migrate existing tab keys
-    ticket_ref: pending
+    request: lean engine and system of record in delorenj/crank (done 2026-12-29); session bindings still live in pjangler and move here next
+    ticket_ref: CRANK board
   - owner_project: pjangler
     request: pj crank wraps the crank-owned registry and ASM inventory; TUI lists the driven agents and current panes
     ticket_ref: pending
@@ -547,6 +547,20 @@ Decisions recorded with it:
   `zcrank:tab:*` switch off; the 33god-pm crank-beat sweep retires once v2 is proven.
 - **Known accumulation:** Candybar has no hard delete (CAND-54), so ended cranks stay
   archived rows.
+
+**Formal component (2026-12-29, operator request).** `delorenj/crank` exists, is a submodule here
+and owns the engine, the crank agent's prompt, `zcrank-send`, `crank.lua`, the watchdog and the
+system of record. This replaces the "Provisional homes" note above for the engine. Decisions:
+- **Goal:** the operator's prompt just before the first crank. Once it is met, the project's own
+  goal (`crank.goal`), its launch finish line, the install goal, else "implement the next
+  unblocked tickets on the board".
+- **Lean turn:** one gateway call on at most 100 terminal lines, with one optional lookup. No
+  Hermes turn.
+- **System of record:** Postgres `crank` (periods, goals, fires, flags). Prompt text stays in
+  Candystore; rows hold its event ids. A fire never depends on the database.
+- **Red flag:** Jev labels each turn; a streak only makes the crank agent judge drift, and only its
+  yes raises `bloodbank.crank.flag.raised`.
+- **Control surface:** `pj crank`, including `history|goals|flags|periods|stats`.
 
 ## I-9 33GOD features: formal repos, one owner per atom
 
@@ -610,8 +624,8 @@ delegations:
     request: terminal-only library/API extracted from deckard-mux with neutral types; no agent logic or deckard-core dependency
     ticket_ref: pending
   - owner_project: crank (new repo)
-    request: create delorenj/crank as the first formal feature repo; feature.toml; adopt live candybar rows
-    ticket_ref: pending
+    request: create delorenj/crank as the first formal feature repo (done 2026-12-29); feature.toml once pj feature check exists
+    ticket_ref: CRANK board
   - owner_project: pjangler
     request: pj feature check (read-only) against features.toml and feature.toml
     ticket_ref: pending

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "baf5bca05cb8b534909babb912963400e22462a2402ed276b191769d21957661",
+  "registry_digest": "fc369ba91a89cdf191edd970a5fc74a817ff81268965a6593c14e7e003abaf48",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -625,12 +625,12 @@
       "level": "container",
       "parent": "",
       "status": "live",
-      "summary": "Nudges idle agent panes to keep work moving when the operator is away.",
+      "summary": "Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.",
       "role_in_system": "Momentum while unattended.",
       "tech": [
         "zellij"
       ],
-      "runtime": "Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach / crank-detach (pj crank attach|detach --hook). Each fire runs pj crank fire -> crank-pane, which wakes the 33god-pm crank officer only on poke/interrogateN/burnN. Candybar crank-attention-officer (10,25,40,55) reads the crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only",
+      "runtime": "Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach / crank-detach (pj crank attach|detach --hook). Each fire runs pj crank fire -> crank-pane (crank.engine), which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only",
       "public_card": {}
     },
     {
@@ -2524,6 +2524,18 @@
       "via": "GET asm:idx:pane:<session>:<N> -> HGET asm:a:<scope> state (zcrank.py classify; the gate then sees state_source asm|screen per pane)"
     },
     {
+      "from": "crank",
+      "to": "postgres",
+      "kind": "writes",
+      "via": "database crank (project_period, run, invocation, flag)"
+    },
+    {
+      "from": "crank",
+      "to": "candystore",
+      "kind": "reads",
+      "via": "GET /events?session= (operator prompt, crank prompt event ids)"
+    },
+    {
       "from": "curator",
       "to": "hermes-fleet",
       "kind": "calls",
@@ -3819,6 +3831,6 @@
     "first_party": 83,
     "external": 20,
     "live": 89,
-    "edges": 309
+    "edges": 311
   }
 }

@@ -85,7 +85,7 @@ The handback stays px. Krebs watch then sends the tolt-pm Hermes review turn as 
 - Claude Code hook events with the final reply: /home/delorenj/code/33GOD/bloodbank/services/agent-hooks/clients/claude.py (turn.started prompt_text, turn.completed last_assistant_message)
 - ASM: /home/delorenj/code/33GOD/bloodbank/services/agent-hooks/core/asm.py and asm.lua (working, tool_running, awaiting_human, idle, gone; session ids broken per BB-33)
 - Provisional pane topology and session lookup: `pj crank panes --json` (pane, pid, sessionId, cwd, status; checked live)
-- Pane input and screen reading: /home/delorenj/.agents/tools/jev-clairic/bin/zcrank-send (tagged, screen-checked, ZCRANK_SESSION selects the zellij session), zcrank.py (dump, classify, last_response), crank-pane (stall gate plus officer)
+- Pane input and screen reading: /home/delorenj/code/33GOD/crank/bin/zcrank-send (tagged, screen-checked, ZCRANK_SESSION selects the zellij session), zcrank.py (dump, classify, last_response), crank-pane (stall gate plus crank agent)
 - Claude launcher env: /home/delorenj/.agents/providers/automaticai/claude-code.env.op (gateway base URL, claude-code token ref, auto/orchestrator); resurrection launcher /home/delorenj/.config/zshyzsh/zellij/scripts/agent-pane
 - Claude-Code-only rule: /home/delorenj/code/client-portal/gateway/ops/aai.py (claude_code_only_problem, NON_CLAUDE_CODE_CONSUMERS), conformance/live.py INV-TOK-09
 - Claude allowance figures (five_hour, seven_day): /home/delorenj/code/client-portal/gateway/ops/collect-allowances.py

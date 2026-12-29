@@ -10,7 +10,7 @@ interpret old data or the parts still running. Do not use it to turn crank on: u
 A `*/5` beat over every crank-enabled **zellij tab**. `zcrank-gate` scanned panes and
 printed `tab|pane|class` (`poke`, `interrogate<N>`, `long<N>`, `burn<N>`).
 `crank-beat-brief.sh` injected `crank-beat-prompt.txt` and `gate-tails.md`, and one
-Hermes beat acted on every listed pane. v2 replaced it with one clock and one officer per
+Hermes beat acted on every listed pane. v2 replaced it with one clock and one crank agent per
 session, because a tab is not an agent and the beat cost 600k–1.1M tokens per non-skipped
 run.
 

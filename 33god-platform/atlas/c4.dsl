@@ -154,7 +154,7 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
       }
       group "Operator Desktop" {
-        c_crank = container "Crank" "Nudges idle agent panes to keep work moving when the operator is away." "zellij" {
+        c_crank = container "Crank" "Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts." "zellij" {
         }
         c_deckard = container "Deckard" "A Stream Deck control surface for the operator's terminal workspace." "" {
         }
@@ -300,6 +300,8 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_crank -> c_redis "reads" "FCALL_RO crank_resolve (the one copy of the on/off + interval rule) over zcrank:tab:*, zcrank:pane:*, zcrank:config; redis-cli KEYS/HGET zcrank:tab:* for tab-key matching"
     c_crank -> c_redis "writes" "FCALL crank_apply (zcrankctl; every registry write, incl. the checked log row) and FCALL crank_scan (zcrank.py engine, one call per 5m tick for every live pane) on the Functions library 'crank'; resolved state crank:p:<session>:<pane>, streams crank:t:<session>:<pane> and crank:t, channel crank:transitions, heartbeat crank:engine"
     c_crank -> c_asm "reads" "GET asm:idx:pane:<session>:<N> -> HGET asm:a:<scope> state (zcrank.py classify; the gate then sees state_source asm|screen per pane)"
+    c_crank -> c_postgres "writes" "database crank (project_period, run, invocation, flag)"
+    c_crank -> c_candystore "reads" "GET /events?session= (operator prompt, crank prompt event ids)"
     c_curator -> c_hermes_fleet "calls" "hermes chat --query ... --skills curate (CLI, own profile)"
     c_curator -> c_hindsight "calls" "hindsight memory recall <bank> (CLI)"
     c_daily_report -> c_candystore "reads" "Candystore API :8683"

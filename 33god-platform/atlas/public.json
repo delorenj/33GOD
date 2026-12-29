@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "baf5bca05cb8b534909babb912963400e22462a2402ed276b191769d21957661",
+  "registry_digest": "fc369ba91a89cdf191edd970a5fc74a817ff81268965a6593c14e7e003abaf48",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -557,7 +557,7 @@
       "level": "container",
       "parent": "",
       "status": "live",
-      "summary": "Nudges idle agent panes to keep work moving when the operator is away.",
+      "summary": "Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.",
       "tech": [
         "zellij"
       ],
@@ -2209,6 +2209,16 @@
     {
       "from": "crank",
       "to": "asm",
+      "kind": "reads"
+    },
+    {
+      "from": "crank",
+      "to": "postgres",
+      "kind": "writes"
+    },
+    {
+      "from": "crank",
+      "to": "candystore",
       "kind": "reads"
     },
     {

@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "e5450cfbd9dff2bc8317fb5d38fbd00f0eb517fdabea05dee1d78a2438ea79b0",
+  "digest": "35e818233d4af82497c5df0075b84ca0b35d95f4a168ce4c68bb827c793f927c",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -299,7 +299,7 @@
     },
     "crank": {
       "name": "Crank",
-      "summary": "Nudges idle agent panes to keep work moving when the operator is away.",
+      "summary": "Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.",
       "domain": "G10",
       "first_party": true,
       "status": "live",

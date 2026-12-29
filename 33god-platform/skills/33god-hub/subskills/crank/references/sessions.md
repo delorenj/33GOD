@@ -11,8 +11,8 @@ Each value resolves in two layers, and `pj crank status` prints where it came fr
 
 | Layer | File | Keys |
 |---|---|---|
-| Project (wins) | `.project.json` → `crank` | `enabled`, `interval`, `prompt`, `target`, `rules` |
-| Install default | `$XDG_CONFIG_HOME/33god/crank.toml` (absent = built-in defaults) | `enabled_by_default`, `default_interval`, `zellij_session`, `officer_profile`, `officer_max_turns`, `prompt` |
+| Project (wins) | `.project.json` → `crank` | `enabled`, `interval`, `goal`, `prompt`, `rules` (old `target` still reads as `goal`) |
+| Install default | `$XDG_CONFIG_HOME/33god/crank.toml` (absent = built-in defaults) | `enabled_by_default`, `default_interval`, `zellij_session`, `goal`, `prompt`, `drift_streak` |
 
 - Interval grammar: `1-59m`, `1-23h` or `1d`. A bad interval is refused, never stored.
 - Unknown keys in either layer are kept, so new fields land without a migration.
@@ -25,7 +25,8 @@ Each value resolves in two layers, and `pj crank status` prints where it came fr
 pj crank status                       # policy + live sessions for this project
 pj crank enable | disable             # writes .project.json crank.enabled; attaches or ends live sessions
 pj crank interval 15m | default       # --global sets the install default
-pj crank config set prompt '<guidance for the officer>'
+pj crank config set goal '<what this project is working towards>'   # used once your own prompt is done
+pj crank config set prompt '<guidance for the crank agent>'
 pj crank config --global get default_interval
 ```
 

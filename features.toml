@@ -45,6 +45,7 @@ schema = 1
 "agent.job"        = { owner = "hermes-agent", state = "owned" }
 "clock"            = { owner = "candybar", state = "owned", interface = ".candybars/*.candybar.toml" }
 "dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
+"crank.ledger"     = { owner = "crank", state = "owned", interface = "crank history|goals|flags|periods|stats [--json] (pj crank wraps them); crank period open|close", note = "Postgres db crank: project on/off periods, goals, fires, red flags; prompt text stays in Candystore, rows hold its event ids (2026-12-29)" }
 "crank.binding"    = { owner = "crank", state = "approved", provisional = "pjangler: src/crank/binding.ts (pj crank attach|detach|reap; Candybar rows tagged crank-session)", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
 "operator.seat"    = { owner = "earshot", state = "owned", interface = "earshot seat --json; GET 127.0.0.1:8687/seat; statekit lib earshot_seat_fenced (earshot:seat*); bloodbank.audio.earshot.routed", note = "the operator's one activeSeat (mode/machine); anything that speaks to Jarad routes through `earshot say --seat auto`, never its own device pick (I-17, 2026-12-18)" }
 "notification.sound" = { owner = "earshot", state = "approved" }
@@ -54,14 +55,14 @@ schema = 1
 # --- Features ------------------------------------------------------------------
 
 [feature.crank]
-summary = "Periodic LLM prodding of stalled agent panes; first feature to dogfood F1"
+summary = "A crank agent checks in on each live agent session: gets it moving when it stopped, steers it back when it drifted from its goal"
 repo = "delorenj/crank"
-status = "scattered"
-today = ["delorenj/agents tools/jev-clairic (crank.lua arbiter, crank-pane, crank-attention, zcrank-send, legacy gate/ctl, watchdog)",
+status = "formal"
+today = ["crank (submodule: engine, crank agent prompt, Postgres ledger, crank.lua arbiter, zcrank-send, crank-attention, watchdog)",
          "pjangler src/crank (pj crank v2: policy, session bindings, fire, TUI; prompt segment)",
          "bloodbank services/agent-hooks/core/statekit (Redis state-machine kit) + hook-hub crank-attach/detach, crank-tag, crank-keys-guard",
          "33god-platform skills/33god-hub/subskills/crank (the skill)", "candybar crank-<session> exec rows, crank-attention-officer, crank-watchdog",
-         "hermes profile 33god-pm (officer profile; legacy job 777c511a009c paused)"]
+         "hermes profile 33god-pm (attention officer only; legacy job 777c511a009c paused)"]
 requires = ["agent.state", "agent.session", "pane.topology", "pane.input", "project.identity", "agent.job", "clock"]
 platforms = ["linux"]
 initiatives = ["I-8", "I-9"]

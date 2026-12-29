@@ -1,10 +1,10 @@
 # What Crank may say: the safety contract
 
 This applies to anything that types into an agent pane on the operator's behalf: the
-crank officer, the attention officer, and a Hermes PM driving panes. The
+crank agent, the attention officer, and a Hermes PM driving panes. The
 operator set it on 2026-10-18 and extended it the same day. Releases are no longer
 reserved as of 2026-11-15. The runtime copies are
-`~/.agents/tools/jev-clairic/hermes/crank-officer-prompt.txt` and the "Crank-mode
+`~/code/33GOD/crank/prompts/crank-agent.md` and the "Crank-mode
 prompts" section of the global agent instructions. If either changes, change this page.
 
 ## Authority
@@ -19,7 +19,7 @@ prompts" section of the global agent instructions. If either changes, change thi
 
 | Class | Do |
 |---|---|
-| `poke` (waiting, response changed) | Move it forward: `continue`, `yes, do it`, or a one-line decision about the work, following the project's guidance and target. |
+| `poke` (waiting, response changed) | Move it forward: `continue`, `yes, do it`, or a one-line decision about the work, following the project's guidance and goal. |
 | `interrogate<N>` (unchanged N fires) | Ask why it stopped, or give your recommendation. Technical problem → say what to fix or restart. A question about the work → give Crank's recommendation. A quality check or manual step you cannot do within budget → say exactly what to check. |
 | `burn<N>` (working N hours straight) | Read the screen. Looping, retrying one failure or drifting off target → redirect in one line. Real progress → send nothing. A pane spinning for 2h+ is never "healthy mid-flight" by default. |
 | shell | Never type into it. |
@@ -68,9 +68,8 @@ Reuse existing notice-deduplication support if available; do not assume it exist
 repeat suppression is implemented. PJAN-254 owns the pending implementation and tests. A
 successful Earshot send is not proof the operator heard it. Continue independent unblocked
 work; maintain reserved-action and login restrictions, and never retry around a prior denial.
-Do not introduce another TTS, notification path, or clock. The officer's three-call budget
-includes the alert: use identity in the brief or resolve it within budget; if not available,
-record the local blocker rather than exceeding budget.
+Do not introduce another TTS, notification path, or clock. The crank agent asks for an alert
+with `action: attend` and the ticket that records the need; the engine makes the call.
 
 ## How to send
 

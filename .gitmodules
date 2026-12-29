@@ -35,3 +35,6 @@
 	path = marketing/site
 	url = git@github.com:delorenj/33god-overnight.git
 	branch = main
+[submodule "crank"]
+	path = crank
+	url = git@github.com:delorenj/crank.git
