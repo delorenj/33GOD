@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import subprocess
 import tomllib
 import urllib.error
 import urllib.request
@@ -86,8 +87,8 @@ def signal_id(target: str, bucket: dict[str, Any], excerpt: dict[str, Any], mode
     uuid.UUID(target)
     if not model or len(model) > 128 or "|" in model:
         raise SignalError("invalid classifier model")
-    parts = [target, bucket["id"], digest(bucket), digest(excerpt), CLASSIFIER_VERSION, model]
-    return str(uuid.uuid5(ID_NAMESPACE, "|".join(parts)))
+    parts = [str(uuid.UUID(target)), bucket["id"], digest(bucket), digest(excerpt), CLASSIFIER_VERSION, model]
+    return str(uuid.uuid5(ID_NAMESPACE, canonical(parts).decode('utf-8')))
 
 
 def event_identity(event: dict[str, Any]) -> tuple[str, str, str]:
@@ -122,18 +123,61 @@ def excerpt_for(start: dict[str, Any], completed: dict[str, Any], previous: dict
     if len(prompt) + len(reply) > limit:
         raise SignalError("excerpt_too_large")
     actor = start["actor"]
-    if actor.get("type") in ("service", "agent", "automation") or any(token in prompt.lower() for token in ("[crank]", "[crank relay]")):
+    payload = sd.get('payload') if isinstance(sd.get('payload'), dict) else {}
+    extra = payload.get('extra') if isinstance(payload.get('extra'), dict) else {}
+    markers = [sd, payload, extra]
+    if (actor.get("type") in ("service", "agent", "automation")
+            or any('[crank' in text.lower() for text in (prompt, reply))
+            or any(m.get('platform') in {'subagent', 'cron', 'automation'}
+                   or m.get('purpose') in {'monitoring', 'scheduled', 'subagent'}
+                   or m.get('is_subagent') is True or m.get('parent_session_id') for m in markers)
+            or prompt.lstrip().startswith(('You are a subagent', '[From session '))):
         raise SignalError("automation_excluded")
     result = {"source_event_ids": [start["id"], completed["id"]], "prompt": prompt, "reply": reply}
     if previous is not None:
-        # The caller must supply a separately verified previous turn, never infer
-        # a relationship from timestamps. Deliberately not implemented yet.
-        raise SignalError("previous_context_unavailable")
+        if not isinstance(previous, dict) or previous.get('type') != 'bloodbank.conversation.turn.completed':
+            raise SignalError('previous_context_unavailable')
+        previous_identity = event_identity(previous)
+        if previous_identity[:2] != event_identity(start)[:2] or previous_identity[2] == event_identity(start)[2]:
+            raise SignalError('previous_context_identity_conflict')
+        previous_reply = previous['data'].get('reply_text')
+        if (previous['data'].get('outcome') != 'completed' or previous['data'].get('reply_truncated')
+                or not isinstance(previous_reply, str) or not previous_reply.strip()):
+            raise SignalError('previous_context_unavailable')
+        try:
+            uuid.UUID(previous['id'])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SignalError('previous_context_unavailable') from exc
+        if len(prompt) + len(reply) + len(previous_reply) > limit:
+            raise SignalError('excerpt_too_large')
+        # The runtime proves adjacency from its per-thread source sequence;
+        # this function verifies identity, never chooses a prior event by time.
+        result['prior_reply'] = previous_reply
+        result['source_event_ids'].insert(0, previous['id'])
     return result
 
 
+def resolve_jev_key() -> str:
+    """Resolve the existing ingress credential in memory; never persist or log it."""
+    if os.environ.get('JEV_API_KEY', '').strip():
+        return os.environ['JEV_API_KEY'].strip()
+    reference = os.environ.get('JEV_API_KEY_REF')
+    host = Path.home() / '.config/33god/host.env'
+    if not reference and host.is_file():
+        for line in host.read_text().splitlines():
+            if line.startswith('JEV_API_KEY_REF='):
+                reference = line.split('=', 1)[1].strip().strip('\"').strip("'")
+                break
+    if not reference or not reference.startswith('op://DeLoSecrets/'):
+        raise SignalError('Jev ingress key reference unavailable')
+    result = subprocess.run(['op', 'read', reference], capture_output=True, text=True, timeout=15)
+    if result.returncode or not result.stdout.strip():
+        raise SignalError('Jev ingress key could not be resolved')
+    return result.stdout.strip()
+
+
 class Jev:
-    def __init__(self, key: str, model: str = "jev-1.13.0", url: str = "https://jev.delo.sh/typesafe/v1/systemone", timeout: float = 20):
+    def __init__(self, key: str, model: str = "jev-latest", url: str = "https://jev.delo.sh/typesafe/v1/systemone", timeout: float = 20):
         if not key:
             raise SignalError("Jev key unavailable")
         self.key, self.model, self.url, self.timeout = key, model, url, timeout
@@ -204,20 +248,55 @@ class Ledger:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Conversation signal bucket registry (worker integration pending)")
+    parser = argparse.ArgumentParser(description="Configurable Jev conversation signals")
     parser.add_argument("--buckets", type=Path, default=Path(__file__).parent / "buckets")
+    parser.add_argument("--state", type=Path, default=Path.home() / '.local/state/33god/conversation-signals/state.db')
+    parser.add_argument("--base-url", default=os.environ.get('CANDYSTORE_URL', 'http://127.0.0.1:8683'))
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     sub.add_parser("validate")
+    add = sub.add_parser('add'); add.add_argument('definition', type=Path)
+    sub.add_parser('run')
+    sub.add_parser('status')
+    sub.add_parser('reload', help='validate updated definitions; running worker loads them atomically on next pair')
+    view = sub.add_parser('detections'); view.add_argument('--bucket'); view.add_argument('--limit', type=int, default=100)
+    report = sub.add_parser('review'); report.add_argument('--bucket'); report.add_argument('--limit', type=int, default=100); report.add_argument('--output', required=True)
+    probe = sub.add_parser('classify'); probe.add_argument('excerpt', type=Path)
     args = parser.parse_args()
     try:
         buckets = load_buckets(args.buckets)
         if args.command == "list":
-            print(json.dumps([{**b, "sha256": digest(b)} for b in buckets.values()], indent=2))
+            result = [{**b, "sha256": digest(b)} for b in buckets.values()]
+        elif args.command in {'validate', 'reload'}:
+            result = {'valid': True, 'buckets': len(buckets), 'enabled': sum(b['enabled'] for b in buckets.values()), 'reload': 'next_pair_after_atomic_validation'}
+        elif args.command == 'add':
+            bucket = validate_bucket(tomllib.loads(args.definition.read_text()))
+            if bucket['id'] in buckets: raise SignalError('bucket already exists; edit its definition and reload')
+            path = args.buckets / (bucket['id'] + '.toml')
+            with path.open('xb') as stream: stream.write(args.definition.read_bytes())
+            result = {'added': bucket['id'], 'sha256': digest(bucket)}
+        elif args.command == 'run':
+            import asyncio
+            import runtime
+            asyncio.run(runtime.run(args.state, args.buckets, args.base_url))
+            return 0
+        elif args.command == 'status':
+            if not args.state.is_file(): raise SignalError('watcher state not created')
+            con = sqlite3.connect(f'file:{args.state}?mode=ro', uri=True)
+            try:
+                tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+                result = {'tables': {name: con.execute('SELECT count(*) FROM "' + name.replace('"','""') + '"').fetchone()[0] for name in tables if not name.startswith('sqlite_')}}
+            finally: con.close()
+        elif args.command in {'detections', 'review'}:
+            import review
+            result = review.query_signals(args.base_url, args.bucket, args.limit)
+            if args.command == 'review': result = review.render(result, args.output)
         else:
-            print(f"valid: {len(buckets)} buckets")
+            excerpt = json.loads(args.excerpt.read_text())
+            result = {'probabilities': Jev(resolve_jev_key(), model=os.environ.get('JEV_MODEL', 'jev-latest'), url=os.environ.get('JEV_URL', 'https://jev.delo.sh/typesafe/v1/systemone')).decide(excerpt, [b for b in buckets.values() if b['enabled']]), 'published': False}
+        print(json.dumps(result, indent=2))
         return 0
-    except SignalError as exc:
+    except (SignalError, ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"conversation-signals: {exc}", file=sys.stderr)
         return 1
 

@@ -1,0 +1,23 @@
+[Unit]
+Description=33GOD configurable Jev conversation signal watcher
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=%h/code/33GOD/33god-platform/conversation-signals/runtime.py
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/33GOD/33god-platform/conversation-signals
+ExecStart=%h/.local/bin/uv run --no-project --with nats-py python signals.py run
+Environment=NATS_URL=nats://127.0.0.1:4222
+Environment=CANDYSTORE_URL=http://127.0.0.1:8683
+Environment=JEV_URL=https://jev.delo.sh/typesafe/v1/systemone
+Environment=JEV_MODEL=jev-latest
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=default.target

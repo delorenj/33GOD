@@ -57,6 +57,22 @@ class SourceTests(unittest.TestCase):
         with self.assertRaisesRegex(s.SignalError, "previous_context_unavailable"):
             s.excerpt_for(start, end, {})
 
+    def test_previous_context_and_automation_exclusions(self):
+        start, end = pair()
+        prior = copy.deepcopy(end)
+        prior['id'] = str(uuid.uuid4())
+        prior['data']['turn_id'] = 'previous-turn'
+        prior['data']['reply_text'] = 'I recommend a manual verification queue.'
+        result = s.excerpt_for(start, end, prior)
+        self.assertEqual(result['source_event_ids'][0], prior['id'])
+        self.assertEqual(result['prior_reply'], prior['data']['reply_text'])
+        for data in ({'prompt_text': '[crank] continue'}, {'platform': 'subagent'},
+                     {'payload': {'extra': {'platform': 'cron'}}}):
+            bad = copy.deepcopy(start)
+            bad['data'].update(data)
+            with self.assertRaisesRegex(s.SignalError, 'automation_excluded'):
+                s.excerpt_for(bad, end)
+
     def test_stable_id_and_revisions(self):
         start, end = pair()
         excerpt = s.excerpt_for(start, end)
