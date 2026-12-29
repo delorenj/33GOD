@@ -1,7 +1,8 @@
 # Adding a 33GOD command to every agent CLI
 
-The recipe, using `/identity` as the worked example. Do every step for all three CLIs in one
-change.
+This recipe is for **component views**, using `/identity` as the worked example. Do every step for all three CLIs in one change.
+
+For a **skill-workflow command** which loads a nested procedure and passes user input, use the Skillex hub's `subskills/canonical-commands/SUBSKILL.md` instead. Resolve it through `skillex skill show skillex-skill-registry --json`. It preserves the shared registry, ownership/lineage and framework mapping; native platform adapters consume that contract. Do not implement a model-driven procedure as a display-only component view or infer an installed generalized renderer from this recipe.
 
 ## 1. Put the view in the owning component CLI
 

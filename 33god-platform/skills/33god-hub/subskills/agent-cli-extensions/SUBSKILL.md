@@ -10,6 +10,12 @@ description: Extending the agent CLIs (Claude Code, Codex, OpenCode) so 33GOD sh
 prompt's PM identity segment expanded). The commands are built so that adding the next
 one is a recipe, not a design.
 
+## Skill-workflow commands versus component views
+
+For authoring a parameterizable command around a lazy-loaded skill procedure, load `skillex-skill-registry` and its `subskills/canonical-commands/SUBSKILL.md` (resolve the hub with `skillex skill show skillex-skill-registry --json`). That workflow owns definition intent, explicit lineage and ownership/binding choices; this platform integration owns native adapters. The generalized command registry/renderer is still proposed in `spec-skill-command-entrypoints.md`, not an installed API. If the installed hub lacks that procedure, resolve the source through `skillex vendor show skillex --json` at `data.checkout.root` and read `skills/skillex-skill-registry/subskills/canonical-commands/SUBSKILL.md` there; report the activation gap instead of creating a copy. Do not repeat framework research or mistake existing `/identity` support for a deployed generic installer.
+
+The existing recipe and display-only rules below apply to component views such as `/identity`. A skill-workflow prompt intentionally takes a model turn. Generated client wrapper skills remain private to the client's native surface, never new shared catalog skills.
+
 ## Rules on every route
 
 - **The view lives in a component CLI, never in an adapter.** A command's output is
