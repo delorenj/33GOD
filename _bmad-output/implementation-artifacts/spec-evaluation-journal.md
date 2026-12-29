@@ -2,7 +2,7 @@
 title: 'Shared evaluation journal and live operator inspector'
 type: 'feature'
 created: '2026-12-29'
-status: 'draft'
+status: 'in-progress'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
@@ -65,3 +65,62 @@ Authorized isolated worktree baseline: 18cb7594db06a59883eed6504e7327ba8da5a9db.
 ## Verification
 
 Affected Python tests and Bloodbank schema/naming gates; disposable database/broker fixtures; Holocene API/web typechecks and focused tests. Verify exact journal event in Candystore, live reconnect/reset, protected source inspection, feedback idempotency and served UI. Synthetic tests remain labeled/isolated; never fabricate operator judgment or equate process liveness with coverage.
+
+## Interface contract (approved 2026-12-29, "approve and continue")
+
+The Bloodbank schemas (`schemas/bloodbank/evaluation/{run,assessment}.recorded.json`) and the semantic checks in
+`services/agent-hooks/core/validate.py::_validate_evaluation` are the authority for both events. The rest is below.
+
+### Meaning
+- **Cycle** = one evaluator + one trigger. `evaluation_id = uuid5(NS, json([evaluator_id, trigger_key]))`,
+  `NS = uuid5(NAMESPACE_URL, "https://33god.dev/evaluations/v1")`, compact JSON separators. The trigger key is the trigger
+  event id, or `sha256:<hex of the raw bytes>` when the input has no readable id.
+- **Revision** = full snapshot. Publish one when a cycle settles and when status, reason, `retrying` or the newest error code
+  changes; while an outage repeats the same failure, publish only when the attempt count reaches a power of two.
+- **Attempt** = one HTTP request. It is stored before the request goes out. One found unfinished at start is `unknown`.
+- Statuses: `waiting` (needs another input), `completed` (every enabled bucket is matched/no_match/not_evaluated), `partial`
+  (some chunks scored, some not), `failed` (nothing scored, last try failed), `excluded` (policy: automation), `gap`
+  (evidence missing, ambiguous or too large), `rejected` (malformed input), `invalidated` (settled, then a conflicting source
+  arrived; results stay as they were).
+
+### Private inspector: HTTP over a Unix socket
+`$XDG_RUNTIME_DIR/33god-evaluations/inspector.sock`, override `EVALUATION_INSPECTOR_SOCKET`; directory 0700, socket 0600. JSON,
+`Cache-Control: no-store`. Errors are `{"error": "<code>"}`.
+- `GET /health` -> `{status, evaluators:[{id, ready, activated_at}]}`
+- `GET /evaluators` -> `{evaluators:[{id, version, activated_at, trigger_event_types, buckets:[{id, version, sha256, enabled,
+  threshold, description}], sources:[{carrier, support: supported|partial|unsupported, note}]}]}`. This is the configured state.
+- `GET /evaluations/<uuid>` -> `{evaluation_id, run (newest snapshot = event data), revisions:[{revision, event_id, recorded_at,
+  status, reason, published}], model_inputs:[{chunk_index, sha256, bytes, bucket_ids, request (the exact JSON sent)}],
+  definitions:[bucket with its sha256], sources:[{event_id, role: trigger|start|prior|conflict, type, time, state:
+  available|missing|truncated, conflicted: bool, content: {prompt_text|reply_text|...}|null}], assessments:[assessment]}`;
+  404 `evaluation_not_found`.
+- `POST /evaluations/<uuid>/assessments` body `{assessment_id (uuid from the client), revision, bucket_id|null,
+  verdict: valid|invalid|uncertain, rationale: string|null (<=4000), supersedes: uuid|null}` ->
+  `{assessment, duplicate: bool, published: bool}`. The same id and body replays the first answer; the same id with another
+  body is 409 `assessment_conflict`. `assessment` = event data plus `rationale`.
+An assessment is stored with its outbox envelope in one transaction, then published; if the bus is down it is `published:false`
+and is sent later by the same service.
+
+### Candystore (loopback, unauthenticated, metadata only)
+- `GET /evaluations?from&to&evaluator&project&cli&bucket&status&disposition&limit(1..200,=50)&before=<cursor>` ->
+  `{window:{from,to}, evaluations:[run data + {event_id, revisions, assessments:[assessment data]}], next: cursor|null}`; newest
+  `timing.admitted_at` first; only the newest revision of each cycle; the window filters `admitted_at`; default last 24 h, max 31
+  days. `disposition` with `bucket` matches the same row. `project=none` means unresolved.
+- `GET /evaluations/<uuid>` -> `{evaluation: run data + event_id, revisions:[{event_id, recorded_at, run data}], assessments:[...]}`
+- `GET /evaluations/summary` (same filters, no paging) -> `{window, activated_at (first run fact ever, per evaluator), cycles:
+  {total, by_status, evaluated, per_minute, last_admitted_at}, buckets:[{evaluator, bucket_id, bucket_sha256, bucket_version,
+  matched, no_match, not_evaluated, failed, pending, disabled, reviewed, valid, invalid, uncertain}], reasons:[{status, reason,
+  count}], attempts:{total, succeeded, failed, unknown}, latency_ms:{p50, p95, samples}, usage:{input_tokens, output_tokens,
+  attempts_with_tokens, cost_usd, attempts_with_cost, attempts}, series:[{start, cycles, evaluated}] (at most 60 equal steps),
+  coverage:[{cli, observed_started, observed_completed, first_observed_at, last_observed_at, admitted, evaluated, excluded, gap,
+  failed, waiting, rejected, last_evaluated_at}]}`. `evaluated` = at least one bucket scored. Null, never zero, for anything the
+  provider did not report. Coverage observes `conversation.turn.*` facts, whose window is event time.
+
+### Holocene
+- API: `GET /api/modules/evaluations/overview` with the list filters -> `{generated_at, list, summary, configured
+  (inspector /evaluators or null), errors:[{part, code}]}`, each part failing alone; `GET
+  /api/modules/evaluations/private/<uuid>` and `POST /api/modules/evaluations/private/<uuid>/assessments` sit behind the existing
+  Google operator guard, no-store, and relay the socket.
+- Web `/evaluations`; the private calls go through the same-origin operator proxies with the operator's token.
+- Live: the page subscribes to `/api/events/stream` with `type=bloodbank.evaluation.` and merges by evaluation_id, highest
+  revision wins; on reset or reconnect it reloads the overview.
