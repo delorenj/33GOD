@@ -61,7 +61,7 @@ active-seat path once: `earshot say --seat auto '<registered project name> needs
 utterance starts with only the registered project name; never substitute a tab, pane, binding,
 or number. Resolve identity through a trusted project manifest or registry; a generic
 registered project is acceptable. If unavailable, do not guess or speak: record an explicit
-local identity blocker. A raw watchdog or `unattended:<tab>` key alone is not a request for
+local identity blocker. A raw watchdog key alone is not a request for
 attendance. The attention officer otherwise stays silent and records local conditions.
 
 Reuse existing notice-deduplication support if available; do not assume it exists or claim

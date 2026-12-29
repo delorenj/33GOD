@@ -1,6 +1,6 @@
 ---
 name: crank
-description: Crank, the 33GOD momentum layer that prods idle agent sessions forward while the operator is away. Crank v2 (PJAN-214/215/216/218) gives one Candybar-clocked crank to every live interactive agent session in a project whose .project.json crank block is on. Covers pj crank (enable, disable, interval, config, sessions, attach, detach, reap, fire, log, history, goals, flags, periods, stats, tui, panes), the crank-pane gate and crank agent, the project goal it falls back to, the Postgres ledger and drift flags, crank-attention and crank-watchdog, zcrank-send and the [crank] tag, the crank.lua Redis arbiter on statekit, the prompt and status-line crank segment, and the retired tab-keyed legacy beat (zcrankctl, zcrank:tab:*, crank-beat). Use when turning crank on or off, asking "is the crank alive?", seeing "⚠ crank stalled", "crank off" or no crank segment, a pane being poked wrongly or never poked, a binding that will not attach or end, or changing crank code.
+description: Crank, the 33GOD momentum layer that prods idle agent sessions forward while the operator is away. Crank v2 (PJAN-214/215/216/218) gives one Candybar-clocked crank to every live interactive agent session in a project whose .project.json crank block is on. Covers pj crank (enable, disable, interval, config, sessions, attach, detach, reap, fire, log, history, goals, flags, periods, stats, tui, panes), the crank-pane gate and crank agent, the project goal it falls back to, the Postgres ledger and drift flags, crank-attention and crank-watchdog, zcrank-send and the [crank] tag, the crank.lua Redis library on statekit, and the prompt and status-line crank segment. Use when turning crank on or off, asking "is the crank alive?", seeing "⚠ crank stalled", "crank off" or no crank segment, a pane being poked wrongly or never poked, a binding that will not attach or end, or changing crank code.
 ---
 
 # Crank
@@ -8,15 +8,16 @@ description: Crank, the 33GOD momentum layer that prods idle agent sessions forw
 Crank is the operator's stand-in attention. **Crank v2** is the live system: every live
 interactive agent session that starts in a crank-enabled project gets its own **binding**.
 A binding is one exec Candybar row, `crank-<cli>-<sid8>-<pid>`, clocked on a staggered cron.
-Each fire runs `pj crank fire <binding>`, which proves the agent process is still the same
+Each fire runs `crank fire <binding>`, which proves the agent process is still the same
 incarnation and then runs the `crank-pane` gate. The gate calls the **crank agent** (one model
 call, no tools) only when the pane needs it. An unchanged pane costs 0 tokens.
 
-Code: `~/code/33GOD/crank` (`delorenj/crank`): engine, agent prompt, ledger, `zcrank-send`,
-`crank.lua`, watchdog. Its README is the short tour. `pj crank` is the control surface.
+Code: `~/code/33GOD/crank` (`delorenj/crank`): session bindings, policy, engine, agent prompt,
+ledger, `zcrank-send`, `crank.lua`, watchdog. Its README is the short tour. `pj crank` is the control
+surface: it writes the project's crank block and passes the rest on to the `crank` command.
 
-The tab-keyed **legacy** crank (zcrankctl switches, `crank-beat`) is retired (PJAN-216). Its
-code still runs for reading and as the watchdog's plumbing.
+There is no per-tab crank any more. The `crank-beat` job (CRANK-2) and the per-tab switches
+(`zcrankctl`, `zcrank:tab:*`, CRANK-4) were removed on 2026-12-29; nothing reads or writes them.
 
 ## Rules on every route
 
@@ -35,15 +36,15 @@ code still runs for reading and as the watchdog's plumbing.
   with only a registered project name, never a tab, pane, binding or numeric substitute.
   Resolve identity from a trusted project manifest or registry; a generic registered project
   is acceptable. If unavailable, do not guess or speak; record an explicit local identity
-  blocker. Raw watchdog and `unattended:<tab>` keys alone do not request attendance. Use
+  blocker. A raw watchdog key alone does not request attendance. Use
   existing deduplication support if available, without assuming it exists; implementation and
   tests are pending PJAN-254. A send receipt does not prove the operator heard it. Continue
   independent unblocked work, preserve approval/login restrictions and do not retry around
   a prior denial. No new notification path or clock.
 - Policy is declared, never inferred from a tab or pane name. Use the `.project.json` `crank`
   block, then `~/.config/33god/crank.toml`, then the built-in default.
-- `crank.lua` is the only writer of `crank:*` and `zcrank:*` keys. Change state through its
-  functions (`pj crank …`, `zcrankctl …`), never with raw `redis-cli HSET`.
+- `crank.lua` is the only writer of `crank:*` keys. Change state with `pj crank …`, never with
+  raw `redis-cli HSET`.
 - Absent is not OFF. Redis unreachable, an unknown heartbeat or a missing hash means
   *unknown* and shows no segment. Do not read any of them as "crank off".
 
@@ -73,7 +74,6 @@ code still runs for reading and as the watchdog's plumbing.
 | Writing or judging what Crank says into a pane (the safety contract) | [references/officer-contract.md](references/officer-contract.md) |
 | Answering "is the crank alive?", or seeing a watchdog alarm or a stalled crank | [references/health.md](references/health.md) |
 | Touching `crank.lua`, Redis keys, the transition stream or statekit, or a prompt/status-line segment that looks wrong | [references/state.md](references/state.md) |
-| Reading old tab-keyed data, `zcrankctl`, `zcrank:tab:*`, `crank:p:*` or `crank-beat` | [references/legacy.md](references/legacy.md) |
 
 ## Common combinations
 
@@ -100,9 +100,6 @@ code still runs for reading and as the watchdog's plumbing.
   → `references/sessions.md`
 - SessionEnd does not fire on pane close or reboot. Every fire checks its own agent and ends
   itself, `reason=orphan_reaped`. → `references/sessions.md`
-- `⚠ crank stalled` comes only from v2: no fire for max(15m, 2×interval + 5m). The legacy
-  `crank:p` hashes are frozen and are believed only under a fresh `crank:engine` heartbeat.
-  → `references/state.md`
-- A paused `crank-beat` and an old `cron/output/777c511a009c/` are expected. They do not mean
-  the crank is dead. → `references/health.md`
-- Never rerun `zcrank-scan.sh` as a probe: it changes the stale counters. → `references/legacy.md`
+- `⚠ crank stalled` means no fire for max(15m, 2×interval + 5m). → `references/state.md`
+- An archived Candybar row `crank-beat` is expected. It does not mean the crank is dead.
+  → `references/health.md`

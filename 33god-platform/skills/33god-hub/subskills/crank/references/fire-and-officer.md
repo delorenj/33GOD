@@ -5,7 +5,7 @@ and the LLM runs only when the pane changed in a way that needs it.
 
 ## The chain
 
-1. Candybar runs the binding's row → `pj crank fire <binding>`. pj checks that the agent
+1. Candybar runs the binding's row → `crank fire <binding>`, which checks that the agent
    process is the same incarnation and that the project still wants cranking, then pipes
    the policy JSON (project, root, cli, session_id, pid, pid_start, interval, prompt,
    goal, rules) into the engine.
@@ -17,7 +17,7 @@ and the LLM runs only when the pane changed in a way that needs it.
 
 | Pane state | Result |
 |---|---|
-| zellij no longer lists the pane | exit 10 → pj ends the binding, `pane_closed` |
+| zellij no longer lists the pane | exit 10 → `crank fire` ends the binding, `pane_closed` |
 | working (this session's own ASM row, else the pane's ASM row, else the screen moving) | log only |
 | working 2h+ straight, first fire of each new hour | crank agent, class `burn<H>` |
 | shell or unknown screen | log only (never type into a shell) |
@@ -66,8 +66,7 @@ raises a `drift` flag; three near-identical messages raise `repeated_nudge`. Bot
 ## Changing it
 
 - Gate and brief → `crank/src/crank/engine.py`. Wording → `crank/prompts/crank-agent.md`. Policy keys and
-  fire preconditions → `pjangler/src/crank/sessions.ts` and `policy.ts`.
-- The gate's screen readers are shared with the legacy gate (`zcrank_screen.py`,
-  `zcrank.py` classify). Change them once.
+  fire preconditions → `crank/src/crank/policy.py` and `sessions.py`.
+- The gate reads screens through `bin/zcrank_screen.py` and `bin/zcrank.py` (pane reader library).
 - Tests: crank `mise run test`; pjangler `TMPDIR=/tmp node scripts/run-tests.mjs --no-build crank`. They use a
   throwaway redis-server, never the live 6379.

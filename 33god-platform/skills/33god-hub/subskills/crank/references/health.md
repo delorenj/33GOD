@@ -37,27 +37,25 @@ of `last_fire`, `since` and `reclocked_ms`, or its Redis hash expired under a li
 pointer. Check the binding's Candybar row first, then its log. `crank_fire` re-creates an
 expired hash from the facts it carries, so one successful fire clears it.
 
-No crank segment at all is correct for an unbound pane, an unreachable Redis, or a legacy
-hash under a quiet engine. See [state.md](state.md).
+No crank segment at all is correct for an unbound pane or an unreachable Redis. See
+[state.md](state.md).
 
 ## 4. Attention: watchdog and host
 
-- `crank-watchdog` (Candybar, `*/15`) writes
+- `crank-watchdog` (Candybar, `*/15`) reports stalled sessions, sessions that burn, host
+  saturation and its own blind spots. It writes
   `~/.local/state/zcrank/watchdog.json.local-report.json`. `scheduling-policy-drift` writes
   `~/.local/state/candybar-scheduling-policy/transitions.json.local-report.json`.
 - `crank-attention-officer` (Candybar exec row, `10,25,40,55`) runs
-  `~/code/33GOD/crank/bin/crank-attention`. It reads both reports through
-  `zcrank-gate.py`'s readers and wakes its officer only for a key nobody has read, or one
-  unread for 1h+ (PJAN-218).
+  `~/code/33GOD/crank/bin/crank-attention`. It reads both reports (`bin/crank_reports.py`) and
+  wakes its officer only for a key nobody has read, or one unread for 1h+ (PJAN-218).
 - `crank-attention --status [KEY]` shows who read alarm KEY and what they concluded.
   `--dry-run` prints the brief without running the officer.
 - `crank-watchdog.sh --dry-run --state-file <scratch>` diagnoses without delivering.
 
 ## Expected, not faults
 
-- Candybar `crank-beat` is disabled and Hermes job `777c511a009c` is paused (PJAN-216, since
-  2026-11-18). An old `cron/output/777c511a009c/` is normal.
-- `crank:engine` and the `crank:p:*` hashes stop refreshing once the legacy scan stops. The
-  prompt ignores them.
+- Candybar `crank-beat` is archived and its Hermes job is gone (CRANK-2, 2026-12-29).
+- `zcrank:tab:*` and `zcrank:log:*` keys may still sit in Redis. Nothing reads or writes them.
 - `no_change`, `skipped` or `completed` on a scheduler row proves that a tick ran, not that
   a pane was attended. Per-fire log rows are the evidence.

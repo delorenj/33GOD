@@ -1,8 +1,9 @@
 # Crank v2 sessions: policy and bindings
 
 **One crank per live interactive agent session**, enabled by the project and clocked by its
-own Candybar row. Code: `pjangler/src/crank/` (`policy.ts`, `binding.ts`, `sessions.ts`,
-`cli.ts`). Shipped as PJAN-214, PJAN-215 (Redis projection) and PJAN-216 (a session belongs to
+own Candybar row. Code: `crank/src/crank/` (`policy.py` resolves, `bindings.py` is the only writer,
+`sessions.py`). `pj crank` writes the two policy files, finds live panes and calls the `crank` command
+(`pjangler/src/crank/command.ts`) for the rest (CRANK-1). Shipped as PJAN-214, PJAN-215 (Redis projection) and PJAN-216 (a session belongs to
 its agent's project).
 
 ## Policy: whether, and how often
@@ -30,9 +31,6 @@ pj crank config set prompt '<guidance for the crank agent>'
 pj crank config --global get default_interval
 ```
 
-`pj crank enable` also turns the project's **legacy** tab switch off, so the retired beat
-never drives the same session twice.
-
 ## Bindings: the session-keyed registry
 
 - **Identity:** cli + native session id + process incarnation (pid + `/proc/<pid>/stat`
@@ -57,9 +55,9 @@ never drives the same session twice.
 
 | Moment | What runs | Where it logs |
 |---|---|---|
-| Agent session starts | hook-hub `crank-attach` (session_start, async) → `pj crank attach --hook`. Proves pid + start time from bb-hook, the pane from that process's environ, and for Claude that kind=interactive. Refuses everything else. | `~/.local/state/crank/hooks.jsonl` |
-| Each fire | Candybar → `pj crank fire <binding>` → `crank-pane` | `~/.local/state/crank/log/<binding>.jsonl` |
-| Agent session ends | hook-hub `crank-detach` (session_end) → `pj crank detach --hook` | `hooks.jsonl`, `events.jsonl` |
+| Agent session starts | hook-hub `crank-attach` (session_start, async) → `crank attach --hook`. Proves pid + start time from bb-hook, the pane from that process's environ, and for Claude that kind=interactive. Refuses everything else. | `~/.local/state/crank/hooks.jsonl` |
+| Each fire | Candybar → `crank fire <binding>` (rows made before 2026-12-29 say `pj crank fire` until their session's next attach) → `crank-pane` | `~/.local/state/crank/log/<binding>.jsonl` |
+| Agent session ends | hook-hub `crank-detach` (session_end) → `crank detach --hook` | `hooks.jsonl`, `events.jsonl` |
 | Pane closed or reboot (no SessionEnd) | the next fire finds its agent gone and ends itself; `pj crank reap` ends every orphan | `reason=orphan_reaped` |
 
 By hand: `pj crank attach` binds the agent session the command was started from.
