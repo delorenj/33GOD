@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Private, source-bound conversation-signal primitives.
-
-This module does not start a consumer or publish events. See README for the
-remaining integration work before enabling it as a service.
-"""
+"""Private source-bound conversation signals, bucket management and review CLI."""
 from __future__ import annotations
 
 import argparse
@@ -38,6 +34,25 @@ def canonical(obj: Any) -> bytes:
 
 def digest(obj: Any) -> str:
     return hashlib.sha256(canonical(obj)).hexdigest()
+
+
+def parse_source(raw: bytes) -> dict[str, Any]:
+    """Reject ambiguous/non-JSON input before storing or inferring over it."""
+    def pairs(values):
+        result = {}
+        for key, value in values:
+            if key in result: raise ValueError('duplicate key')
+            result[key] = value
+        return result
+    def constant(_value):
+        raise ValueError('non-finite number')
+    try:
+        value = json.loads(raw.decode('utf-8'), object_pairs_hook=pairs, parse_constant=constant)
+        if not isinstance(value, dict): raise ValueError('not an object')
+        canonical(value)  # also rejects unpaired surrogates / overflow-to-infinity
+        return value
+    except (ValueError, UnicodeError, TypeError, RecursionError) as exc:
+        raise SignalError('invalid_source') from exc
 
 
 def probability(value: Any) -> bool:
@@ -78,6 +93,8 @@ def load_buckets(directory: Path) -> dict[str, dict[str, Any]]:
         if bucket["id"] in result:
             raise SignalError(f"duplicate bucket id: {bucket['id']}")
         result[bucket["id"]] = bucket
+        if len(result) > 256:
+            raise SignalError('registry supports at most 256 buckets per worker')
     if not result:
         raise SignalError("no bucket definitions found")
     return result
@@ -89,6 +106,63 @@ def signal_id(target: str, bucket: dict[str, Any], excerpt: dict[str, Any], mode
         raise SignalError("invalid classifier model")
     parts = [str(uuid.UUID(target)), bucket["id"], digest(bucket), digest(excerpt), CLASSIFIER_VERSION, model]
     return str(uuid.uuid5(ID_NAMESPACE, canonical(parts).decode('utf-8')))
+
+
+def detected_envelope(*, start: dict[str, Any], completed: dict[str, Any],
+                      excerpt: dict[str, Any], bucket: dict[str, Any], model: str,
+                      score: float, project_id: str | None, context_complete: bool,
+                      gaps: list[str], detected_at: str, request_id: str | None = None) -> dict[str, Any]:
+    """Freeze the schema-bound, metadata-only positive match for the outbox."""
+    validate_bucket(bucket)
+    if not probability(score) or score < bucket['threshold']:
+        raise SignalError('signal_requires_positive_probability')
+    namespace, thread, turn = event_identity(completed)
+    if event_identity(start) != (namespace, thread, turn):
+        raise SignalError('source_identity_conflict')
+    refs = excerpt.get('source_event_ids')
+    if not isinstance(refs, list) or completed['id'] not in refs or start['id'] not in refs:
+        raise SignalError('missing_source_references')
+    if not 1 <= len(refs) <= 16 or len(set(refs)) != len(refs):
+        raise SignalError('invalid_source_references')
+    for ref in refs:
+        uuid.UUID(ref)
+    if project_id is not None and (not isinstance(project_id, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', project_id)):
+        raise SignalError('invalid_project')
+    if type(context_complete) is not bool or len(gaps) > 16 or len(set(gaps)) != len(gaps) or any(not re.fullmatch(r'[a-z][a-z0-9_]{0,63}', gap) for gap in gaps):
+        raise SignalError('invalid_coverage')
+    from datetime import datetime
+    try:
+        parsed = datetime.fromisoformat(detected_at.replace('Z', '+00:00'))
+        if parsed.tzinfo is None: raise ValueError()
+    except (ValueError, AttributeError) as exc:
+        raise SignalError('invalid_detection_time') from exc
+    sid = signal_id(completed['id'], bucket, excerpt, model)
+    correlation = completed.get('correlationid')
+    try:
+        correlation = str(uuid.UUID(correlation))
+    except (ValueError, TypeError, AttributeError):
+        correlation = sid
+    data = {'schema_version': 1, 'signal_id': sid, 'bucket_id': bucket['id'],
+            'bucket_version': bucket['version'], 'bucket_sha256': digest(bucket),
+            'excerpt_sha256': digest(excerpt), 'classifier_version': CLASSIFIER_VERSION,
+            'classifier_model': model, 'probability': float(score), 'threshold': bucket['threshold'],
+            'project_id': project_id, 'source_namespace': namespace, 'thread_id': thread,
+            'turn_id': turn, 'source_event_ids': refs, 'target_event_id': completed['id'],
+            'context_complete': context_complete, 'gaps': list(gaps), 'detected_at': detected_at}
+    if request_id is not None:
+        if not re.fullmatch(r'[a-zA-Z0-9_.:-]{1,128}', request_id):
+            raise SignalError('invalid_request_id')
+        data['request_id'] = request_id
+    event_type = 'bloodbank.conversation.signal.detected'
+    return {'specversion': '1.0', 'id': sid, 'source': 'urn:33god:service:conversation-signals',
+            'type': event_type, 'subject': 'bloodbank.evt.conversation.signal.detected',
+            'time': detected_at, 'datacontenttype': 'application/json',
+            'dataschema': f'apicurio://holyfields/{event_type}/versions/1',
+            'correlationid': correlation, 'causationid': completed['id'],
+            'producer': 'conversation-signals', 'service': 'conversation-signals',
+            'domain': 'conversation', 'schemaref': event_type + '.v1', 'kind': 'event',
+            'actor': {'type': 'service', 'agent_id': 'bloodbank.service.conversation-signals'},
+            'ordering_key': 'conversation_signal:' + thread, 'data': data}
 
 
 def event_identity(event: dict[str, Any]) -> tuple[str, str, str]:
@@ -196,12 +270,14 @@ class Jev:
                     body = json.load(response)
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 raise SignalError(f"Jev request failed ({type(exc).__name__})") from exc
+            if isinstance(body, dict) and any(body.get(k) for k in ('error', 'errors')):
+                raise SignalError('Jev returned classifier error')
             raw = body.get("answers") if isinstance(body, dict) else None
             if not isinstance(raw, dict):
                 raise SignalError("Jev returned malformed answers")
             for b in current:
                 item = raw.get(b["id"])
-                if not isinstance(item, dict) or item.get("type") != "noul" or not probability(item.get("noul")):
+                if not isinstance(item, dict) or item.get('error') or item.get('errors') or item.get("type") != "noul" or not probability(item.get("noul")):
                     raise SignalError("Jev returned malformed probability for " + b["id"])
                 answers[b["id"]] = float(item["noul"])
         return answers
@@ -258,6 +334,8 @@ def main() -> int:
     add = sub.add_parser('add'); add.add_argument('definition', type=Path)
     sub.add_parser('run')
     sub.add_parser('status')
+    evidence = sub.add_parser('evidence', help='private terminal-only source evidence; never publish by default')
+    evidence.add_argument('signal_id')
     sub.add_parser('reload', help='validate updated definitions; running worker loads them atomically on next pair')
     view = sub.add_parser('detections'); view.add_argument('--bucket'); view.add_argument('--limit', type=int, default=100)
     report = sub.add_parser('review'); report.add_argument('--bucket'); report.add_argument('--limit', type=int, default=100); report.add_argument('--output', required=True)
@@ -280,12 +358,27 @@ def main() -> int:
             import runtime
             asyncio.run(runtime.run(args.state, args.buckets, args.base_url))
             return 0
+        elif args.command == 'evidence':
+            sid = str(uuid.UUID(args.signal_id))
+            con = sqlite3.connect(f'file:{args.state}?mode=ro', uri=True)
+            try:
+                row = con.execute('SELECT o.envelope,t.excerpt,t.status,t.reason FROM cs_outbox o JOIN cs_turns t ON t.target=o.target WHERE o.id=?', (sid,)).fetchone()
+                if not row: raise SignalError('signal not in private local ledger')
+                result = {'signal': json.loads(row[0]), 'private_excerpt': json.loads(row[1]),
+                          'current_source_status': row[2], 'reason': row[3], 'public_by_default': False}
+            finally: con.close()
         elif args.command == 'status':
             if not args.state.is_file(): raise SignalError('watcher state not created')
             con = sqlite3.connect(f'file:{args.state}?mode=ro', uri=True)
             try:
-                tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-                result = {'tables': {name: con.execute('SELECT count(*) FROM "' + name.replace('"','""') + '"').fetchone()[0] for name in tables if not name.startswith('sqlite_')}}
+                result = {'turns': dict(con.execute('SELECT status,count(*) FROM cs_turns GROUP BY status')),
+                          'results': dict(con.execute('SELECT status,count(*) FROM cs_results GROUP BY status')),
+                          'gaps': dict(con.execute("SELECT reason,count(*) FROM cs_turns WHERE reason IS NOT NULL GROUP BY reason")),
+                          'failures': dict(con.execute('SELECT code,count(*) FROM cs_failures GROUP BY code')),
+                          'pending_outputs': con.execute('SELECT count(*) FROM cs_outbox WHERE published=0').fetchone()[0],
+                          'conflicts': con.execute('SELECT count(*) FROM conflicts').fetchone()[0],
+                          'sources': con.execute('SELECT count(*) FROM sources').fetchone()[0],
+                          'source_cap': int(os.environ.get('CONVERSATION_SIGNALS_MAX_SOURCES', '2000000'))}
             finally: con.close()
         elif args.command in {'detections', 'review'}:
             import review

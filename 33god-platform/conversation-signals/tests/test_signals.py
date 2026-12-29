@@ -45,6 +45,13 @@ class BucketTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
+    def test_strict_source_json(self):
+        self.assertEqual(s.parse_source(b'{"x":1}'), {'x': 1})
+        for raw in (b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":1e999}',
+                    b'{"x":"\\ud800"}', '{"x":1}'.encode('utf-16'), b'\xff', b'[]'):
+            with self.subTest(raw=raw), self.assertRaises(s.SignalError):
+                s.parse_source(raw)
+
     def test_identity_and_content_gaps(self):
         start, end = pair()
         excerpt = s.excerpt_for(start, end)

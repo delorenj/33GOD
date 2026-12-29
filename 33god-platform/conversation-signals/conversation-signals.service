@@ -9,7 +9,7 @@ StartLimitBurst=5
 [Service]
 Type=simple
 WorkingDirectory=%h/code/33GOD/33god-platform/conversation-signals
-ExecStart=%h/.local/bin/uv run --no-project --with nats-py python signals.py run
+ExecStart=%h/.local/bin/uv run --no-project --with nats-py --with jsonschema --with referencing python signals.py run
 Environment=NATS_URL=nats://127.0.0.1:4222
 Environment=CANDYSTORE_URL=http://127.0.0.1:8683
 Environment=JEV_URL=https://jev.delo.sh/typesafe/v1/systemone

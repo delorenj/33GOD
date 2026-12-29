@@ -2,7 +2,8 @@
 title: 'Automatic Pushback candidate detection with operator-owned assessment'
 type: 'feature'
 created: '2026-12-28'
-status: 'draft'
+status: 'superseded'
+superseded_by: 'spec-conversation-signals.md'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []

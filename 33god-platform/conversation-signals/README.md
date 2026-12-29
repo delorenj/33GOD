@@ -1,11 +1,58 @@
-# Conversation signals — implementation in progress
+# Conversation signals
 
-This directory is an **offline foundation**, not a deployed worker. Do not install it as a service or rely on it for detection. The intended scope is source-bound, independently classified conversation buckets; Pushback is a candidate signal, not an accepted assessment or operator score. It does not replace Bloodbank's turn-enricher, which publishes Jev/Clairic annotations for a different purpose.
+One Jev-backed, multi-label conversation watcher for every content-bearing agent-platform source. Pushback is the first enabled bucket, not a dedicated detector (`belsky-doctrine`). Existing manual Pushback and incident workflows are unchanged.
 
-`python3 33god-platform/conversation-signals/signals.py list` displays strict TOML bucket definitions and canonical fingerprints; replace a complete registry snapshot only after `validate` succeeds. Pushback is enabled in the shipped data, while dependency and important-fact examples are disabled. The local primitives check exact source identity, reject missing or truncated text, produce deterministic candidate IDs, validate independent Jev probabilities, and record source conflicts in a restricted SQLite file. The provided API alone does not classify or emit any event.
+## Commands
 
-Run tests: `python3 -m unittest discover -s 33god-platform/conversation-signals/tests -v`.
+From the platform root:
 
-## Not yet implemented
+```sh
+python3 33god-platform/conversation-signals/signals.py list
+python3 33god-platform/conversation-signals/signals.py validate
+python3 33god-platform/conversation-signals/signals.py add /path/to/new-bucket.toml
+python3 33god-platform/conversation-signals/signals.py reload
+python3 33god-platform/conversation-signals/signals.py status
+python3 33god-platform/conversation-signals/signals.py detections --bucket pushback
+python3 33god-platform/conversation-signals/signals.py evidence <signal-uuid>
+python3 33god-platform/conversation-signals/signals.py review --bucket pushback --output /path/outside/repo
+```
 
-JetStream consumer and cursor validation, exact source pairing and prior context, Candystore attribution and reads, exclusion and coverage policies, secret-reference resolution, persistent inference cache/retry/outbox and publisher, reload/add/copy commands, candidate and review views, component registration, packaging, and live deployment/readback are all outstanding. The current source matching logic must be tested against actual carrier events before use. The signal ID namespace and payload contract must be checked against the Bloodbank owner. Do not send source text to any public report. This is not evidence of harness coverage.
+`evidence` is private terminal output: it includes the frozen excerpt and current local source-validity status. Do not publish it by default. `review` generates an immutable metadata-only HTML/Markdown snapshot and manifest. Publish the returned directory through the artifacts skill. Operator determination, score, scale, scope and rationale are blank until supplied; its form copies a response but neither saves nor transmits it. Existing accepted Pushback assessments still use the manual Pushback workflow, with operator source provenance. A signal is not silently promoted to an accepted decision.
+
+## Add a bucket
+
+Copy one TOML definition in `buckets/`, change its `id`, `version`, instructions and criteria, and run `add` or edit the existing file then `reload`. The full registry is validated atomically on each pair; a malformed definition stops new processing visibly rather than falling back to old semantics. A completion freezes its configuration, so changes apply to future completions, never silently relabel old inputs. Definitions are data, not handler code. Up to 256 buckets are supported; independent Jev `noul` questions are chunked in groups of 25. One excerpt may match several or none. Dependency and important-fact examples ship disabled. PM notifications and Hindsight writes are deliberately not implemented by classification.
+
+Every bucket has exactly `id`, `version`, `enabled`, `description`, `instructions`, `threshold`, `[criteria]` (`true`/`false`), `[context]` (`require_prior`) and `[eligibility]` (`require_project`). `require_prior` requires a complete eligible causally linked prior turn; it does **not** assert chronological adjacency. No timestamp-only or correlation-only joins occur. A reply with no causal edge is never invented as a prior recommendation. Current prompt/reply alone can still support a candidate, with missing-prior/author-attribution coverage markers.
+
+## Runtime
+
+The event-driven `conversation-signals.service` consumes exact `bloodbank.evt.conversation.turn.started` and `.completed` subjects from `BLOODBANK_EVENTS` using one explicit-ack durable. First creation starts at new messages; restart binds the existing cursor. There is no new clock, historical scan, harness-store reader, gateway restart, or replacement of turn-enricher. Retries are delayed within the durable event consumer, not a recurring agent pass.
+
+Install the unit as a symlink from `~/.config/systemd/user/conversation-signals.service`, run `systemctl --user daemon-reload` and `systemctl --user enable --now conversation-signals.service`. The service executes source on main. Dependencies: Python 3.11+, nats-py, jsonschema and referencing via UV. Environment: `NATS_URL`, `BLOODBANK_STREAM`, `CONVERSATION_SIGNALS_DURABLE`, `CONVERSATION_SIGNALS_DB`, `CONVERSATION_SIGNALS_BUCKETS`, `CONVERSATION_SIGNALS_MAX_SOURCES`, `CANDYSTORE_URL`, `BLOODBANK_HOOKS_DIR`, `JEV_URL`, `JEV_MODEL`, and `JEV_API_KEY_REF` (existing DeLoSecrets reference). Secrets resolve in memory with `op`; no secret file is written. Default Jev front door is `https://jev.delo.sh/typesafe/v1/systemone`, model `jev-latest`.
+
+Private SQLite lives outside Git under `~/.local/state/33god/conversation-signals/state.db`, mode 0600. It retains source conflicts, frozen excerpts/configs, per-bucket results, failures and an outbox. Positive output is committed before publishing; canonical Bloodbank validation runs before publication. `Nats-Msg-Id` plus deterministic source/config/model identities make redelivery reuse frozen results. A remote model response lost between receipt and the local commit can be requested again; exactly-once paid inference is not promised. Broker retention still bounds outage recovery.
+
+The source cap is an explicit safety halt, not an eviction cache. Default live cap is 2,000,000 events; `status` exposes source count and pending/failure reasons. Increase `CONVERSATION_SIGNALS_MAX_SOURCES` only with disk headroom and restart this unit; no unfinished evidence is deleted. Long-term source archiving/compaction is not implemented. Late conflicts invalidate local results and suppress unsent output. Already published immutable facts retain the classification's original source revision; they are not retracted. Action consumers must check source validity before acting. No such automatic action consumer ships here.
+
+## Coverage, not an all-fleet guarantee
+
+| Source | Source-level ability; not a live fleet census |
+|---|---|
+| Claude Code | Prompt and reply are promoted; missing/truncated content remains a gap. |
+| Codex | Prompt/reply when supplied by native payload. |
+| OpenCode | Canonical events only; publisher fallback sometimes omits reply text. |
+| Gemini / Kimi | Native maps exist; completeness depends on native payload fields, not verified fleet-wide. |
+| Copilot | Prompt may exist; completed events currently omit promoted reply: coverage gap. |
+| Hermes | Hook/gateway paths differ; model-call prompt is not proof of human authorship. Known automation/subagents excluded. |
+| Antigravity | No supported content-bearing turn pair in current hooks. |
+
+Carrier namespace + exact native thread/turn are required. Carrier actor is not proof of a human author. Known Crank, scheduled and subagent markers are excluded; remaining author attribution is explicitly unverified. Missing/redacted/oversized/truncated/canceled sources, incomplete starts, invalid JSON, conflicts, lookup failures and model failures are visible in private status. Missing content is never a model no-match. A bounded detection report is not a denominator for influence or quality, and no contribution score is generated.
+
+## Verification
+
+```sh
+uv run --no-project --with nats-py --with jsonschema --with referencing python -m unittest discover -s 33god-platform/conversation-signals/tests -v
+```
+
+Broker tests create and remove disposable NATS Docker containers on random ports; they do not use the production broker. Real envelope tests use the source-owned Bloodbank validator via `BLOODBANK_HOOKS_DIR` or the main checkout. Synthetic classifier probes never masquerade as production conversation sources.
