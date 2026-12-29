@@ -1,0 +1,31 @@
+digraph containers {
+ graph [rankdir=LR, bgcolor="#f7f8f4", pad="0.5", nodesep="0.55", ranksep="0.85", label="02   CONTAINERS\nImplemented paths; proposed evaluation overlay separated below", labelloc=t, labeljust=l, fontname="DejaVu Sans", fontsize=22, fontcolor="#173b37"];
+ node [shape=box, style="rounded,filled", margin="0.22,0.16", fontname="DejaVu Sans", fontsize=12, color="#347568", fillcolor="#e1f0e9", fontcolor="#173b37", penwidth=1.4];
+ edge [fontname="DejaVu Sans", fontsize=10, color="#546963", fontcolor="#354c46", arrowsize=0.75];
+ h [label="Agent harnesses + hooks\nCanonical turn start / completion", fillcolor="#edf0ef", color="#9aa7a3"];
+ bb [label="Bloodbank / NATS JetStream\nEvent backbone"];
+ watcher [label="Conversation watcher\nPython event consumer\nShared multi-label classification", fillcolor="#bce1d1"];
+ ledger [label="Private SQLite ledger\nExact sources, excerpts,\nconfiguration, results + outbox", fillcolor="#f4e4ca", color="#ac8249"];
+ bucket [label="TOML bucket registry\nPushback enabled; dependency\nand important-fact disabled"];
+ jev [label="Jev / noul\nMulti-label inference", fillcolor="#edf0ef", color="#9aa7a3"];
+ manual [label="Manual authoring clients\nOutcomes · Pushback · Incidents\nExplicit record / assessment", fillcolor="#dceaf2", color="#46738c"];
+ cs [label="Candystore\nRetained event history + query"];
+ reports [label="Local report renderers\nOutcome · Pushback · Signal review\nIncident; sanitized before delivery"];
+ artifact [label="Artifact service\nSeparate publication", fillcolor="#edf0ef", color="#9aa7a3"];
+ turn [label="Turn enricher\nExisting separate consumer\n(not replaced by watcher)", fillcolor="#edf0ef", color="#9aa7a3"];
+ h -> bb [label="canonical events"];
+ bb -> watcher [label="started + completed\nexplicit-ack durable"];
+ bb -> turn [label="independent path"];
+ watcher -> ledger [dir=both, label="freeze + replay"];
+ bucket -> watcher [label="validated definitions"];
+ watcher -> jev [dir=both, label="excerpt / probabilities"];
+ watcher -> bb [label="positive metadata only"];
+ manual -> bb [label="explicit decision / incident facts"];
+ bb -> cs [label="projection"];
+ cs -> manual [label="query + verify"];
+ cs -> reports [label="history"];
+ manual -> reports [label="explicit render"];
+ reports -> artifact [label="separate publish"];
+ subgraph cluster_future {label="PROPOSED ONLY · not implemented"; fontname="DejaVu Sans"; fontsize=13; color="#ae7548"; style="rounded,dashed"; future [label="Evaluation journal\nAll outcomes + reported usage/cost\nUnknown provider costs stay unknown", style="rounded,dashed,filled", fillcolor="#fff9ee", color="#ae7548"]; holo [label="Holocene Evaluations\nProtected inspector + operator\nvalid / invalid feedback", style="rounded,dashed,filled", fillcolor="#fff9ee", color="#ae7548"]; future -> holo [style=dashed, color="#ae7548", label="proposed view"]; }
+ cs -> future [style=dashed, color="#ae7548", label="proposed history input", constraint=false];
+}

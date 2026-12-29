@@ -1,0 +1,18 @@
+digraph context {
+ graph [rankdir=LR, bgcolor="#f7f8f4", pad="0.5", nodesep="0.65", ranksep="0.9", label="01   SYSTEM CONTEXT\nConversation intelligence · 29 Dec 2026", labelloc=t, labeljust=l, fontname="DejaVu Sans", fontsize=23, fontcolor="#173b37"];
+ node [shape=box, style="rounded,filled", margin="0.24,0.19", fontname="DejaVu Sans", fontsize=14, color="#347568", fillcolor="#e1f0e9", fontcolor="#173b37", penwidth=1.5];
+ edge [fontname="DejaVu Sans", fontsize=11, color="#546963", fontcolor="#354c46", arrowsize=0.8];
+ operator [label="Operator + agent author\n[Person]\nRecognize outcomes; assess pushback", fillcolor="#dae7f1", color="#46738c"];
+ harness [label="Agent harnesses\n[External systems]\nCanonical turn events; coverage varies", fillcolor="#edf0ef", color="#9aa7a3"];
+ system [label="Conversation intelligence\n[Software system]\nManual decisions + outcomes;\nshared candidate-signal watcher", fillcolor="#bce1d1", penwidth=2];
+ jev [label="Jev\n[External service]\nMulti-label probability inference", fillcolor="#edf0ef", color="#9aa7a3"];
+ bus [label="Bloodbank + Candystore\n[Platform systems]\nEvent transport and retained history", fillcolor="#edf0ef", color="#9aa7a3"];
+ reports [label="Reports / artifacts\n[Outputs]\nReviewed, bounded snapshots", fillcolor="#edf0ef", color="#9aa7a3"];
+ operator -> system [label="explicit authoring\nand review"];
+ harness -> system [label="turns via Bloodbank"];
+ system -> jev [label="eligible excerpt\nand bucket questions"];
+ system -> bus [label="decision facts;\npositive signal metadata"];
+ bus -> system [label="history queries"];
+ system -> reports [label="render; separately publish"];
+ reports -> operator [label="read", constraint=false];
+}

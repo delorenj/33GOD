@@ -38,6 +38,20 @@ The stable record ID `canonical-accomplishments` now exposes `add-accomplishment
 - Real artifact packaging reused the already-recorded DeLoDocs recognition, not a new recognition. Exact Candystore readback verified the input record. Artifact service publication command `26b0d865-20fd-46fb-b321-f64ef10cb8b8` returned published, event `03727743-ba18-573c-ae35-3f58960b3528`. Anonymous GET matched index.html (8529 bytes, SHA-256 `74baae4c1f2a43800fb9be86a0b1eddb6fa719303395eb48469a7ea9fc084e55`), report.md and manifest.json. Entry: https://s3.delo.sh/projects/33god/2026-12-29/accomplishment-67b1f47f-4ec7b1c1b2f3/index.html . The report summarizes sources and retains outcome/recognition IDs while omitting raw prompt text, native refs and private archive locators. Audience review remains a human/agent assertion, not automatic privacy proof. Unrelated older artifact-spool rejection warnings were left untouched.
 - The existing CLI query still returns exactly one DeLoDocs recognition for December 28 with coverage caveats; this feature correction and report publication did not create a duplicate.
 
+## December 29 follow-up: client probes and catalog activation
+
+Supersedes the client and catalog limits recorded above where they differ.
+
+| Client | Result |
+|---|---|
+| Claude Code 2.1.358 | **Works.** Native print invocation of `/add-accomplishment` with no input asked what to recognize and recorded nothing. `/command-create` in inspection mode loaded the Skillex hub and leaf and reported maintainer, handler and bindings without writing. |
+| Codex 0.167.0 | The plugin skill loads. The model call fails with 401: the `codex` gateway token expired 2026-12-29 07:19 EST (PORTAL-16). |
+| Gemini CLI 0.46.0 | `preferredEditor` was `nvim`, which the client rejects; it is now `neovim`, and the client starts. It then asks for a Google sign-in. |
+| Kimi Code 2.11.1 | No credential configured for `managed:kimi-code`. |
+| Agy 1.6.5 | Headless mode still denies the command tool. No allow rule was added. |
+
+The installed Skillex hub now carries the command-authoring procedure. Every catalog-only line was superseded wording, so the vendored copy was refreshed with the supported `vendor sync --discard-local-edits`, and a repeat preview plans zero changes.
+
 ## Registry and activation boundary (December 28 historical state)
 
 Command names are `accomplishments` and `command-create`, backed by one private authored record each. Procedure text remains in the platform/Skillex source hubs; generated adapters contain references and default/effect policy, not copied procedure bodies. The new records and projections do not migrate legacy commands.
