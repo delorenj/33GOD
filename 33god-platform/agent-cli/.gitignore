@@ -1,3 +1,9 @@
 # Editor types the Claude Code engine lays into a loaded plugin
 claude/*/.claude-plugin/types/
 claude/*/tsconfig.json
+
+# Generated prompt-command projections; the private agents registry owns definitions.
+/codex/33god/skills/*
+!/codex/33god/skills/identity/
+/kimi/33god/commands/*.md
+/kimi/33god/kimi.plugin.json

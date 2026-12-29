@@ -1,0 +1,28 @@
+# Canonical prompt commands
+
+The authoring workflow belongs to Skillex: load `skillex-skill-registry`, then `subskills/canonical-commands/SUBSKILL.md`. Definitions are private records in `~/.agents/commands/definitions/<id>.json`, not native Markdown commands. This renderer does not execute procedures, alter identity, or implement outcomes logic.
+
+## Version 1 record
+
+A record is a closed JSON object with `version` (integer 1), `id`, `name`, `aliases` (array), `description`, `maintainer` (registered PJangler project ID), `handler`, `input`, `effects`, `bindings`, and `clients`. Command names and IDs start with a letter; skill, source, project and agent IDs may start with a digit. The filename is `<id>.json`. Names and IDs are unique. Input has `default`; effects has `read` and `write`, both descriptions. Bindings can contain fixed `project`, `agent`, and `domain` IDs; owner checks refuse unresolved or conflicted identities. Domain bindings require project and agent plus the PJangler domain relationship contract; an older CLI lacking it refuses. `component-view` and `delegation` handlers contain `kind`, `source` and `contract`; delegation also requires an agent binding. They load the documented contract, not auto-dispatch. Clients are selected from `opencode`, `claude`, `codex`, `kimi`, `gemini`, `agy`. The validator is the executable schema authority; the adjacent synthetic example is illustrative, not a second schema.
+
+The procedure handler has `kind`, `skill` and `lineage`. Lineage starts with `{"root":"skill","path":"SKILL.md"}`, then exact relative steps such as `{"root":"skill","path":"subskills/example/SUBSKILL.md"}`. A cross-checkout step is `{"root":"source","source":"example","path":"docs/procedure.md"}`. Each predecessor must link the next relative Markdown path, or use an explicit source-qualified link such as `[procedure](source:example/docs/procedure.md)` for a cross-checkout step; a bare mention is not a route. A source-qualified hub can instead start with `{"root":"source","source":"skillex","path":"skills/skillex-skill-registry/SKILL.md"}`; its frontmatter name must match `skill`, and following paths remain relative to the source checkout. Catalog skill and source roots resolve through Skillex. Source-qualified routing does not activate a stale catalog copy; vendor sync may still need reconciliation. No directory-based parent guessing. A wild skill can consist of the first catalog step alone only with `"wild": true` and a successful, unambiguous Skillex graph classification as `wild`; an unqualified hub alone refuses.
+
+Typed handler `contract` names a source-contained JSON declaration, not a prose file. A component view declaration is `{"version":1,"kind":"component-view","read_only":true,"argv":["example","show"],"interface":"interface.md"}`. Delegation uses `{"version":1,"kind":"delegation","mode":"prepare","interface":"interface.md"}` with mode `prepare` or `dispatch` and a bound recipient. The interface is an existing file relative to the declaration. This is a reviewed owner assertion, not independent proof of its behavior; the renderer never executes its argv or dispatches a handoff. Only Flume's resolved, active `portable-specialist` employment and correlation shape is currently supported for agent binding; unresolved or other employment values refuse. Portable project relationships require a supported PJangler domain edge.
+
+## Preview, apply, check
+
+```sh
+python3 33god-platform/agent-cli/prompt_commands.py template
+python3 33god-platform/agent-cli/prompt_commands.py list
+python3 33god-platform/agent-cli/prompt_commands.py validate NAME
+python3 33god-platform/agent-cli/prompt_commands.py prompt NAME --arguments-text 'literal input'
+python3 33god-platform/agent-cli/prompt_commands.py render NAME --clients claude --output /private/output
+python3 33god-platform/agent-cli/prompt_commands.py install NAME --clients opencode,claude
+python3 33god-platform/agent-cli/prompt_commands.py install NAME --clients opencode,claude --apply
+python3 33god-platform/agent-cli/prompt_commands.py check NAME --clients opencode,claude
+```
+
+Options `--registry-dir`, `--home`, `--state-dir`, and `--platform-root` precede the subcommand. Render also previews unless `--apply` is supplied. Installation preflights selected targets and tracks per-file hashes in user state; foreign and modified files refuse. No deletion is implied. Generated projections in plugin source are local/private and must not be committed. The installer requires each plugin-source projection to be untracked and effectively Git-ignored; source owners maintain projection-root ignore rules, and preview reports any missing rule before apply. A failed apply can leave previously written files: the receipt is updated after each successful write; inspect output before retrying.
+
+OpenCode and Claude commands use `/<name>`; Gemini uses `/<name>`. Codex and Kimi plugin commands use `/33god:<name>`. Codex requires native plugin reinstall and a fresh session; Kimi requires native plugin installation and reload. Gemini requires reload or a fresh session. Agy wrappers go to `~/.gemini/antigravity-cli/skills`, not shared skills, and receive conversational input; Agy implicit advertisement is not established. OpenCode/Claude/Kimi rely on `$ARGUMENTS`, Gemini on `{{args}}`; Codex/Agy wrappers use conversational input. Do not infer argument parity from rendering. Source rendering, native installation, discovery, reload and actual invocation are separate evidence stages; this CLI only establishes rendering and its own file checks. Do not change unrelated client settings to make a probe pass.

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "sample-view",
+  "name": "sample-view",
+  "aliases": [],
+  "description": "A synthetic procedure entrypoint",
+  "maintainer": "example-project",
+  "handler": {
+    "kind": "procedure",
+    "skill": "example-hub",
+    "lineage": [
+      {"root": "skill", "path": "SKILL.md"},
+      {"root": "skill", "path": "subskills/example/SUBSKILL.md"}
+    ]
+  },
+  "input": {"default": "Show the current view."},
+  "effects": {"read": "Read example data.", "write": "Only after an explicit request."},
+  "bindings": {},
+  "clients": ["opencode", "claude", "codex", "kimi", "gemini", "agy"]
+}
