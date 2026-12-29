@@ -174,6 +174,41 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((run["status"], run["reason"]), ("gap", "ambiguous_source"))
         self.assertEqual(set(run["source"]["event_ids"]), {a["id"], b["id"], c["id"]})
 
+    async def test_a_new_conflict_after_a_gap_invalidates_once(self):
+        (a, b), (c, _) = pair(), pair()
+        for event in (a, c, b):
+            await self.deliver(event)
+        for event in ({**a, "producer": "other"}, c, {**a, "producer": "other"}):
+            await self.deliver(event)
+        self.assertEqual([(r["status"], r["reason"]) for r in self.runs()],
+                         [("gap", "ambiguous_source"), ("invalidated", "source_conflict")])
+        self.assertEqual(self.runs()[-1]["results"], self.runs()[0]["results"])
+
+    async def test_both_ends_of_the_prior_turn_are_listed_and_can_invalidate(self):
+        a, b = await self.turn("first")
+        c, d = pair("second")
+        c["causationid"] = b["id"]
+        await self.deliver(c)
+        await self.deliver(d)
+        run, = self.runs(d["id"])
+        self.assertEqual(set(run["source"]["event_ids"]), {e["id"] for e in (a, b, c, d)})
+        await self.deliver({**a, "producer": "other"})
+        self.assertEqual(self.runs(d["id"])[-1]["status"], "invalidated")
+
+    async def test_a_readable_id_names_the_rejected_cycle_but_never_touches_another(self):
+        a, b = pair()
+        broken = {**b, "data": {"thread_id": 5}}
+        await self.deliver(broken)
+        run, = self.runs(b["id"])
+        self.assertEqual((run["status"], run["trigger"]["key"]), ("rejected", b["id"]))
+        await self.deliver(a)
+        await self.deliver(b)
+        good = self.runs(b["id"])[-1]
+        self.assertEqual((good["evaluation_id"], good["status"], good["source"]["carrier"]), (run["evaluation_id"], "completed", "test"))
+        await self.deliver(broken)
+        self.assertEqual(self.runs(b["id"])[-1], good)
+        self.assertEqual((self.runs()[-1]["status"], self.runs()[-1]["trigger"]["key"][:7]), ("rejected", "sha256:"))
+
     async def test_malformed_input_is_rejected_once_without_its_content(self):
         for raw, subject in ((b'{"private reply": NaN}', runtime.END), (b"\xff", runtime.START), (b"x" * (runtime.MAX_INPUT + 1), runtime.END)):
             msg = await self.deliver(raw, subject)
@@ -238,6 +273,22 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.worker.journal.status()["cycles"], {})
         await self.deliver(a)
         self.assertEqual([r["status"] for r in self.runs()], ["completed"])
+
+    async def test_answers_stored_before_the_journal_are_adopted(self):
+        self.add_buckets(26)
+        self.jev.value = lambda call: signals.ClassifierError("timeout") if call == 2 else .9
+        _, end = await self.turn()
+        for table in ("runs", "revisions", "attempts", "blobs", "meta"):
+            self.worker.db.execute(f"DROP TABLE ej_{table}")
+        self.worker.db.commit()
+        self.worker.db.close()
+        self.bus.clear()
+        self.open()
+        await self.deliver(end)
+        run, = self.runs()
+        enabled = [r for r in run["results"] if r["disposition"] != "disabled"]
+        self.assertEqual((run["status"], run["usage"]["attempts"], len(enabled)), ("completed", 1, 27))
+        self.assertEqual({(r["disposition"], r["probability"], r["signal_id"] is None) for r in enabled}, {("matched", .9, False)})
 
 
 if __name__ == "__main__":

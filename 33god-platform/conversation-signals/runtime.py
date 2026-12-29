@@ -46,6 +46,15 @@ def project_lookup(base_url: str, event_id: str) -> str | None:
         raise Retryable("project_lookup_pending") from exc
 
 
+def readable_id(raw: bytes) -> str | None:
+    """The event id of input that was refused, if it has a usable one."""
+    try:
+        event_id = signals.parse_source(raw)["id"] if len(raw) <= MAX_INPUT else None
+        return event_id if str(uuid.UUID(event_id)) == event_id else None
+    except Exception:
+        return None
+
+
 class Worker:
     def __init__(self, *, db_path: Path, buckets_dir: Path, classifier: Any,
                  stream: str, durable: str, project_resolver: Callable[[str], str | None],
@@ -290,9 +299,11 @@ class Worker:
             gaps.append('author_attribution_unverified')
         if 'prior_reply' not in excerpt:
             gaps.append('prior_context_unavailable')
+        # Both ends of the prior turn count as evidence: a conflict in either one invalidates this cycle.
+        context = [source_id for source_id, in self.db.execute("SELECT source_id FROM cs_context_sources WHERE target=? ORDER BY rowid", (target,))]
         with self.db:
             self.journal.update(cycle, source={"project_id": project, "project_state": "resolved" if project else "none",
-                                               "event_ids": excerpt["source_event_ids"]},
+                                               "event_ids": list(dict.fromkeys([*excerpt["source_event_ids"], *context]))[:16]},
                                 input={"sha256": signals.digest(excerpt), "gaps": gaps,
                                        "characters": sum(len(excerpt.get(key, "")) for key in ("prompt", "reply", "prior_reply"))})
         eligible = []
@@ -314,11 +325,25 @@ class Worker:
         for index, offset in enumerate(range(0, len(eligible), self.classifier.CHUNK)):
             chunk = eligible[offset:offset + self.classifier.CHUNK]
             if self.db.execute("SELECT 1 FROM cs_results WHERE target=? AND bucket=?", (target, chunk[0]["id"])).fetchone():
+                with self.db:
+                    self.adopt(cycle, index, chunk, target)
                 continue
             await self.classify(cycle, index, chunk, start=start, end=end, excerpt=excerpt, project=project, gaps=gaps)
         with self.db:
             self.db.execute("UPDATE cs_turns SET status='done',reason=NULL WHERE target=?", (target,))
             self.journal.settle(cycle, "completed")
+
+    def adopt(self, cycle: str, index: int, chunk: list[dict[str, Any]], target: str) -> None:
+        """Copy answers stored before the journal existed. Their requests were never recorded, so none are claimed."""
+        results = self.journal.state(cycle)["results"]
+        signal_ids = {json.loads(body)["data"]["bucket_id"]: sid for sid, body in
+                      self.db.execute("SELECT id,envelope FROM cs_outbox WHERE target=?", (target,))}
+        for bucket in chunk:
+            if results[bucket["id"]]["disposition"] == "pending":
+                verdict, score, reason = self.db.execute(
+                    "SELECT status,probability,reason FROM cs_results WHERE target=? AND bucket=?", (target, bucket["id"])).fetchone()
+                self.journal.result(cycle, bucket["id"], verdict, reason=reason, probability=score, chunk_index=index,
+                                    signal_id=signal_ids.get(bucket["id"]))
 
     async def skip(self, cycle: str, start: dict[str, Any], end: dict[str, Any], reason: str) -> None:
         """The turn cannot or must not be evaluated. Its project is still looked up, so the skip can be found by project."""
@@ -404,7 +429,7 @@ class Worker:
             self.failure(None, "invalid_source")
             known = msg.subject.replace(".evt.", ".", 1) if msg.subject in (START, END) else None
             with self.db:
-                self.journal.reject(msg.data, known, str(exc))
+                self.journal.reject(msg.data, known, str(exc), readable_id(msg.data))
             await msg.term()
             await self.report()
         except Retryable as exc:

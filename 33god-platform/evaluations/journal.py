@@ -114,6 +114,10 @@ class Journal:
                      "taxonomy": None, "results": {}, "admitted_at": now, "settled_at": None}
             self.db.execute("INSERT INTO ej_runs(evaluation_id,trigger_key,state) VALUES(?,?,?)",
                             (evaluation_id, trigger_key, canonical(state)))
+        elif state["status"] == "rejected" and source is not None:
+            # A readable event now carries the id of one that could not be read: the cycle is about this one.
+            state["trigger"]["event_type"], state["source"] = event_type, {**NO_SOURCE, **source}
+            self._save(evaluation_id, state)
         if buckets is not None and state["taxonomy"] is None:
             sha = self._blob(canonical(buckets))
             state["taxonomy"] = {"sha256": sha, "bucket_count": len(buckets),
@@ -165,7 +169,9 @@ class Journal:
         state = self.state(evaluation_id)
         scored = any(row["probability"] is not None for row in state["results"].values())
         if status in ("gap", "excluded", "rejected"):
-            if status == "gap" and (scored or state["status"] in ("excluded", "invalidated")):
+            if status == "gap" and state["status"] == "invalidated":
+                status, reason = "invalidated", state["reason"]  # the first contradiction stands; repeats are not news
+            elif status == "gap" and (scored or state["settled_at"]) and (state["status"], state["reason"]) != ("gap", reason):
                 # It had already settled on evidence that is now contradicted: keep what it said and mark it.
                 status = "invalidated"
             else:
@@ -179,8 +185,12 @@ class Journal:
         self._save(evaluation_id, state)
         self._record(evaluation_id, state)
 
-    def reject(self, raw: bytes, event_type: str | None, reason: str) -> str:
-        evaluation_id = self.admit(raw_key(raw), event_type=event_type, event_id=None)
+    def reject(self, raw: bytes, event_type: str | None, reason: str, event_id: str | None = None) -> str:
+        """Pass the event id if it could be read. An id that already names another cycle does not touch that cycle."""
+        known = self.state(self.evaluation_id(event_id)) if event_id else None
+        if known and known["status"] != "rejected":
+            event_id = None
+        evaluation_id = self.admit(event_id or raw_key(raw), event_type=event_type, event_id=event_id)
         self.settle(evaluation_id, "rejected", reason)
         return evaluation_id
 
