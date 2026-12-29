@@ -3,6 +3,10 @@ name: Conversation signals
 role: service
 repo: ../33god-platform/conversation-signals
 description: One configurable Jev multi-label watcher for source-linked conversation candidates across agent platforms.
+changelog:
+  topics:
+  - g7
+  - service
 kind: service
 first_party: true
 domain: G7

@@ -2,7 +2,7 @@
 id: crank
 name: Crank
 role: agent
-repo: delorenj/crank
+repo: ../crank
 description: Checks in on each live agent session, gets it moving when it stopped and steers it back when it drifts.
 changelog:
   topics:

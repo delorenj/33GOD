@@ -2,7 +2,7 @@
 id: git-hooks
 name: git hooks
 role: guard
-repo: ../../.config/git/hooks
+repo: ~/.config/git/hooks
 description: Machine-wide pre-commit, pre-push and post-commit guards that every repo on the host runs.
 changelog:
   topics:
