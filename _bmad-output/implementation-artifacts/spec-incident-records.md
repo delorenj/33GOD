@@ -2,7 +2,7 @@
 title: 'Source-linked incident records: first usable end-to-end slice'
 type: 'feature'
 created: '2026-12-28'
-status: 'in-review'
+status: 'done'
 baseline_commit: '33dae5bad2322a1403591cc565ac30365a088807'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -51,7 +51,7 @@ Implement the approved incident-record plan as one usable path for operational i
 - [x] Bloodbank: six incident fact schemas and validation/docs/tests; stable-envelope publishing/replay reuse.
 - [x] Candystore: transactional incident fact projection, list/search/show/trace API and CLI; retention protection; duplicate/conflict/replay tests.
 - [x] Platform: authoring workflow and spool, report templates/input manifests, publication receipt linking, source-owned subskill and README/tests.
-- [ ] Integration: focused independent review, component merges/pushes, live deployment/readback, seed reboot import, verified HTML/MD report, hub availability, platform changelog/pointers.
+- [x] Integration: focused independent review, component merges/pushes, live deployment/readback, seed reboot import, verified HTML/MD report, hub availability, platform changelog/pointers.
 
 **Acceptance Criteria:**
 - Given the verified reboot prompt, when the case is imported, then show/trace returns its actual source ID and complete preserved prompt/findings rather than a sampled session summary.
@@ -76,6 +76,9 @@ Contract coordination is in this spec and a shared data contract written before 
 - Real imported incident `edab8f53-9a12-59b4-bf38-8d69b336fb52`; resolution event `7a4d1b4a-4ece-5d0a-b251-4dbd1b465402`; report publication `b82aedf9-3063-5248-8355-31e0dc85292f`, report-link `799f8501-721e-53a7-ae8a-713121a3feb3`; report input SHA256 `07852b092e178b621df578e036d73990eeece5925da7dae004f7d9954e679807`. Terminal publication and all3servedfiles verified. BrowserDOM readback confirmed headings/content; only favicon403 observed in console. No visual pixel review or physicalmobile test claimed.
 - Companion imported separately: case `467c54a6-937b-4576-a3b4-b3e113a4125d`, assessment event `7a843e9b-0272-450d-a3ea-349187c8edd2`; report publication `9868a37a-5f57-55ff-85a8-210c5ee1ba6a`, link `e79ce68e-666c-56a4-8126-c046c36fbfaa`, source input digest `5858c7ac819aa96e7e7f46d65a944daf03aa102b49bc6bfc783cad358276dfd9`. Retry returned already_recorded, no score fabricated.
 - Platform11incident and11pushback tests passed; rendering detector returned no findings. Platform registry validation blocked by pre-existing git-hooks component repo path `/home/delorenj/code/.config/git/hooks`, unchanged by this task. Advisor unavailable; independent reviews performed instead, no advisor completion claim. Full unlike-harness live session dogfood not run; CLI is harness-neutral and actual OpenCode sources exercised, no claim Hermes live session tested.
+
+- Delivery pointers: Bloodbank `5d1fe1080485fab85b01464290ef718a107f84f7`; Candystore `d770690ab203bfb607ec69bb00f2fb7da38e2236`; Skillex catalog `417c8eda09439af35ca358506bc3021d9afe385a`, parent `6f615e95bba9413319a1938b0b7e871f396aff2b`. Updated active global hub source bytes verified and repeated vendor preview reports unchanged. Cadence/owner hooks require no new schedules. Catalog vendoring also carried already-committed command-authoring route from another session, preserved rather than overwritten.
+- Completion means first incident write/read/report and companion capture/report are live; deferred broader integrations are not implied. No automatic Pushback classifier or lifetime-score denominator collection was built. The next agent uses source hub routes and owner CLI, with explicit invocation rather than invisible capture.
 
 ## Review Triage Log
 
