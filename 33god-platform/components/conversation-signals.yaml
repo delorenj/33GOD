@@ -1,0 +1,47 @@
+id: conversation-signals
+name: Conversation signals
+role: service
+repo: ../33god-platform/conversation-signals
+description: One configurable Jev multi-label watcher for source-linked conversation candidates across agent platforms.
+kind: service
+first_party: true
+domain: G7
+c4:
+  level: container
+  parent: ''
+status: built-not-running
+summary: Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.
+role_in_system: Pushback is the first bucket; action handlers and operator influence scoring stay separate.
+tech:
+- python
+- nats
+- sqlite
+runtime: systemd user conversation-signals.service
+relations:
+- to: bb-nats
+  kind: consumes-from
+  via: bloodbank.evt.conversation.turn.started and completed
+  evidence: 33god-platform/conversation-signals/runtime.py
+- to: bb-nats
+  kind: publishes-to
+  via: bloodbank.evt.conversation.signal.detected
+  evidence: 33god-platform/conversation-signals/runtime.py
+- to: jev-litellm
+  kind: calls
+  via: POST https://jev.delo.sh/typesafe/v1/systemone
+  evidence: 33god-platform/conversation-signals/signals.py
+- to: candystore
+  kind: calls
+  via: GET /events/<id> for resolved project; event read model for review
+  evidence: 33god-platform/conversation-signals/runtime.py
+evidence:
+- 33god-platform/conversation-signals/README.md
+- 33god-platform/conversation-signals/tests/test_runtime.py
+- bloodbank/schemas/bloodbank/conversation/signal.detected.json
+confidence: high
+factory:
+  near: cataloguer
+  aliases: [signal-watcher]
+surfaces:
+- systemd:conversation-signals.service
+- producer:conversation-signals

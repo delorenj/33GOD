@@ -116,6 +116,8 @@ workspace "33GOD" "One map of every component (I-12)" {
       group "Enrichment and Memory" {
         c_aai_gateway = container "AutomaticAI LLM gateway" "One front door that routes every model request to the right provider." "newapi" {
         }
+        c_conversation_signals = container "Conversation signals" "Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates." "python, nats, sqlite" {
+        }
         c_cost_bridge = container "cost-bridge" "Takes in billing cost records over HTTPS, puts them on the bus and replays them into the AutomaticAI portal until each one is confirmed saved." "python" {
         }
         c_enricher = container "Candystore enricher" "Adds search embeddings to stored events so they can be found by meaning." "python, bge-small" {
@@ -286,6 +288,10 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_client_portal -> c_cloudflare "calls" "send_email binding EMAIL (auth mail)"
     c_commonproject -> c_plane "calls" "POST /api/v1/workspaces/{ws}/projects/ (create-plane-project.sh)"
     c_commonproject -> c_hook_hub "reads" "~/.config/33god/hook-hub/ownership.json (BB_HOOK_OWNERSHIP)"
+    c_conversation_signals -> c_bb_nats "consumes-from" "bloodbank.evt.conversation.turn.started and completed"
+    c_conversation_signals -> c_bb_nats "publishes-to" "bloodbank.evt.conversation.signal.detected"
+    c_conversation_signals -> c_jev_litellm "calls" "POST https://jev.delo.sh/typesafe/v1/systemone"
+    c_conversation_signals -> c_candystore "calls" "GET /events/<id> for resolved project; event read model for review"
     c_cost_bridge -> c_bb_nats "publishes-to" "NATS publish"
     c_cost_bridge -> c_bb_nats "consumes-from" "pull consumer portal-cost-observations-v1 on BLOODBANK_EVENTS"
     c_cost_bridge -> c_client_portal "calls" "POST COST_PORTAL_URL (automaticai.io/api/cost-observations)"

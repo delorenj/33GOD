@@ -40,6 +40,7 @@ flowchart LR
   end
   subgraph G7["Enrichment and Memory"]
     c_aai_gateway["AutomaticAI LLM gateway"]
+    c_conversation_signals["Conversation signals"]
     c_cost_bridge["cost-bridge"]
     c_enricher["Candystore enricher"]
     c_hindsight["Hindsight"]
@@ -140,6 +141,10 @@ flowchart LR
   c_client_portal -->|calls| c_cloudflare
   c_commonproject -->|calls| c_plane
   c_commonproject -->|reads| c_hook_hub
+  c_conversation_signals -->|consumes-from| c_bloodbank
+  c_conversation_signals -->|publishes-to| c_bloodbank
+  c_conversation_signals -->|calls| c_jev_litellm
+  c_conversation_signals -->|calls| c_candystore
   c_cost_bridge -->|publishes-to| c_bloodbank
   c_cost_bridge -->|consumes-from| c_bloodbank
   c_cost_bridge -->|calls| c_client_portal

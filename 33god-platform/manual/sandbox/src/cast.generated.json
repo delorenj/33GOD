@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "e7393a85be65a675c9792fd0c57fb1481e13ffa21e1450037806e38edc853fda",
+  "digest": "1eabfac1159e638c67cbcf7f0788d1645322b99c56654e9314ab3ee570bdb16a",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -274,6 +274,18 @@
       "station": null,
       "near": "crew",
       "aliases": []
+    },
+    "conversation-signals": {
+      "name": "Conversation signals",
+      "summary": "Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.",
+      "domain": "G7",
+      "first_party": true,
+      "status": "built-not-running",
+      "station": null,
+      "near": "cataloguer",
+      "aliases": [
+        "signal-watcher"
+      ]
     },
     "cost-bridge": {
       "name": "cost-bridge",
@@ -1084,6 +1096,7 @@
     "n8n-nodes-bloodbank": "n8n-nodes-bb",
     "naming-contract": "event-contract",
     "nats": "bb-nats",
+    "signal-watcher": "conversation-signals",
     "team-dashboard": "holocene",
     "vault-projector": "artifact-vault-projector",
     "voxxy": "vox",
@@ -1347,6 +1360,10 @@
       {
         "producer": "codex-cli",
         "id": "agent-hooks"
+      },
+      {
+        "producer": "conversation-signals",
+        "id": "conversation-signals"
       },
       {
         "producer": "delonet-daily-report",

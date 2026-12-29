@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "d76fe9fe018aeb72a2483aa4f994d1bc7ee5cb3d5b24b550e218e5563e9af432",
+  "registry_digest": "0f4d308d906d310904ef80c6e247ce57772aa095c83671b15f6d37148a740ed1",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -578,6 +578,25 @@
       "role_in_system": "Keeps new repos consistent.",
       "tech": [],
       "runtime": "template",
+      "public_card": {}
+    },
+    {
+      "id": "conversation-signals",
+      "name": "Conversation signals",
+      "kind": "service",
+      "first_party": true,
+      "domain": "G7",
+      "level": "container",
+      "parent": "",
+      "status": "built-not-running",
+      "summary": "Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.",
+      "role_in_system": "Pushback is the first bucket; action handlers and operator influence scoring stay separate.",
+      "tech": [
+        "python",
+        "nats",
+        "sqlite"
+      ],
+      "runtime": "systemd user conversation-signals.service",
       "public_card": {}
     },
     {
@@ -2433,6 +2452,30 @@
       "via": "~/.config/33god/hook-hub/ownership.json (BB_HOOK_OWNERSHIP)"
     },
     {
+      "from": "conversation-signals",
+      "to": "bb-nats",
+      "kind": "consumes-from",
+      "via": "bloodbank.evt.conversation.turn.started and completed"
+    },
+    {
+      "from": "conversation-signals",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "bloodbank.evt.conversation.signal.detected"
+    },
+    {
+      "from": "conversation-signals",
+      "to": "jev-litellm",
+      "kind": "calls",
+      "via": "POST https://jev.delo.sh/typesafe/v1/systemone"
+    },
+    {
+      "from": "conversation-signals",
+      "to": "candystore",
+      "kind": "calls",
+      "via": "GET /events/<id> for resolved project; event read model for review"
+    },
+    {
       "from": "cost-bridge",
       "to": "bb-nats",
       "kind": "publishes-to",
@@ -3772,10 +3815,10 @@
     }
   ],
   "counts": {
-    "components": 102,
-    "first_party": 82,
+    "components": 103,
+    "first_party": 83,
     "external": 20,
     "live": 88,
-    "edges": 305
+    "edges": 309
   }
 }
