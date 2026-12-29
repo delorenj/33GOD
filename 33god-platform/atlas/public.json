@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "8a8f79629128c3e7ad8bd15cfb47dc5bdbda8d772202072415664395c7587436",
+  "registry_digest": "ceedeed37ada1ee6e758b7d7d185091130ce8f8447b1b6d4419e3b3559569165",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2189,11 +2189,6 @@
     {
       "from": "crank",
       "to": "jev-litellm",
-      "kind": "calls"
-    },
-    {
-      "from": "crank",
-      "to": "cloudflare",
       "kind": "calls"
     },
     {

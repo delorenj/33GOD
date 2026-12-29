@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "8a8f79629128c3e7ad8bd15cfb47dc5bdbda8d772202072415664395c7587436",
+  "registry_digest": "ceedeed37ada1ee6e758b7d7d185091130ce8f8447b1b6d4419e3b3559569165",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -630,7 +630,7 @@
       "tech": [
         "zellij"
       ],
-      "runtime": "Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach / crank-detach (crank attach|detach --hook). Each fire runs crank fire -> crank-pane (crank.engine), which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only",
+      "runtime": "Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach / crank-detach (crank attach|detach --hook). Each fire runs crank fire -> crank-pane (crank.engine), which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the crank-watchdog (*/15) and scheduling-policy-drift reports. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only",
       "public_card": {}
     },
     {
@@ -2497,13 +2497,7 @@
       "from": "crank",
       "to": "jev-litellm",
       "kind": "calls",
-      "via": "POST jev.delo.sh/typesafe/v1/systemone (zcrank-gate)"
-    },
-    {
-      "from": "crank",
-      "to": "cloudflare",
-      "kind": "calls",
-      "via": "Workers AI @cf/cloudflare/clairic (zcrank-gate)"
+      "via": "POST jev.delo.sh/typesafe/v1/systemone (names each prod's category)"
     },
     {
       "from": "crank",
@@ -3831,6 +3825,6 @@
     "first_party": 83,
     "external": 20,
     "live": 89,
-    "edges": 311
+    "edges": 310
   }
 }

@@ -62,7 +62,7 @@ today = ["crank (submodule: session bindings, policy, engine, crank agent prompt
          "pjangler src/crank (pj crank, the control surface: writes the crank block, finds live panes, TUI; prompt segment)",
          "bloodbank services/agent-hooks/core/statekit (Redis state-machine kit) + hook-hub crank-attach/detach, crank-tag, crank-keys-guard",
          "33god-platform skills/33god-hub/subskills/crank (the skill)", "candybar crank-<session> exec rows, crank-attention-officer, crank-watchdog",
-         "hermes profile 33god-pm (attention officer only; legacy job 777c511a009c paused)"]
+         "hermes profile 33god-pm (attention officer only)"]
 requires = ["agent.state", "agent.session", "pane.topology", "pane.input", "project.identity", "agent.job", "clock"]
 platforms = ["linux"]
 initiatives = ["I-8", "I-9"]

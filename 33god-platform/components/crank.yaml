@@ -24,20 +24,14 @@ runtime: >-
   (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach /
   crank-detach (crank attach|detach --hook). Each fire runs crank fire -> crank-pane (crank.engine),
   which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the
-  crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is
-  paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce
+  crank-watchdog (*/15) and scheduling-policy-drift reports. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce
   the [crank] tag. Skill: 33god-hub subskills/crank/SUBSKILL.md. Not desktop-only
 relations:
 - to: jev-litellm
   kind: calls
-  via: POST jev.delo.sh/typesafe/v1/systemone (zcrank-gate)
-  evidence: crank/bin/zcrank-gate.py:65
-  anchor: import os as _os; JEV_URL = _os.environ.get("JEV_URL") or "https://jev.delo.sh/typesafe/v1/systemone"
-- to: cloudflare
-  kind: calls
-  via: Workers AI @cf/cloudflare/clairic (zcrank-gate)
-  evidence: crank/bin/zcrank-gate.py:66
-  anchor: CLAIRIC_FMT = ("https://api.cloudflare.com/client/v4/accounts/"
+  via: POST jev.delo.sh/typesafe/v1/systemone (names each prod's category)
+  evidence: crank/src/crank/config.py:20
+  anchor: JEV_URL = os.environ.get("JEV_URL") or "https://jev.delo.sh/typesafe/v1/systemone"
 - to: redis
   kind: reads
   via: FCALL_RO crank_resolve (the one copy of the on/off + interval rule) over zcrank:tab:*, zcrank:pane:*, zcrank:config; redis-cli KEYS/HGET zcrank:tab:* for tab-key matching
@@ -78,7 +72,7 @@ notes: |-
   zcrank:config). New keys: crank:p:<session>:<pane> (resolved on/since/decided_by/interval/keys/owners/last_run/
   next_due/scan_ms/held/seq, 1d TTL), crank:idx:panes, crank:t:<session>:<pane> and crank:t (transition streams),
   crank:engine (heartbeat), pubsub channel crank:transitions (one JSON per edge). Operator views: zcrankctl pane,
-  history, tail. The gate (zcrank-gate.py via zcrank.py classify) reads the ASM state of each pane first
+  history, tail. zcrank.py classify reads the ASM state of each pane first
   (working/tool_running/delegating -> working; awaiting_human/idle -> waiting; failed and anything else fall back to
   the screen) and reports state_source and asm_state per pane, skipping the 2.5s re-dump when ASM answers. The
   on_since.json writer is retired (its reader only seeds new panes; remove after 2026-12-01).
