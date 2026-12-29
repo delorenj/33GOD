@@ -26,7 +26,19 @@ Observed 2026-12-28 America/New_York (2026-12-29 UTC). The runtime and procedure
 
 Native argument syntax is deliberately different for plugin skills and prompt commands. Literal input tests cover serializer/prompt construction; they do not prove every client's expansion of every possible string. The successful OpenCode query and the Codex routed-but-blocked query are separate evidence, not a claim that two unlike runtimes both retrieved data successfully.
 
-## Registry and activation boundary
+## December 29 correction: artifact-first add-accomplishment
+
+The stable record ID `canonical-accomplishments` now exposes `add-accomplishment`, with no old-name alias. The record explicitly retires `accomplishments`. Source research and narrative synthesis are agentic; list/show/filtering remain in the outcomes CLI. `command-create` remains agentic and its canonical-record hash is unchanged.
+
+- Command installer suite: **32 passed** after independent review repaired same-content replacement between plan/apply and missing-parent deletion recovery. Outcome/report suite: **19 passed**, including artifact contents, source-private-field omission, audience review, exact recognition readback, HTML/Markdown escaping, deterministic bytes, existing-output refusal and interrupted-bundle rollback preserving foreign replacements.
+- Actual six-client migration wrote seven new files and retired seven old receipt-owned files, preserving the Kimi manifest and other commands. Repeat apply changed zero; both new command and command-create check clean. Receipt contains only the seven new-name files for this ID and no pending/delete state.
+- OpenCode native discovery after supported reload lists add-accomplishment and command-create and excludes accomplishments. Native empty-input invocation returned exactly: “What accomplishment would you like to recognize?” It did not list, publish or fabricate a subject.
+- Codex supported plugin reinstall refreshed the cache: new skill present, old skill absent, command-create retained. Kimi native TUI trust/update refreshed managed commands: new file matches source and old file is absent. Its account still reports rejected token; no model execution claim. Claude, Gemini and Agy projections changed and installer checks passed; prior provider/configuration/permission limits were not bypassed or repeatedly probed.
+- A synthetic independent agent exercise produced narrative synthesis, retained unverified evidence/causation limitations and packaged only a draft without publication or event emission.
+- Real artifact packaging reused the already-recorded DeLoDocs recognition, not a new recognition. Exact Candystore readback verified the input record. Artifact service publication command `26b0d865-20fd-46fb-b321-f64ef10cb8b8` returned published, event `03727743-ba18-573c-ae35-3f58960b3528`. Anonymous GET matched index.html (8529 bytes, SHA-256 `74baae4c1f2a43800fb9be86a0b1eddb6fa719303395eb48469a7ea9fc084e55`), report.md and manifest.json. Entry: https://s3.delo.sh/projects/33god/2026-12-29/accomplishment-67b1f47f-4ec7b1c1b2f3/index.html . The report summarizes sources and retains outcome/recognition IDs while omitting raw prompt text, native refs and private archive locators. Audience review remains a human/agent assertion, not automatic privacy proof. Unrelated older artifact-spool rejection warnings were left untouched.
+- The existing CLI query still returns exactly one DeLoDocs recognition for December 28 with coverage caveats; this feature correction and report publication did not create a duplicate.
+
+## Registry and activation boundary (December 28 historical state)
 
 Command names are `accomplishments` and `command-create`, backed by one private authored record each. Procedure text remains in the platform/Skillex source hubs; generated adapters contain references and default/effect policy, not copied procedure bodies. The new records and projections do not migrate legacy commands.
 
