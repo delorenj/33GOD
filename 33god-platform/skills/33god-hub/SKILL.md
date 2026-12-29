@@ -73,6 +73,7 @@ never auto-listed). Read the one that matches, then come back.
 
 | Load when | Sub-skill |
 |---|---|
+| Operational incident history, source-linked authoring, resolution, recurrence or sanitized reports | [subskills/incidents/SUBSKILL.md](subskills/incidents/SUBSKILL.md) |
 | Crank: turning it on or off, "is the crank alive?", `⚠ crank stalled`, a pane poked wrongly or never, crank.lua / Redis / prompt segment, the retired tab-keyed beat | [subskills/crank/SUBSKILL.md](subskills/crank/SUBSKILL.md) |
 | Starting non-trivial work in any 33GOD repo, two agents might share a checkout, or auditing stale worktrees (where they live, rebasing, land-or-delete) | [subskills/worktrees/SUBSKILL.md](subskills/worktrees/SUBSKILL.md) |
 | Adding or changing a 33GOD slash command, menu or pane in an agent CLI (Claude Code, Codex, OpenCode), e.g. `/identity`; one `33god` plugin per CLI under `33god-platform/agent-cli/` | [subskills/agent-cli-extensions/SUBSKILL.md](subskills/agent-cli-extensions/SUBSKILL.md) |
