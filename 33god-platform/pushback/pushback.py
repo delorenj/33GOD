@@ -24,6 +24,7 @@ PRODUCER = 'operator-pushback'
 KIND = 'operator_pushback'
 PAGE_SIZE = 200
 MAX_PAGES = 50
+LATEST_TEMPLATE_VERSION = 1
 
 
 def validate(record):
@@ -271,7 +272,12 @@ def safe_report_url(value):
 def link_report(client, eid, receipt, manifest_bytes, apply=False, runner=subprocess.run):
     assessment = read_event(client, eid)
     manifest = strict_json(manifest_bytes)
-    if manifest_bytes != canonical(manifest).encode('utf-8') or manifest != snapshot(client, eid):
+    if not isinstance(manifest, dict):
+        raise Error('invalid report input manifest')
+    version = manifest.get('template_version')
+    if type(version) is not int or version not in RENDERERS:
+        raise Error('unsupported or missing report template version')
+    if manifest_bytes != canonical(manifest).encode('utf-8') or manifest != snapshot(client, eid, version):
         raise Error('manifest must be canonical and exactly match the current assessment chain')
     digest = hashlib.sha256(manifest_bytes).hexdigest()
     if not isinstance(receipt, dict) or receipt.get('ok') is not True or receipt.get('state') not in ('published', 'duplicate') or not isinstance(receipt.get('event_ids'), list) or len(receipt['event_ids']) != 1:
@@ -287,13 +293,21 @@ def link_report(client, eid, receipt, manifest_bytes, apply=False, runner=subpro
     if not isinstance(artifact, dict) or artifact.get('host') != 'minio-projects' or artifact.get('entry_url') != url or not isinstance(project, dict) or project.get('slug') != assessment['pushback']['project']:
         raise Error('publication project or entry URL mismatch')
     files = artifact.get('files')
-    if not isinstance(files, list) or not any(isinstance(f, dict) and f.get('path') == 'manifest.json' and f.get('sha256') == digest for f in files):
+    if not isinstance(files, list):
+        raise Error('publication does not contain a file manifest')
+    manifest_entries = [f for f in files if isinstance(f, dict) and f.get('path') == 'manifest.json']
+    if len(manifest_entries) != 1 or manifest_entries[0].get('sha256') != digest:
         raise Error('publication does not contain the exact frozen manifest')
     # Bind the served entry to the rendered output, not merely to a manifest in the same bundle.
-    expected_html = hashlib.sha256(report_content(manifest, digest)[1].encode('utf-8')).hexdigest()
+    markdown, page = report_content(manifest, digest)
     entry_name = urlsplit(url).path.rsplit('/', 1)[-1]
-    if not any(isinstance(f, dict) and f.get('path') == entry_name and f.get('sha256') == expected_html for f in files):
-        raise Error('published entry does not match rendered report bytes')
+    if entry_name != 'report.html':
+        raise Error('published entry must be report.html')
+    for name, content in (('report.html', page), ('report.md', markdown)):
+        expected = hashlib.sha256(content.encode('utf-8')).hexdigest()
+        matches = [f for f in files if isinstance(f, dict) and f.get('path') == name]
+        if len(matches) != 1 or matches[0].get('sha256') != expected:
+            raise Error('published ' + name + ' does not match rendered report bytes')
     link = {'case_id': assessment['pushback']['case_id'], 'assessment_event_id': eid, 'publication_event_id': publication_id, 'input_sha256': digest, 'entry_url': url}
     body = {'repo': assessment['pushback']['project'], 'decision': 'Associate published report with operator pushback assessment', 'record_kind': REPORT_KIND, 'report_link': link}
     event_id = str(uuidlib.uuid5(REPORT_NAMESPACE, canonical(body)))
@@ -337,9 +351,12 @@ def trace(client, eid):
     return chain
 
 
-def snapshot(client, eid):
+def snapshot(client, eid, template_version=None):
     chain = trace(client, eid)
-    return {'format': 'operator-pushback-report-input-v1', 'records': chain,
+    version = LATEST_TEMPLATE_VERSION if template_version is None else template_version
+    if type(version) is not int or version not in RENDERERS:
+        raise Error('unsupported report template version')
+    return {'format': 'operator-pushback-report-input-v1', 'template_version': version, 'records': chain,
             'coverage': 'Explicit assessment chain only; source references and gaps are author-supplied. No complete decision cohort or quality inference.',
             'metrics': {'status': 'unavailable', 'reason': 'eligible decision cohort and denominator coverage are not defined'}}
 
@@ -348,7 +365,7 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, ensure_ascii=False, allow_nan=False, indent=2) + '\n'
 
 
-def report_content(manifest, digest):
+def render_v1(manifest, digest):
     records = manifest['records']
     current = records[0]['pushback']
     # All user-authored content remains inert text in both HTML and Markdown.
@@ -399,6 +416,17 @@ def report_content(manifest, digest):
 :root{color-scheme:light; font-family:system-ui,-apple-system,sans-serif; color:#202a29; background:#f6f3eb}*{box-sizing:border-box}body{margin:0;line-height:1.65}main{max-width:76ch;margin:auto;padding:clamp(1.2rem,5vw,3.5rem)}header{border-bottom:2px solid #273f3c;padding-bottom:1.5rem}h1{font-family:Georgia,serif;font-size:clamp(2rem,7vw,3.5rem);line-height:1.1;margin:.5rem 0 1rem}h2{font-family:Georgia,serif;font-size:1.5rem;line-height:1.2;margin:0 0 .7rem}section{padding:1.8rem 0;border-bottom:1px solid #c8ccc2}p{margin:.65rem 0;overflow-wrap:anywhere;white-space:pre-wrap}code{font-size:.9em;overflow-wrap:anywhere}a{color:#064f60;text-decoration-thickness:2px;text-underline-offset:3px}a:focus-visible{outline:3px solid #bd661f;outline-offset:3px}.meta{font-size:.9rem;color:#3e5450}.kicker{font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#3e5450;font-size:.8rem}@media print{body{background:white}main{padding:0}section{break-inside:avoid}}
 </style></head><body><main><header><div class="kicker">Decision provenance</div><h1>Operator pushback assessment</h1>''' + '<p>' + esc(current['decision']) + '</p><p class="meta">Project: ' + esc(current['project']) + '<br>Case: ' + esc(current['case_id']) + '<br>Decision: ' + esc(current['decision_id']) + '<br>Input SHA-256: <code>' + digest + '</code></p><p><a href="manifest.json">Open frozen input manifest</a></p></header>' + ''.join(body) + '</main></body></html>\n'
     return '\n'.join(md), page
+
+
+# Renderers are immutable after release. Add new versions rather than editing v1.
+RENDERERS = {1: render_v1}
+
+
+def report_content(manifest, digest):
+    version = manifest.get('template_version') if isinstance(manifest, dict) else None
+    if type(version) is not int or version not in RENDERERS:
+        raise Error('unsupported or missing report template version')
+    return RENDERERS[version](manifest, digest)
 
 
 def render(manifest, root):

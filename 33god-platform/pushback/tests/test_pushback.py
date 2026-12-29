@@ -129,9 +129,11 @@ class PushbackTests(unittest.TestCase):
         import hashlib
         r = example(); c = Client(); c.events[E] = event(r)
         manifest = m.canonical(m.snapshot(c, E)).encode(); digest = hashlib.sha256(manifest).hexdigest()
-        html_digest = hashlib.sha256(m.report_content(json.loads(manifest), digest)[1].encode()).hexdigest()
+        markdown, page = m.report_content(json.loads(manifest), digest)
+        html_digest = hashlib.sha256(page.encode()).hexdigest()
+        markdown_digest = hashlib.sha256(markdown.encode()).hexdigest()
         url = 'https://s3.delo.sh/projects/example/2026-12-28/report/report.html'
-        c.events[E2] = {'id': E2, 'type': 'bloodbank.project.artifact.published', 'data': {'project': {'slug': 'example'}, 'artifact': {'host': 'minio-projects', 'entry_url': url, 'files': [{'path': 'manifest.json', 'sha256': digest}, {'path': 'report.html', 'sha256': html_digest}]}}}
+        c.events[E2] = {'id': E2, 'type': 'bloodbank.project.artifact.published', 'data': {'project': {'slug': 'example'}, 'artifact': {'host': 'minio-projects', 'entry_url': url, 'files': [{'path': 'manifest.json', 'sha256': digest}, {'path': 'report.html', 'sha256': html_digest}, {'path': 'report.md', 'sha256': markdown_digest}]}}}
         receipt = {'ok': True, 'state': 'published', 'event_ids': [E2], 'entry_url': url}
         def runner(args, **kwargs):
             self.assertIn('--check', args)
@@ -140,6 +142,22 @@ class PushbackTests(unittest.TestCase):
         result = m.link_report(c, E, receipt, manifest, False, runner)
         self.assertEqual(result['status'], 'dry_run_validated')
         self.assertEqual(m.link_report(c, E, receipt, manifest, False)['status'], 'dry_run_validated')
+        # New defaults must not change verification of the previously frozen v1.
+        with patch.object(m, 'LATEST_TEMPLATE_VERSION', 2), patch.dict(m.RENDERERS, {2: lambda *_: ('new markdown', 'new html')}):
+            self.assertEqual(m.snapshot(c, E)['template_version'], 2)
+            self.assertEqual(m.link_report(c, E, receipt, manifest, False, runner)['status'], 'dry_run_validated')
+            with tempfile.TemporaryDirectory() as tmp:
+                rendered = m.render(json.loads(manifest), tmp)
+                self.assertEqual((Path(rendered['directory']) / 'report.html').read_text(), page)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = json.loads(manifest); bad['template_version'] = 999
+            with self.assertRaises(m.Error): m.render(bad, tmp)
+            with self.assertRaises(m.Error): m.link_report(c, E, receipt, m.canonical(bad).encode(), False, runner)
+            del bad['template_version']
+            with self.assertRaises(m.Error): m.render(bad, tmp)
+        c.events[E2]['data']['artifact']['files'][2]['sha256'] = '0' * 64
+        with self.assertRaises(m.Error): m.link_report(c, E, receipt, manifest, False, runner)
+        c.events[E2]['data']['artifact']['files'][2]['sha256'] = markdown_digest
         self.assertEqual(result['report_link']['assessment_event_id'], E)
         def apply_runner(args, **kwargs):
             body = json.loads(kwargs['input']); eid = args[args.index('--id') + 1]
