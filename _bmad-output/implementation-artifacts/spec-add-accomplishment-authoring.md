@@ -1,7 +1,7 @@
 ---
 title: Correct accomplishments to agentic artifact-first add-accomplishment
 created: '2026-12-29'
-status: in-progress
+status: done
 route: dispatch
 baseline_commit: 83c3f026073ba7ad870a40e1f34c9c429b78a92d
 context: []
@@ -41,9 +41,9 @@ Renaming must retire only obsolete unchanged receipt-owned projections for that 
 
 ## Tasks
 
-- [ ] Runtime worker: implement safe rename retirement and tests; README describe supported same-ID lifecycle. Work only prompt_commands.py, tests/test_prompt_commands.py, agent-cli/README.md. No live changes, commits or pushes; parent owns integration and actual record migration.
-- [ ] Parent: rewrite command procedure artifact-first, add report outline and focused workflow contract tests, update private definition/docs, source hub guide and current verification/changelog without erasing historical probes.
-- [ ] Parent: independently review focused code changes, land source then registry, preview/apply actual rename across six projections, refresh copied plugin caches, reload and verify native old-name absent/new-name present, empty-input elicitation and command-create unchanged. Existing client auth/permission blockers stay explicit.
+- [x] Runtime worker: implement safe rename retirement and tests; README describe supported same-ID lifecycle. Work only prompt_commands.py, tests/test_prompt_commands.py, agent-cli/README.md. No live changes, commits or pushes; parent owns integration and actual record migration.
+- [x] Parent: rewrite command procedure artifact-first, add report outline and focused workflow contract tests, update private definition/docs, source hub guide and current verification/changelog without erasing historical probes.
+- [x] Parent: independently review focused code changes, land source then registry, preview/apply actual rename across six projections, refresh copied plugin caches, reload and verify native old-name absent/new-name present, empty-input elicitation and command-create unchanged. Existing client auth/permission blockers stay explicit.
 
 ## Rename design
 
@@ -56,3 +56,11 @@ Approved directly by user's implement-proposed-changes objective, no additional 
 ## Verification
 
 Focused command/outcome tests, workflow contract assertions, source-hub lint and diff checks; live registry validation/install/check and native discovery. Actual agent exercise on synthetic evidence checks source report behavior without emitting a fact. Report all clients' real install/discovery/invoke state, do not repeat unchanged failure probes.
+
+## Delivery and review
+
+Implemented platform source at e60ffc8 and private record correction at c38a244; stable command ID preserved, public name add-accomplishment with retired_names accomplishments and no compatibility alias. Source Skillex guidance landed91bed66617be61b2fa9b9bcb40fc4d5edb962a39 without catalog mutation. Rename lifecycle independent review found plan-to-apply inode loss and missing-parent recovery; both corrected and confirmed, suite32 passed. Artifact renderer review found mid-bundle failure obstructing retry; corrected with owned-inode rollback and foreign preservation, report tests6 passed, total outcomes19.
+
+Live migration: seven writes plus seven old receipt-owned retirements across six clients, repeat zero, checks clean, command-create record and legacy identity/voice hashes unchanged. OpenCode native registry excludes old name and includes new, empty invocation asks subject instead of listing. Native Codex and Kimi copied caches updated by supported installers and old name absent. Known client provider/login/config/permission and catalog-drift limits remain unchanged, no bypass.
+
+Artifact path verified with existing DeLoDocs recognition: exact readback, research narrative and report bundle, service terminal published receipt, anonymous byte equality on all3 files. No new recognition created; deterministic query still returns1. A separate synthetic authoring exercise preserved unresolved evidence and draft state. The artifact link and source/recognition/publication identities are recorded in agent-cli/VERIFICATION.md. This task implements corrected authoring and migration, not resolution of unrelated client authentication or proof every framework can execute today.
