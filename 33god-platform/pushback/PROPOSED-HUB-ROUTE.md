@@ -1,0 +1,3 @@
+# Proposed 33god-hub route (not yet integrated)
+
+When an agent needs to record, query or render a specific operator objection to a recommendation and its adoption or reassessment, use `33god-platform/pushback/README.md` and its `pushback.py` CLI. Record a repo decision, not an incident or an automatic quality score. Preserve source identities, missing assistant-message links, criterion, assessor, disposition and any later supersession. Review bus and report text for privacy. Do not publish from a dry-run, and do not infer lifetime influence without an eligible-decision denominator. The parent owns integration into the shared hub skill.

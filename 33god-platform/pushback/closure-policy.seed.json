@@ -1,0 +1,28 @@
+{
+  "event_id": "7a843e9b-0272-450d-a3ea-349187c8edd2",
+  "correlation_id": "38859eb9-2b01-4efe-ac7d-f22b41d87843",
+  "causation_id": "6478ac4d-60a5-5939-9c30-0193959cfbd8",
+  "pushback": {
+    "record_kind": "operator_pushback",
+    "format_version": 1,
+    "case_id": "467c54a6-937b-4576-a3b4-b3e113a4125d",
+    "decision_id": "a1267148-4349-433c-b5eb-ea2cd8e2365c",
+    "project": "33god",
+    "decision": "Adopt resolved-by-default policy after an applied fix, with reopening on recurrence or contrary evidence.",
+    "disposition": "accepted",
+    "criterion": "Fit the single-operator workflow without a manual verification backlog, while retaining evidence and reopening.",
+    "assessor": "agent-assessed operational policy improvement",
+    "assessment": "The alternative removes a recurring manual verification queue while preserving evidence and an append-only reopening trail; it does not prove fixes correct or demonstrate product-quality improvement.",
+    "before": "The reboot record should currently say ‘mitigation applied; resolution unverified,’ not ‘resolved.’",
+    "objection": "With there no way for me to verify every single thing I foresee a future of just hundreds of resolution unverified, which is just as useless. Or perhaps more useless. Imagine the opposite. If everything was just resolved, giving you the benefit of the doubt, most will be correct. The ones that are not resolved you will find in the history and then mark unresolved. I think this is a better compromise.",
+    "after": "Resolve by default after the fix is applied; reopen when recurrence or contrary evidence shows it didn’t hold.",
+    "sources": [
+      {"kind": "event", "role": "objection", "reference": "opencode:ses_d426d8963ffegDu96BdaYJSjtX/msg_2bdb04872001B0DPUPD4pFFJwW; carrier correlation 591122b0-fa62-5d11-8c2a-a3c0a6bdfb40", "event_id": "6478ac4d-60a5-5939-9c30-0193959cfbd8", "event_type": "bloodbank.conversation.turn.started", "availability": "retained event; verify exact source content and authorship before import", "author_basis": "attended operator prompt; event actor identifies OpenCode carrier"},
+      {"kind": "provided_conversation", "role": "before_and_after", "reference": "inherited conversation quoted in committed EVIDENCE.json", "sha256": "963f75d18e4f1e3da2d4fa80f464c986fa228071bc1cb6d73d29c04e742fdbcb", "availability": "snapshot, not a content-bearing assistant event"},
+      {"kind": "git", "role": "planning_action", "reference": "delorenj/33GOD@6d076ca0eebda13c916959983cb5e9377b70fd6c:_bmad-output/planning-artifacts/incident-records/PLAN.md#1", "availability": "committed plan"},
+      {"kind": "git", "role": "source_evidence", "reference": "delorenj/33GOD@dd39166d33ebcd26dacae75000450b8060b73cb2:_bmad-output/planning-artifacts/operator-pushback/EVIDENCE.json", "sha256": "963f75d18e4f1e3da2d4fa80f464c986fa228071bc1cb6d73d29c04e742fdbcb", "availability": "committed source evidence"}
+    ],
+    "actions": ["Policy recorded in the committed incident plan; runtime activation not verified in this fork."],
+    "gaps": ["No content-bearing source event was established for the intermediate assistant recommendation or accepted revision.", "The completed-turn event dca59b06-d42b-5576-9cdf-39fce141716d does not contain assistant reply text.", "Long-term effects and independently measured product quality are not established."]
+  }
+}
