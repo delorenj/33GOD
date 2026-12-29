@@ -1,6 +1,6 @@
 # Operational incident records
 
-For substantive operational failures, search existing incidents using Candystore before repeating an investigation. A matching supported recurrence belongs to the same incident; append a reopened fact with its predecessor and a new occurrence. Do not silently merge on a generic symptom or erase previous resolutions.
+For substantive operational failures, search existing incidents using Candystore before repeating an investigation. Load the read-side skill from `candystore/skills/candystore-incidents/SKILL.md` (relative to the 33GOD checkout) for query and pagination details. A matching supported recurrence belongs to the same incident; append a reopened fact with its predecessor and a new occurrence. Do not silently merge on a generic symptom or erase previous resolutions.
 
 Use `33god-platform/incidents/incident.py` and its README for authoring, retry, resolution, reports and environment overrides. Bloodbank owns schemas and transport; Candystore owns complete history and state. Freeze stable event IDs, source prompt/session/turn identities and source times. Preserve full available source material in an authorized durable private source before telemetry expires; put only opaque references, explicit gaps, and sanitized material on the event bus. Never capture hidden reasoning.
 

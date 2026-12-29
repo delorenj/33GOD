@@ -17,6 +17,10 @@ The Skillex source hub now owns the reusable command-authoring procedure, includ
 
 The platform source hub routes daily recognition and private source-linked outcome queries through Bloodbank and Candystore. Recognition is an operator assessment, not independent I-20 verification; publication and activation are separate from this source change. Private prompts are not committed to this public repository.
 
+### Source-linked operational incidents
+
+Bloodbank defines append-only incident facts and exact-envelope replay. Candystore persists incident facts independently of telemetry retention and exposes list/search/show/trace with resolution, recurrence and content-conflict visibility. The platform authors facts, resolves applied fixes by default, freezes report inputs, and links verified versioned HTML/Markdown publications through the existing artifact service. Full source snapshots remain in an authorized private archive. The hub routes agents to the workflow; existing Dev Journal observations, Operator Pushback and outcome recognitions retain their distinct meanings.
+
 ### DeLoDocs knowledge workspace boundary
 
 DeLoDocs now owns its knowledge-workspace hub, while Skillex distributes it and the official Obsidian CLI definition. Originals and independent annotations remain distinct from producer-managed projections; source ownership follows the producing component. The accepted decision is `docs/decisions/2026-12-28-delodocs-knowledge-workspace.md`. Desktop access is explicit and verified, without making headless producers depend on Obsidian. This is a source contract; activation and live verification are separate steps.
