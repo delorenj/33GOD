@@ -43,7 +43,7 @@ class Client:
             return None
         raise m.Error('not found')
     def get(self, path, params):
-        return {'events': [{'id': e['id']} for e in self.events.values() if e.get('producer') == m.PRODUCER]}
+        return {'events': [{'id': e['id']} for e in self.events.values() if e.get('producer') == params['producer']]}
 
 
 class PushbackTests(unittest.TestCase):
@@ -103,6 +103,57 @@ class PushbackTests(unittest.TestCase):
             self.assertEqual(manifest['metrics']['status'], 'unavailable')
             (root / 'report.md').write_text('changed')
             with self.assertRaises(m.Error): m.render(manifest, tmp)
+
+    def test_report_sections_viewport_and_safe_links(self):
+        from html.parser import HTMLParser
+        r = example(); r['pushback']['before'] = '[bad](javascript:alert(1)) <img src=x onerror=alert(1)>'
+        r['pushback']['sources'][0]['reference'] = 'javascript:alert(1)'
+        prior = copy.deepcopy(r); prior['event_id'] = E2; prior['pushback']['assessment'] = 'Earlier assessment'
+        r['pushback']['supersedes'] = E2
+        c = Client(); c.events[E] = event(r); c.events[E2] = event(prior)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = m.render(m.snapshot(c, E), tmp); root = Path(result['directory'])
+            page = (root / 'report.html').read_text(); md = (root / 'report.md').read_text()
+            for name in ('Before: the recommendation', 'Operator objection', 'Assessment and criterion', 'After: the decision', 'Applied actions', 'Provenance references', 'Gaps and limitations', 'Metrics unavailable', 'History of reassessments'):
+                self.assertIn(name, page); self.assertIn(name, md)
+            self.assertIn('name="viewport"', page); self.assertIn('Earlier assessment', page)
+            self.assertNotIn('<img src=x', page); self.assertNotIn('[bad](javascript:', md)
+            class Links(HTMLParser):
+                def __init__(self): super().__init__(); self.hrefs = []
+                def handle_starttag(self, tag, attrs):
+                    if tag == 'a': self.hrefs.extend(v for k, v in attrs if k == 'href')
+            parser = Links(); parser.feed(page)
+            self.assertEqual(parser.hrefs, ['manifest.json'])
+
+    def test_report_link_independent_and_exact(self):
+        import hashlib
+        r = example(); c = Client(); c.events[E] = event(r)
+        manifest = m.canonical(m.snapshot(c, E)).encode(); digest = hashlib.sha256(manifest).hexdigest()
+        html_digest = hashlib.sha256(m.report_content(json.loads(manifest), digest)[1].encode()).hexdigest()
+        url = 'https://s3.delo.sh/projects/example/2026-12-28/report/report.html'
+        c.events[E2] = {'id': E2, 'type': 'bloodbank.project.artifact.published', 'data': {'project': {'slug': 'example'}, 'artifact': {'host': 'minio-projects', 'entry_url': url, 'files': [{'path': 'manifest.json', 'sha256': digest}, {'path': 'report.html', 'sha256': html_digest}]}}}
+        receipt = {'ok': True, 'state': 'published', 'event_ids': [E2], 'entry_url': url}
+        def runner(args, **kwargs):
+            self.assertIn('--check', args)
+            self.assertEqual(json.loads(kwargs['input'])['record_kind'], m.REPORT_KIND)
+            return subprocess.CompletedProcess(args, 0, b'', b'')
+        result = m.link_report(c, E, receipt, manifest, False, runner)
+        self.assertEqual(result['status'], 'dry_run_validated')
+        self.assertEqual(m.link_report(c, E, receipt, manifest, False)['status'], 'dry_run_validated')
+        self.assertEqual(result['report_link']['assessment_event_id'], E)
+        def apply_runner(args, **kwargs):
+            body = json.loads(kwargs['input']); eid = args[args.index('--id') + 1]
+            c.events[eid] = {'id': eid, 'type': m.TYPE, 'producer': m.REPORT_PRODUCER, 'service': m.REPORT_PRODUCER, 'source': 'service://operator-pushback-reports', 'actor': {'type': 'service', 'agent_id': 'bloodbank.service.operator-pushback-reports'}, 'correlationid': C, 'causationid': E2, 'data': body}
+            return subprocess.CompletedProcess(args, 0, b'', b'')
+        self.assertEqual(m.link_report(c, E, receipt, manifest, True, apply_runner)['status'], 'recorded')
+        self.assertEqual(m.link_report(c, E, receipt, manifest, True, apply_runner)['status'], 'already_recorded')
+        links, _ = m.fetch_all(c, m.REPORT_PRODUCER, m.report_link_from_event)
+        self.assertEqual(links[0]['data']['report_link']['entry_url'], url)
+        self.assertEqual(m.read_event(c, E), r)
+        receipt['entry_url'] = 'javascript:alert(1)'
+        with self.assertRaises(m.Error): m.link_report(c, E, receipt, manifest, False, runner)
+        receipt['entry_url'] = url; c.events[E2]['data']['artifact']['files'][1]['sha256'] = '0' * 64
+        with self.assertRaises(m.Error): m.link_report(c, E, receipt, manifest, False, runner)
 
     def test_pagination_and_duplicate_decision(self):
         r, c = example(), Client(); c.events[E] = event(r)
