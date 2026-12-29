@@ -9,7 +9,7 @@ domain: G7
 c4:
   level: container
   parent: ''
-status: built-not-running
+status: live
 summary: Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.
 role_in_system: Pushback is the first bucket; action handlers and operator influence scoring stay separate.
 tech:

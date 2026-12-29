@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "1eabfac1159e638c67cbcf7f0788d1645322b99c56654e9314ab3ee570bdb16a",
+  "digest": "e5450cfbd9dff2bc8317fb5d38fbd00f0eb517fdabea05dee1d78a2438ea79b0",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -280,7 +280,7 @@
       "summary": "Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.",
       "domain": "G7",
       "first_party": true,
-      "status": "built-not-running",
+      "status": "live",
       "station": null,
       "near": "cataloguer",
       "aliases": [

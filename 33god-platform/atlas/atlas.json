@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "0f4d308d906d310904ef80c6e247ce57772aa095c83671b15f6d37148a740ed1",
+  "registry_digest": "baf5bca05cb8b534909babb912963400e22462a2402ed276b191769d21957661",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -588,7 +588,7 @@
       "domain": "G7",
       "level": "container",
       "parent": "",
-      "status": "built-not-running",
+      "status": "live",
       "summary": "Classifies private prompt/reply excerpts using versioned buckets and emits metadata-only candidates.",
       "role_in_system": "Pushback is the first bucket; action handlers and operator influence scoring stay separate.",
       "tech": [
@@ -3818,7 +3818,7 @@
     "components": 103,
     "first_party": 83,
     "external": 20,
-    "live": 88,
+    "live": 89,
     "edges": 309
   }
 }

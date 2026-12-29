@@ -378,6 +378,7 @@ def main() -> int:
                           'pending_outputs': con.execute('SELECT count(*) FROM cs_outbox WHERE published=0').fetchone()[0],
                           'conflicts': con.execute('SELECT count(*) FROM conflicts').fetchone()[0],
                           'sources': con.execute('SELECT count(*) FROM sources').fetchone()[0],
+                          'incomplete_pairs': con.execute("SELECT count(*) FROM (SELECT namespace,thread,turn FROM cs_events GROUP BY namespace,thread,turn HAVING count(DISTINCT kind)<2)").fetchone()[0],
                           'source_cap': int(os.environ.get('CONVERSATION_SIGNALS_MAX_SOURCES', '2000000'))}
             finally: con.close()
         elif args.command in {'detections', 'review'}:

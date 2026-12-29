@@ -116,6 +116,13 @@ class JevTests(unittest.TestCase):
         with patch.object(s.urllib.request, "urlopen", return_value=Invalid()):
             with self.assertRaises(s.SignalError):
                 s.Jev("secret").decide({}, [buckets["pushback"]])
+        for answer in ({'error': 'unavailable', 'answers': {'pushback': {'type': 'noul', 'noul': 0}}},
+                       {'answers': {'pushback': {'error': 'failed', 'type': 'noul', 'noul': 0}}}):
+            class ErrorResponse(Response):
+                def read(self, *args): return json.dumps(answer).encode()
+            with patch.object(s.urllib.request, 'urlopen', return_value=ErrorResponse()):
+                with self.assertRaises(s.SignalError):
+                    s.Jev('secret').decide({}, [buckets['pushback']])
 
 
 if __name__ == "__main__":
