@@ -1,7 +1,7 @@
 ---
 title: 'Operator Pushback companion: source-linked decision adoption'
 created: '2026-12-28'
-status: 'in-review'
+status: 'done'
 route: 'oneshot'
 baseline_commit: '9b8697e7b7d032f76b4f08f544c4e40a25968614'
 ---
@@ -15,6 +15,8 @@ Implement the supplied Operator Pushback handoff as a companion to incident prov
 </frozen-after-approval>
 
 ## Implementation Notes
+
+Parent delivery: live accepted case `467c54a6-937b-4576-a3b4-b3e113a4125d`, assessment event `7a843e9b-0272-450d-a3ea-349187c8edd2`, source objection exact prompt verified, concept/intake source refs preserved. Source improvement report renderer version frozen and Markdown/HTML/manifest publication bytes verified. Report publication `9868a37a-5f57-55ff-85a8-210c5ee1ba6a`; independent report-link event `e79ce68e-666c-56a4-8126-c046c36fbfaa` durably read back. Retry returns already_recorded and show with report-links yields one link. Eleven tests passed. Hub source and active Skillex catalog include the route; no automatic detector or project-lifetime score claimed. `before/after` remains provided-conversation evidence, not a fabricated assistant completion event.
 
 - Source handoff: infra/session-97fde656-c2a5-44e2-8be2-9c763a0a8527.md; existing concept/evidence platform commit dd39166d33ebcd26dacae75000450b8060b73cb2.
 - Implement a bounded platform authoring/query/HTML+MD report workflow under 33god-platform/pushback/, tests and source hub route. Use existing bloodbank.repo.decision.recorded for the actual decision to adopt a correction, not an invented incident fact or quality proof. No new persistent service, transport implementation, scheduler or shared provenance schema. Supported CLI shells owner publisher and reads Candystore.
