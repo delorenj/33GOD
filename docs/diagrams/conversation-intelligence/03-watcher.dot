@@ -1,0 +1,27 @@
+digraph watcher {
+ graph [rankdir=LR, bgcolor="#f7f8f4", pad="0.5", nodesep="0.5", ranksep="0.8", label="03   WATCHER COMPONENTS\nSource-bound classification and privacy boundaries", labelloc=t, labeljust=l, fontname="DejaVu Sans", fontsize=22, fontcolor="#173b37"];
+ node [shape=box, style="rounded,filled", margin="0.22,0.17", fontname="DejaVu Sans", fontsize=12, color="#347568", fillcolor="#e1f0e9", fontcolor="#173b37", penwidth=1.4];
+ edge [fontname="DejaVu Sans", fontsize=10, color="#546963", fontcolor="#354c46", arrowsize=0.75];
+ bus [label="Bloodbank JetStream\nExact turn started / completed", fillcolor="#edf0ef", color="#9aa7a3"];
+ ingest [label="Durable consumer + ingest\nExplicit ack · delayed retry\nNamespace / thread / turn identity"];
+ assemble [label="Pair + evidence assembly\nOptional causally linked prior\nNever timestamp-only matching"];
+ validate [label="Eligibility + coverage\nExclude known automation\nMark attribution / content gaps"];
+ config [label="Atomic TOML registry\nFrozen per completion"];
+ classifier [label="Jev noul adapter\nIndependent bucket questions\nChunks of up to 25"];
+ jev [label="Jev service\nProbability per bucket", fillcolor="#edf0ef", color="#9aa7a3"];
+ decide [label="Threshold + envelope\nValidate positive metadata\nProbability is not influence"];
+ state [label="Private SQLite ledger\nRaw sources + frozen excerpts\nResults, failures, outbox", fillcolor="#f4e4ca", color="#ac8249"];
+ local [label="Local status / evidence CLI\nStatus: metadata only\nEvidence: private terminal only", fillcolor="#f4e4ca", color="#ac8249"];
+ out [label="Outbox publisher\nDeterministic IDs; ack / retry"];
+ cs [label="Bloodbank → Candystore\nPositive candidate metadata only", fillcolor="#edf0ef", color="#9aa7a3"];
+ bus -> ingest -> assemble -> validate -> classifier -> decide -> out -> cs;
+ config -> validate [label="definitions"];
+ classifier -> jev [dir=both, label="private excerpt / scores"];
+ ingest -> state [label="persist"];
+ assemble -> state [dir=both, label="read / freeze"];
+ decide -> state [label="all results + positives"];
+ state -> out [label="pending output"];
+ state -> local [label="authorized inspection"];
+ validate -> state [label="gap outcomes local;\npositive may include gap markers"];
+ decide -> state [label="no-match remains local", constraint=false];
+}
