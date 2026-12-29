@@ -303,6 +303,162 @@ class Commands(unittest.TestCase):
         planned, receipt = m.plan([self.d], home, platform, state, ['opencode'])
         self.assertEqual(m.apply_plan(planned, receipt, state), 1)
 
+    def rename_setup(self):
+        original = m.resolve
+        m.resolve = lambda d: original(d, self.resolve)
+        self.addCleanup(setattr, m, 'resolve', original)
+        home, state, platform = self.root / 'home', self.root / 'state', self.root / 'platform'
+        planned, receipt = m.plan([self.d], home, platform, state, list(m.CLIENTS))
+        m.apply_plan(planned, receipt, state)
+        self.d['name'] = 'renamed'
+        self.d['retired_names'] = ['sample']
+        return home, state, platform
+
+    def test_rename_all_clients_and_noop(self):
+        home, state, platform = self.rename_setup()
+        planned, receipt = m.plan([self.d], home, platform, state, list(m.CLIENTS))
+        self.assertEqual(len(planned.retirements), 7)
+        self.assertNotIn('kimi.plugin.json', '\n'.join(planned.retirements))
+        self.assertEqual(m.apply_plan(planned, receipt, state), 14)
+        self.assertTrue(all(not Path(p).exists() for p in planned.retirements))
+        again, receipt = m.plan([self.d], home, platform, state, list(m.CLIENTS))
+        self.assertFalse(again.retirements)
+        self.assertEqual(m.apply_plan(again, receipt, state), 0)
+
+    def test_rename_subset_and_foreign_sibling(self):
+        home, state, platform = self.rename_setup()
+        sibling = home / '.claude/commands/other.md'; sibling.write_text('foreign')
+        kimi = platform / 'agent-cli/kimi/33god/kimi.plugin.json'
+        manifest = kimi.read_bytes()
+        planned, receipt = m.plan([self.d], home, platform, state, ['claude'])
+        self.assertEqual(m.apply_plan(planned, receipt, state), 2)
+        self.assertEqual(sibling.read_text(), 'foreign')
+        self.assertEqual(kimi.read_bytes(), manifest)
+        self.assertTrue((home / '.config/opencode/commands/sample.md').exists())
+
+    def test_rename_conflicts_before_writes(self):
+        home, state, platform = self.rename_setup()
+        old = home / '.claude/commands/sample.md'
+        for mode in ('modified', 'foreign', 'symlink'):
+            original = old.read_bytes()
+            if mode == 'modified': old.write_text('edited')
+            elif mode == 'foreign':
+                receipt = m.receipt_load(state); receipt.pop(str(old.resolve())); m.receipt_save(state, receipt)
+            else:
+                old.unlink(); old.symlink_to(self.root / 'missing')
+            with self.assertRaises(m.CommandError):
+                m.plan([self.d], home, platform, state, list(m.CLIENTS))
+            self.assertFalse((home / '.config/opencode/commands/renamed.md').exists())
+            if mode == 'symlink': old.unlink(); old.write_bytes(original)
+            else: old.write_bytes(original)
+            if mode == 'foreign':
+                receipt = m.receipt_load(state); receipt[str(old.resolve())] = {'id': 'sample', 'sha256': m.checksum(original)}; m.receipt_save(state, receipt)
+
+    def test_rename_interrupted_deletion_recovery_and_replacement(self):
+        from unittest.mock import patch
+        home, state, platform = self.rename_setup()
+        planned, receipt = m.plan([self.d], home, platform, state, ['claude'])
+        old = home / '.claude/commands/sample.md'
+        real_unlink = m.os.unlink
+        def interrupted(path, *args, **kwargs):
+            if Path(path) == old:
+                real_unlink(path, *args, **kwargs)
+                raise OSError('after unlink')
+            return real_unlink(path, *args, **kwargs)
+        with patch.object(m.os, 'unlink', side_effect=interrupted):
+            with self.assertRaises(m.CommandError): m.apply_plan(planned, receipt, state)
+        self.assertIn('deleting', m.receipt_load(state)[str(old)])
+        old.write_text('foreign replacement')
+        with self.assertRaises(m.CommandError): m.plan([self.d], home, platform, state, ['claude'])
+        old.unlink()
+        planned, receipt = m.plan([self.d], home, platform, state, ['claude'])
+        self.assertEqual(m.apply_plan(planned, receipt, state), 0)
+        self.assertNotIn(str(old), m.receipt_load(state))
+
+    def test_retirement_replacement_after_plan_refuses_before_publication(self):
+        home, state, platform = self.rename_setup()
+        planned, receipt = m.plan([self.d], home, platform, state, ['claude'])
+        old = home / '.claude/commands/sample.md'
+        content = old.read_bytes()
+        replacement = old.with_name('replacement.md'); replacement.write_bytes(content)
+        replacement.replace(old)
+        with self.assertRaisesRegex(m.CommandError, 'retirement changed after planning'):
+            m.apply_plan(planned, receipt, state)
+        self.assertEqual(old.read_bytes(), content)
+        self.assertFalse((old.parent / 'renamed.md').exists())
+        self.assertNotIn('deleting', m.receipt_load(state)[str(old)])
+
+    def test_interrupted_retirement_recovers_after_parent_removed(self):
+        from unittest.mock import patch
+        home, state, platform = self.rename_setup()
+        planned, receipt = m.plan([self.d], home, platform, state, ['agy'])
+        old = home / '.gemini/antigravity-cli/skills/sample/SKILL.md'
+        real_unlink = m.os.unlink
+        def interrupted(path, *args, **kwargs):
+            if Path(path) == old:
+                real_unlink(path, *args, **kwargs)
+                raise OSError('after unlink')
+            return real_unlink(path, *args, **kwargs)
+        with patch.object(m.os, 'unlink', side_effect=interrupted):
+            with self.assertRaises(m.CommandError): m.apply_plan(planned, receipt, state)
+        old.parent.rmdir()
+        self.assertIn('deleting', m.receipt_load(state)[str(old)])
+        planned, receipt = m.plan([self.d], home, platform, state, ['agy'])
+        old.parent.mkdir(); old.write_text('foreign replacement')
+        with self.assertRaises(m.CommandError): m.apply_plan(planned, receipt, state)
+        self.assertEqual(old.read_text(), 'foreign replacement')
+        self.assertIn('deleting', m.receipt_load(state)[str(old)])
+        old.unlink(); old.parent.rmdir()
+        planned, receipt = m.plan([self.d], home, platform, state, ['agy'])
+        self.assertEqual(m.apply_plan(planned, receipt, state), 0)
+        self.assertFalse(old.parent.exists())
+        self.assertNotIn(str(old), m.receipt_load(state))
+
+    def test_journaled_retirement_rejects_identical_replacement(self):
+        from unittest.mock import patch
+        home, state, platform = self.rename_setup()
+        planned, receipt = m.plan([self.d], home, platform, state, ['claude'])
+        old = home / '.claude/commands/sample.md'
+        real_unlink = m.os.unlink
+        def interrupted(path, *args, **kwargs):
+            if Path(path) == old: raise OSError('before unlink')
+            return real_unlink(path, *args, **kwargs)
+        with patch.object(m.os, 'unlink', side_effect=interrupted):
+            with self.assertRaises(m.CommandError): m.apply_plan(planned, receipt, state)
+        content = old.read_bytes()
+        replacement = old.with_name('replacement.md'); replacement.write_bytes(content)
+        replacement.replace(old)
+        with self.assertRaisesRegex(m.CommandError, 'interrupted retirement conflicts'):
+            m.plan([self.d], home, platform, state, ['claude'])
+        self.assertEqual(old.read_bytes(), content)
+
+    def test_rename_cli_preview_and_check(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        home, state, platform = self.rename_setup()
+        registry = self.root / 'registry'; registry.mkdir()
+        (registry / 'sample.json').write_text(json.dumps(self.d))
+        base = ['--registry-dir', str(registry), '--home', str(home), '--state-dir', str(state), '--platform-root', str(platform)]
+        output, errors = StringIO(), StringIO()
+        with redirect_stdout(output), redirect_stderr(errors):
+            self.assertEqual(m.main(base + ['install', 'renamed', '--clients', 'claude']), 0)
+            self.assertIn('write ', output.getvalue())
+            self.assertIn('retire ', output.getvalue())
+            self.assertEqual(m.main(base + ['check', 'renamed', '--clients', 'claude']), 1)
+            self.assertIn('stale retirement', errors.getvalue())
+            self.assertEqual(m.main(base + ['install', 'renamed', '--clients', 'claude', '--apply']), 0)
+            self.assertEqual(m.main(base + ['check', 'renamed', '--clients', 'claude']), 0)
+
+    def test_retired_name_validation_and_registry_collision(self):
+        for value in ('old', ['sample'], ['bad/name'], ['old', 'old']):
+            self.d['retired_names'] = value
+            with self.assertRaises(m.CommandError): m.validate(self.d)
+        self.d['retired_names'] = ['old']
+        registry = self.root / 'registry'; registry.mkdir()
+        other = definition(); other.update(id='other', name='old')
+        for d in (self.d, other): (registry / (d['id'] + '.json')).write_text(json.dumps(d))
+        with self.assertRaisesRegex(m.CommandError, 'ambiguous retired'): m.read_registry(registry)
+
     def test_agy_shared_skill_root_refused(self):
         original = m.resolve
         m.resolve = lambda d: original(d, self.resolve)

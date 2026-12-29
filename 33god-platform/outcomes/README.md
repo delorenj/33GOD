@@ -6,6 +6,30 @@ This workflow links source prompt metadata → public (not hidden reasoning) dec
 
 Incident and pushback records are independent related record kinds, not part of this workflow. I-20 Agent Lake's independent verified outcome linkage is gated by I-19 and is not this recognition: no I-20 evaluation or score, ticket lineage/spend, or general success verification is claimed. `data.repo=33god` identifies the owning platform, not a worked ticket or attribution to one project. Bloodbank transports the existing repo decision event; Candystore retains it. No separate service, schema, state store, or general provenance engine is created.
 
+## Agentic authoring: add-accomplishment
+
+`/add-accomplishment <context>` is the agentic research/authoring entrypoint. Follow [the authoring procedure](add-accomplishment.md): recover the originating prompt and discussion, verify decisions and delivery evidence, synthesize an audience-appropriate account, persist the linked recognition, and deliver an accomplishment artifact. Empty context asks for a subject; it does not list today's records. `/command-create` similarly plans and authors a command rather than acting as a deterministic listing shortcut.
+
+The model supplies the researched narrative; `report.py` packages it deterministically into `index.html`, `report.md`, and `manifest.json`. It never researches, publishes, or emits recognition events. The record validator and the CLI below remain responsible for structured facts, queries and persistence. Full private prompt text and archive locations are omitted from reports; all other free text still requires explicit audience review. The review flag is an assertion, not a content classifier.
+
+```sh
+python3 33god-platform/outcomes/report.py RECORD.json \
+  --narrative NARRATIVE.json --output NEW_BUNDLE --verify-record
+```
+
+Narrative fields are version 1, summary, origin, nonempty discussion and impact arrays, audience (`operator` or `public`), and audience_reviewed true. See [synthetic narrative](narrative.example.json). The default render is labeled draft; `--verify-record` reads the exact existing recognition and compares it to the input before marking it recorded. The manifest includes stable outcome/event IDs and file digests. Output must be new; existing files are preserved. Deliver the audience-safe bundle through the `artifacts` skill and the existing artifact service. A render or recognition receipt alone is not artifact delivery. Return only a terminal verified publication URL; drafts and pending publications stay explicitly incomplete.
+
+## Deterministic retrieval
+
+Listing and querying belong to `outcomes.py`, with no model required:
+
+```sh
+python3 33god-platform/outcomes/outcomes.py list --date today --timezone America/New_York
+python3 33god-platform/outcomes/outcomes.py show EVENT_UUID
+```
+
+These may support authoring research/deduplication; they are not the default behavior or deliverable of `/add-accomplishment`. There is no list-first `/accomplishments` command or compatibility alias after migration.
+
 ## Record format and operation
 
 Use `python3 33god-platform/outcomes/outcomes.py` from the source checkout. Input is a UTF-8 JSON object, maximum 64 KiB. Reserve an `event_id` UUID before first attempt and reuse it for the same recognition. It contains `correlation_id` and `causation_id` UUIDs; the latter is the source recognition event ID. `outcome` contains:

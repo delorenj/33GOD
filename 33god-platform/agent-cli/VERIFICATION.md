@@ -1,5 +1,7 @@
 # Canonical command rollout verification
 
+The December 28 results below are **historical verification of the superseded list-first command**. The corrected public command is `add-accomplishment`, agentic research and artifact authoring; retrieval remains the outcomes CLI. See the December 29 correction evidence at the end.
+
 Observed 2026-12-28 America/New_York (2026-12-29 UTC). The runtime and procedure source landed at platform commit `474bac2`; the private agents repository owns the two real definition records. This is a bounded operator rollout, not certification that every framework has identical capabilities.
 
 ## Source and installer

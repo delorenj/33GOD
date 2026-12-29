@@ -3,6 +3,14 @@
 This changelog records changes that affect more than one 33GOD component. It is
 fed by `changes/*.jsonl`; update both when a contract shifts.
 
+## 2026-12-29
+
+### Add-accomplishment is agentic artifact authoring
+
+Correct the misleading list-first command to `/add-accomplishment`, retaining its stable canonical record ID and retiring the old public name without an alias. The model researches the original prompt, discussion, decisions and delivery evidence, then authors an audience-reviewed accomplishment artifact linked to a durable recognition. Listing/showing/filtering remain deterministic `outcomes.py` CLI operations; `command-create` remains agentic planning.
+
+The deterministic report packager renders HTML, Markdown and a digest manifest from researched inputs and verifies exact recognition readback when requested. It does not research, publish or emit events. Artifact delivery uses the existing artifact-service and verified terminal receipt. Same-ID command rename now previews and retires only unchanged receipt-owned stale outputs in selected native roots, preserving foreign files, aliases, other commands and the shared plugin manifest.
+
 ## 2026-12-28
 
 ### Operator Pushback companion

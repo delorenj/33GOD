@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "summary": "Synthetic demonstration: a documented workflow replaced a repeated manual operation.",
+  "origin": "A synthetic operator reported a repeated handoff problem; exact source text remains in the private evidence archive.",
+  "discussion": [
+    "The operator and agent distinguished the original symptom from the broader workflow issue.",
+    "The accepted decision reused the existing owner rather than creating a second system of record."
+  ],
+  "impact": ["The example illustrates one cross-project outcome, not a separate accomplishment for every commit."],
+  "audience": "public",
+  "audience_reviewed": true
+}

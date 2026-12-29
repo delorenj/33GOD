@@ -50,13 +50,16 @@ def relative(value):
 
 
 def validate(d):
-    closed(d, ('version', 'id', 'name', 'aliases', 'description', 'maintainer', 'handler', 'input', 'effects', 'bindings', 'clients'))
+    closed(d, ('version', 'id', 'name', 'aliases', 'description', 'maintainer', 'handler', 'input', 'effects', 'bindings', 'clients'), ('retired_names',))
     if type(d['version']) is not int or d['version'] != 1:
         raise CommandError('unsupported definition version')
     slug(d['id'], 'id'); slug(d['name'], 'name')
     if not isinstance(d['aliases'], list):
         raise CommandError('aliases must be an array')
     names = [d['name']] + [slug(x, 'alias') for x in d['aliases']]
+    retired = d.get('retired_names', [])
+    if not isinstance(retired, list): raise CommandError('retired_names must be an array')
+    names += [slug(x, 'name') for x in retired]
     if len(names) != len(set(names)):
         raise CommandError('duplicate names')
     text(d['description'], 'description'); slug(d['maintainer'], 'maintainer')
@@ -126,6 +129,9 @@ def read_registry(directory):
             names.add(n)
         result.append(d)
     for d in result:
+        for name in d.get('retired_names', []):
+            if any(name in [other['id'], other['name'], *other['aliases'], *other.get('retired_names', [])] for other in result if other is not d):
+                raise CommandError(f'ambiguous retired name: {name}')
         if any(d['id'] in [other['name'], *other['aliases']] for other in result if other is not d):
             raise CommandError(f'ambiguous command id: {d["id"]}')
     return result
@@ -352,7 +358,7 @@ def receipt_load(state):
         obj = json.loads(path.read_text())
         if not isinstance(obj, dict): raise ValueError('not an object')
         for key, value in obj.items():
-            if not isinstance(key, str) or not Path(key).is_absolute() or not isinstance(value, dict) or set(value) not in ({'id', 'sha256'}, {'id', 'sha256', 'pending'}) or not isinstance(value['id'], str) or (value['sha256'] is not None and not re.fullmatch('[0-9a-f]{64}', value['sha256'])) or ('pending' in value and (not isinstance(value['pending'], dict) or set(value['pending']) != {'sha256', 'dev', 'ino'} or not isinstance(value['pending']['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', value['pending']['sha256']) or type(value['pending']['dev']) is not int or type(value['pending']['ino']) is not int)):
+            if not isinstance(key, str) or not Path(key).is_absolute() or not isinstance(value, dict) or set(value) not in ({'id', 'sha256'}, {'id', 'sha256', 'pending'}, {'id', 'sha256', 'deleting'}) or not isinstance(value['id'], str) or (value['sha256'] is not None and not re.fullmatch('[0-9a-f]{64}', value['sha256'])) or any(not isinstance(value[k], dict) or set(value[k]) != {'sha256', 'dev', 'ino'} or not isinstance(value[k]['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', value[k]['sha256']) or type(value[k]['dev']) is not int or type(value[k]['ino']) is not int for k in ('pending', 'deleting') if k in value) or ('deleting' in value and value['sha256'] != value['deleting']['sha256']):
                 raise ValueError('invalid receipt entry')
         return Receipt(obj)
     except (OSError, ValueError, TypeError) as e: raise CommandError(f'invalid receipt: {e}') from e
@@ -389,9 +395,15 @@ def ensure_plugin_ignored(path, platform):
         raise CommandError(f'generated plugin output must be untracked and ignored: {path}')
 
 
+class Plan(dict):
+    def __init__(self):
+        super().__init__()
+        self.retirements = {}
+
+
 def plan(definitions, home, platform, state, selected, output=None):
     receipt = receipt_load(state)
-    planned = {}
+    planned = Plan()
     for d in definitions:
         verify_bindings(d)
         files = resolve(d)
@@ -414,8 +426,40 @@ def plan(definitions, home, platform, state, selected, output=None):
                 if output is None and client in ('codex', 'kimi'):
                     ensure_plugin_ignored(target, platform)
                 key = str(physical)
-                if key in planned: raise CommandError(f'destination collision: {target}')
+                if key in planned or key in planned.retirements: raise CommandError(f'destination collision: {target}')
                 planned[key] = (target, content.encode(), d['id'])
+            for retired_name in d.get('retired_names', []):
+                retired = dict(d, name=retired_name, aliases=[])
+                for rel in projections(retired, files, client):
+                    base, rest = rel.split('/', 1)
+                    allowed = (root / base).resolve()
+                    target = root / rel
+                    current = root / base
+                    for part in PurePosixPath(rest).parts[:-1]:
+                        current = current / part
+                        if current.is_symlink(): raise CommandError(f'symlink inside managed subtree: {current}')
+                    if target.is_symlink(): raise CommandError(f'symlink retired destination: {target}')
+                    physical = target.resolve()
+                    if not physical.is_relative_to(allowed): raise CommandError(f'destination escapes root: {target}')
+                    if client == 'agy' and physical.is_relative_to((home / '.agents/skills').resolve()):
+                        raise CommandError(f'Agy destination is inside shared skills: {physical}')
+                    if output is None and client in ('codex', 'kimi'):
+                        ensure_plugin_ignored(target, platform)
+                    key = str(physical)
+                    if key in planned or key in planned.retirements: raise CommandError(f'destination collision: {target}')
+                    old = receipt.get(key)
+                    if old and old.get('id') != d['id']: raise CommandError(f'foreign retired destination: {target}')
+                    if old and 'pending' in old: raise CommandError(f'interrupted publication at retired destination: {target}')
+                    if target.exists():
+                        if not target.is_file() or not old or old['sha256'] != checksum(target.read_bytes()):
+                            raise CommandError(f'foreign or modified retired destination: {target}')
+                        if 'deleting' in old:
+                            st = target.stat(); deleting = old['deleting']
+                            if (st.st_dev, st.st_ino, old['sha256']) != (deleting['dev'], deleting['ino'], deleting['sha256']):
+                                raise CommandError(f'interrupted retirement conflicts: {target}')
+                        planned.retirements[key] = (target, d['id'], retirement_snapshot(target, key, d['id'], receipt))
+                    elif old and 'deleting' in old:
+                        planned.retirements[key] = (target, d['id'], None)
             if client == 'kimi':
                 manifest = root / 'kimi.plugin.json'
                 key = str(manifest.resolve())
@@ -436,6 +480,9 @@ def plan(definitions, home, platform, state, selected, output=None):
         raise CommandError('state directory must be outside platform source')
     if any(state_real.is_relative_to((output / c if output else destinations(c, home, platform)).resolve()) for c in selected):
         raise CommandError('state directory must be outside output roots')
+    for path, _, _ in planned.retirements.values():
+        if path.resolve().is_relative_to(state_real) or state_real.is_relative_to(path.resolve().parent):
+            raise CommandError('state directory must be outside destination trees')
     for key, (path, data, owner) in planned.items():
         if path.resolve().is_relative_to(state_real) or state_real.is_relative_to(path.resolve().parent):
             raise CommandError('state directory must be outside destination trees')
@@ -468,6 +515,19 @@ def destination_snapshot(path, key, owner, receipt):
     return (st.st_dev, st.st_ino, digest)
 
 
+def retirement_snapshot(path, key, owner, receipt):
+    snapshot = destination_snapshot(path, key, owner, receipt)
+    entry = receipt.get(key)
+    if not entry or entry.get('id') != owner: raise CommandError(f'retirement ownership changed: {path}')
+    if snapshot is None and 'deleting' not in entry:
+        raise CommandError(f'retirement disappeared before journal: {path}')
+    if snapshot is not None and 'deleting' in entry:
+        deletion = entry['deleting']
+        if snapshot != (deletion['dev'], deletion['ino'], deletion['sha256']):
+            raise CommandError(f'interrupted retirement conflicts: {path}')
+    return snapshot
+
+
 def apply_plan(planned, receipt, state):
     state_preflight(state)
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -488,6 +548,10 @@ def apply_locked(planned, receipt, state):
     changed = 0
     # All paths are checked again before the first mutation.
     snapshots = {key: destination_snapshot(path, key, owner, receipt) for key, (path, _, owner) in planned.items()}
+    retirements = getattr(planned, 'retirements', {})
+    for key, (path, owner, expected) in retirements.items():
+        if retirement_snapshot(path, key, owner, receipt) != expected:
+            raise CommandError(f'retirement changed after planning: {path}')
     try:
         persisted = receipt_load(state)
         if persisted != receipt: receipt_save(state, receipt)
@@ -516,6 +580,33 @@ def apply_locked(planned, receipt, state):
                 receipt_save(state, receipt)
             finally:
                 if os.path.exists(temp): os.unlink(temp)
+        for key, (path, owner, previous) in retirements.items():
+            if retirement_snapshot(path, key, owner, receipt) != previous:
+                raise CommandError(f'retirement changed: {path}')
+            if previous is not None:
+                receipt[key] = {'id': owner, 'sha256': previous[2],
+                                'deleting': {'dev': previous[0], 'ino': previous[1], 'sha256': previous[2]}}
+                receipt_save(state, receipt)
+                if retirement_snapshot(path, key, owner, receipt) != previous:
+                    raise CommandError(f'retirement changed: {path}')
+                os.unlink(path)
+                changed += 1
+            if path.exists() or path.is_symlink():
+                raise CommandError(f'retirement replaced: {path}')
+            parent = path.parent
+            while True:
+                try:
+                    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+                    break
+                except FileNotFoundError:
+                    if parent == parent.parent: raise
+                    parent = parent.parent
+            try: os.fsync(fd)
+            finally: os.close(fd)
+            if retirement_snapshot(path, key, owner, receipt) is not None:
+                raise CommandError(f'retirement replaced: {path}')
+            del receipt[key]
+            receipt_save(state, receipt)
     except (OSError, CommandError) as e:
         raise CommandError(f'apply interrupted after {changed} published file(s); inspect receipt: {e}') from e
     return changed
@@ -559,9 +650,11 @@ def main(argv=None):
         planned, receipt = plan([d], a.home, a.platform_root, a.state_dir, clients, getattr(a, 'output', None))
         if a.action == 'check':
             drift = [str(path) for path, data, _ in planned.values() if not path.is_file() or path.read_bytes() != data]
-            if drift: raise CommandError('missing or changed projection: ' + ', '.join(drift))
+            stale = list(planned.retirements)
+            if drift or stale: raise CommandError('missing or changed projection: ' + ', '.join(drift) + '; stale retirement: ' + ', '.join(stale))
             print('clean (not invocation evidence)'); return 0
-        print('\n'.join(planned))
+        print('\n'.join('write ' + key for key in planned))
+        if planned.retirements: print('\n'.join('retire ' + key for key in planned.retirements))
         if a.apply: print(f'changed {apply_plan(planned, receipt, a.state_dir)} files; native reload/install and invocation not verified')
         else: print('preview only; pass --apply to write')
         return 0
