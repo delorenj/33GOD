@@ -9,9 +9,11 @@ fed by `changes/*.jsonl`; update both when a contract shifts.
 
 The platform provides source-linked operator correction capture, query, reassessment history and versioned HTML/Markdown reports through existing repo-decision events and Candystore. The hub routes to that workflow. Pushback is not an incident or independent proof of quality; contribution metrics remain unavailable without a defined decision cohort. Publication-link decisions preserve exact report revisions separately from adoption assessments.
 
-### Canonical command authoring belongs to Skillex
+### Canonical commands: one registry, six native projections
 
-The Skillex source hub now owns the reusable command-authoring procedure, including the retained framework map, explicit lazy skill lineage, single private agents-registry proposal, and separate maintainer/handler/project-or-agent binding relationships. Platform agent-CLI guidance routes workflow commands there and keeps component views such as `/identity` distinct. This is source workflow delivery only: the generalized schema/adapter engine and `/accomplishments` installation remain pending; catalog activation requires preserving and reconciling existing Skillex vendor drift.
+The platform command validator/renderer and receipt-managed preview/apply/check interface now consume single authored records from the private agents repository. `accomplishments` and `command-create` are installed as native projections for OpenCode, Claude, Codex, Kimi, Gemini and Agy. Skillex owns authoring semantics and lazy lineage; platform agent-CLI owns native plumbing; PJangler and Flume remain identity authorities. Existing identity adapters, legacy commands and directory aliases are preserved.
+
+OpenCode native invocations verified filtered and default accomplishments plus inspection-only command authoring. Codex reached the correct workflow but sandbox network restrictions blocked the query; the other clients retain individually documented configuration, model, login or permission limits. Renderer tests and no-op installs are not universal runtime parity. See `agent-cli/VERIFICATION.md`. Supported Skillex vendor refresh still refuses preserved digest drift; source-qualified routing is not catalog activation.
 
 ### Operator-recognized system outcomes
 
