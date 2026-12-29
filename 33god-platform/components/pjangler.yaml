@@ -57,7 +57,7 @@ relations:
 - to: redis
   kind: reads
   via: FCALL_RO crank_get (the prompt's crank segment for its pane)
-  evidence: pjangler/src/prompt-pipeline.ts:206
+  evidence: pjangler/src/prompt-pipeline.ts:203
   anchor: '["FCALL_RO", "crank_get", "0", where.session, where.pane],'
 - to: skillex
   kind: wraps
