@@ -105,6 +105,8 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_skipped_turns_say_why_and_are_not_negatives(self):
         cases = [(("one", "[crank] go on"), {}, "excluded", "automation_excluded"),
+                 (("note", "<task-notification>\n<task-id>1</task-id>"), {}, "excluded", "automation_excluded"),
+                 (("agent", '<agent-message from="a1">\nDone'), {}, "excluded", "automation_excluded"),
                  (("two",), {"completed": {"reply_text": ""}}, "gap", "missing_content"),
                  (("three",), {"completed": {"outcome": "cancelled"}}, "gap", "turn_not_completed"),
                  (("four",), {"started": {"prompt_truncated": True}}, "gap", "source_truncated"),

@@ -2,7 +2,7 @@
 title: 'Shared evaluation journal and live operator inspector'
 type: 'feature'
 created: '2026-12-29'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 context: []
@@ -45,11 +45,11 @@ Give Jarad one live Holocene evaluation journal backed by Bloodbank/Candystore. 
 
 ## Tasks & Acceptance
 
-- [ ] Bloodbank: closed metadata-only run/assessment schemas, bounded result/usage fields, revision identity and privacy/naming tests.
-- [ ] Platform: reusable journal; atomic admission/transitions/chunk attempts/results/outbox; resume successful chunks. Capture optional request ID, requested versus returned model, reported tokens/cost, latency and safe error code. Private inspector freezes input/definitions and source-validity state.
-- [ ] Candystore: indexed bounded filtering/aggregation. Separate cycles, attempts, bucket evaluations, exclusions and failures; rates show time window and usage completeness.
-- [ ] Holocene: live journal with project/framework/bucket/status/time filters, pause/resume, coverage matrix and private inspector. Explicit feedback/rationale persists separately with retry/readback; preserve incumbent UI/auth boundaries.
-- [ ] Focused tests, independent review, component-first main landing, deployment and live event/readback. C4 specialist separately depicts current paths and proposed extension.
+- [x] Bloodbank: closed metadata-only run/assessment schemas, bounded result/usage fields, revision identity and privacy/naming tests.
+- [x] Platform: reusable journal; atomic admission/transitions/chunk attempts/results/outbox; resume successful chunks. Capture optional request ID, requested versus returned model, reported tokens/cost, latency and safe error code. Private inspector freezes input/definitions and source-validity state.
+- [x] Candystore: indexed bounded filtering/aggregation. Separate cycles, attempts, bucket evaluations, exclusions and failures; rates show time window and usage completeness.
+- [x] Holocene: live journal with project/framework/bucket/status/time filters, pause/resume, coverage matrix and private inspector. Explicit feedback/rationale persists separately with retry/readback; preserve incumbent UI/auth boundaries.
+- [x] Focused tests, independent review, component-first main landing, deployment and live event/readback. C4 specialist separately depicts current paths and proposed extension.
 
 **Acceptance Criteria:**
 - Given a published cycle revision, when viewed, then all bucket dispositions and definition/source revisions are visible, including no-match/failure.
@@ -110,7 +110,7 @@ and is sent later by the same service.
 - `GET /evaluations/summary` (same filters, no paging) -> `{window, activated_at (first run fact ever, per evaluator), cycles:
   {total, by_status, evaluated, per_minute, last_admitted_at}, buckets:[{evaluator, bucket_id, bucket_sha256, bucket_version,
   matched, no_match, not_evaluated, failed, pending, disabled, reviewed, valid, invalid, uncertain}], reasons:[{status, reason,
-  count}], attempts:{total, succeeded, failed, unknown}, latency_ms:{p50, p95, samples}, usage:{input_tokens, output_tokens,
+  count}], attempts:{total, succeeded, failed, unknown}, latency_ms:{p50, p95, samples, attempts}, usage:{input_tokens, output_tokens,
   attempts_with_tokens, cost_usd, attempts_with_cost, attempts}, series:[{start, cycles, evaluated}] (at most 60 equal steps),
   coverage:[{cli, observed_started, observed_completed, first_observed_at, last_observed_at, admitted, evaluated, excluded, gap,
   failed, waiting, rejected, last_evaluated_at}]}`. `evaluated` = at least one bucket scored. Null, never zero, for anything the

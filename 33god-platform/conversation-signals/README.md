@@ -51,7 +51,7 @@ The source cap is an explicit safety halt, not an eviction cache. Default live c
 | Hermes | Hook/gateway paths differ; model-call prompt is not proof of human authorship. Known automation/subagents excluded. |
 | Antigravity | No supported content-bearing turn pair in current hooks. |
 
-Carrier namespace + exact native thread/turn are required. Carrier actor is not proof of a human author. Known Crank, scheduled and subagent markers are excluded; remaining author attribution is explicitly unverified. Missing/redacted/oversized/truncated/canceled sources, incomplete starts, invalid JSON, conflicts, lookup failures and model failures are visible in private status. Missing content is never a model no-match. The table above is what the watcher is built for. What was really seen and evaluated is in the coverage counts on the Evaluations page. A bounded detection report is not a denominator for influence or quality, and no contribution score is generated.
+Carrier namespace + exact native thread/turn are required. Carrier actor is not proof of a human author. Known Crank, scheduled and subagent markers, and messages a harness writes itself (task notifications, agent messages), are excluded; remaining author attribution is explicitly unverified. Missing/redacted/oversized/truncated/canceled sources, incomplete starts, invalid JSON, conflicts, lookup failures and model failures are visible in private status. Missing content is never a model no-match. The table above is what the watcher is built for. What was really seen and evaluated is in the coverage counts on the Evaluations page. A bounded detection report is not a denominator for influence or quality, and no contribution score is generated.
 
 ## Verification
 

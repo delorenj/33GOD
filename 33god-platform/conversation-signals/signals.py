@@ -174,6 +174,10 @@ def event_identity(event: dict[str, Any]) -> tuple[str, str, str]:
     return namespace, data["thread_id"], data["turn_id"]
 
 
+# Openings that a harness writes into the prompt slot. Nobody typed these turns, so they say nothing about the operator.
+MACHINE_PROMPTS = ('You are a subagent', '[From session ', '[SYSTEM NOTIFICATION', '<task-notification>', '<agent-message ', '<teammate-message ')
+
+
 def excerpt_for(start: dict[str, Any], completed: dict[str, Any], previous: dict[str, Any] | None = None, *, limit: int = 12000) -> dict[str, Any]:
     if start.get("type") != "bloodbank.conversation.turn.started" or completed.get("type") != "bloodbank.conversation.turn.completed":
         raise SignalError("wrong_event_type")
@@ -203,7 +207,7 @@ def excerpt_for(start: dict[str, Any], completed: dict[str, Any], previous: dict
             or any(m.get('platform') in {'subagent', 'cron', 'automation'}
                    or m.get('purpose') in {'monitoring', 'scheduled', 'subagent'}
                    or m.get('is_subagent') is True or m.get('parent_session_id') for m in markers)
-            or prompt.lstrip().startswith(('You are a subagent', '[From session '))):
+            or prompt.lstrip().startswith(MACHINE_PROMPTS)):
         raise SignalError("automation_excluded")
     result = {"source_event_ids": [start["id"], completed["id"]], "prompt": prompt, "reply": reply}
     if previous is not None:
