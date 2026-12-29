@@ -122,6 +122,8 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
         c_enricher = container "Candystore enricher" "Adds search embeddings to stored events so they can be found by meaning." "python, bge-small" {
         }
+        c_evaluation_inspector = container "Evaluation inspector" "Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts." "python, nats, sqlite" {
+        }
         c_turn_enricher = container "turn-enricher" "Reads each finished agent turn and tags it with its main action, artifacts and blocker." "python, nats, httpx" {
         }
       }
@@ -290,6 +292,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_commonproject -> c_hook_hub "reads" "~/.config/33god/hook-hub/ownership.json (BB_HOOK_OWNERSHIP)"
     c_conversation_signals -> c_bb_nats "consumes-from" "bloodbank.evt.conversation.turn.started and completed"
     c_conversation_signals -> c_bb_nats "publishes-to" "bloodbank.evt.conversation.signal.detected"
+    c_conversation_signals -> c_bb_nats "publishes-to" "bloodbank.evt.evaluation.run.recorded"
     c_conversation_signals -> c_jev_litellm "calls" "POST https://jev.delo.sh/typesafe/v1/systemone"
     c_conversation_signals -> c_candystore "calls" "GET /events/<id> for resolved project; event read model for review"
     c_cost_bridge -> c_bb_nats "publishes-to" "NATS publish"
@@ -321,6 +324,8 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_enricher -> c_bb_dapr "publishes-to" "POST enricher-daprd:3501 publish bloodbank-pubsub (agent.session.annotated, application/cloudevents+json)"
     c_enricher -> c_candystore "reads" "GET candystore:3001/sessions/{session_id}"
     c_enricher -> c_aai_gateway "routes-llm-via" "POST api.automaticai.io/v1/chat/completions (session summary)"
+    c_evaluation_inspector -> c_bb_nats "publishes-to" "bloodbank.evt.evaluation.assessment.recorded"
+    c_evaluation_inspector -> c_conversation_signals "reads" "read-only SQLite journal"
     c_farm_command_bridge -> c_bb_nats "publishes-to" "bloodbank.cmd.billing.* on BLOODBANK_COMMANDS"
     c_flume -> c_agents_registry "writes" "~/.hermes/agents-registry.yaml"
     c_flume -> c_pilot "calls" "px CLI (FLUME_PX_BIN) runPx"

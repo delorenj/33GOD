@@ -43,6 +43,7 @@ flowchart LR
     c_conversation_signals["Conversation signals"]
     c_cost_bridge["cost-bridge"]
     c_enricher["Candystore enricher"]
+    c_evaluation_inspector["Evaluation inspector"]
     c_hindsight["Hindsight"]
     c_turn_enricher["turn-enricher"]
   end
@@ -173,6 +174,8 @@ flowchart LR
   c_enricher -->|publishes-to| c_bloodbank
   c_enricher -->|reads| c_candystore
   c_enricher -->|routes-llm-via| c_aai_gateway
+  c_evaluation_inspector -->|publishes-to| c_bloodbank
+  c_evaluation_inspector -->|reads| c_conversation_signals
   c_farm_command_bridge -->|publishes-to| c_bloodbank
   c_flume -->|writes| c_hermes_fleet
   c_flume -->|calls| c_pilot

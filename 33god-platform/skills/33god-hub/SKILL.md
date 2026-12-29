@@ -52,6 +52,7 @@ matching one rather than re-deriving its decisions here.
 |---|---|
 | Resuming project work, switching agent CLIs, or finding recent requests, outcomes, decisions, and unfinished work in the event trail | `candystore-context` |
 | Record, query, or report an operator's challenge to a recommendation and the adopted or reassessed decision | [Operator Pushback](references/operator-pushback.md): source-linked decisions, not incidents or quality scores |
+| See what was evaluated live, why a turn was skipped, token use or coverage; check a result; add another automated evaluator | [Evaluations](references/evaluations.md): shared journal, Holocene `/evaluations`, private inspector |
 | Add conversation classification buckets, inspect automatic Pushback candidates, watcher gaps or operator-owned influence review | [Conversation signals](references/conversation-signals.md): configurable multi-label Jev classification, separate from actions and manual decisions |
 | Coordinating exact cross-component contract offers, affected-owner acceptance and counterproposals | `owner-seam-contract-planning` |
 | Adding or renaming a Plane label, choosing between a label and a state, wiring automation that writes to a board, scaffolding or reconciling a project board | `board-taxonomy` |

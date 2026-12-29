@@ -1,0 +1,43 @@
+id: evaluation-inspector
+name: Evaluation inspector
+role: service
+repo: ../33god-platform/evaluations
+description: Private evidence and operator verdicts for every automated evaluator that uses the shared evaluation journal.
+changelog:
+  topics:
+  - g7
+  - service
+kind: service
+first_party: true
+domain: G7
+c4:
+  level: container
+  parent: ''
+status: live
+summary: Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts.
+role_in_system: Holocene relays it to the signed-in operator; Candystore keeps the metadata history.
+tech:
+- python
+- nats
+- sqlite
+runtime: systemd user evaluation-inspector.service
+relations:
+- to: bb-nats
+  kind: publishes-to
+  via: bloodbank.evt.evaluation.assessment.recorded
+  evidence: 33god-platform/evaluations/inspector.py
+- to: conversation-signals
+  kind: reads
+  via: read-only SQLite journal
+  evidence: 33god-platform/evaluations/evaluators.toml
+evidence:
+- 33god-platform/evaluations/README.md
+- 33god-platform/evaluations/tests/test_inspector.py
+- bloodbank/schemas/bloodbank/evaluation/assessment.recorded.json
+confidence: high
+factory:
+  near: cataloguer
+  aliases: []
+surfaces:
+- systemd:evaluation-inspector.service
+- producer:evaluation-journal

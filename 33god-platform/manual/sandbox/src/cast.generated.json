@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "35e818233d4af82497c5df0075b84ca0b35d95f4a168ce4c68bb827c793f927c",
+  "digest": "a7662d00bda20f5e37dc9ea996c666ebb46be939d97096d38b3fce57af4bf16d",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -377,6 +377,16 @@
       "status": "live",
       "station": "cataloguer",
       "near": null,
+      "aliases": []
+    },
+    "evaluation-inspector": {
+      "name": "Evaluation inspector",
+      "summary": "Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts.",
+      "domain": "G7",
+      "first_party": true,
+      "status": "live",
+      "station": null,
+      "near": "cataloguer",
       "aliases": []
     },
     "event-contract": {
@@ -1376,6 +1386,10 @@
       {
         "producer": "enricher",
         "id": "enricher"
+      },
+      {
+        "producer": "evaluation-journal",
+        "id": "evaluation-inspector"
       },
       {
         "producer": "free-scout",

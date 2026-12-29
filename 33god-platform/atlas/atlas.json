@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "790e26fdc008ca8769a3c89d9e7a022a106fc3e103b1204156ec177551a9c116",
+  "registry_digest": "3094108e629f85bf11eca1ef71aa718c84f9406a984b89fd9f29d69ee8ad9605",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -753,6 +753,25 @@
         "bge-small"
       ],
       "runtime": "docker container with enricher-daprd",
+      "public_card": {}
+    },
+    {
+      "id": "evaluation-inspector",
+      "name": "Evaluation inspector",
+      "kind": "service",
+      "first_party": true,
+      "domain": "G7",
+      "level": "container",
+      "parent": "",
+      "status": "live",
+      "summary": "Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts.",
+      "role_in_system": "Holocene relays it to the signed-in operator; Candystore keeps the metadata history.",
+      "tech": [
+        "python",
+        "nats",
+        "sqlite"
+      ],
+      "runtime": "systemd user evaluation-inspector.service",
       "public_card": {}
     },
     {
@@ -2465,6 +2484,12 @@
     },
     {
       "from": "conversation-signals",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "bloodbank.evt.evaluation.run.recorded"
+    },
+    {
+      "from": "conversation-signals",
       "to": "jev-litellm",
       "kind": "calls",
       "via": "POST https://jev.delo.sh/typesafe/v1/systemone"
@@ -2648,6 +2673,18 @@
       "to": "aai-gateway",
       "kind": "routes-llm-via",
       "via": "POST api.automaticai.io/v1/chat/completions (session summary)"
+    },
+    {
+      "from": "evaluation-inspector",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "bloodbank.evt.evaluation.assessment.recorded"
+    },
+    {
+      "from": "evaluation-inspector",
+      "to": "conversation-signals",
+      "kind": "reads",
+      "via": "read-only SQLite journal"
     },
     {
       "from": "farm-command-bridge",
@@ -3815,10 +3852,10 @@
     }
   ],
   "counts": {
-    "components": 103,
-    "first_party": 83,
+    "components": 104,
+    "first_party": 84,
     "external": 20,
-    "live": 89,
-    "edges": 309
+    "live": 90,
+    "edges": 312
   }
 }

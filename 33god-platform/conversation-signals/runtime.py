@@ -7,19 +7,19 @@ Private SQLite is the durable source, frozen configuration, result and outbox.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
-import sqlite3
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
 from typing import Any, Callable
 
 import signals
+from journal import Journal, utcnow, validate
 
 START = "bloodbank.evt.conversation.turn.started"
 END = "bloodbank.evt.conversation.turn.completed"
@@ -29,10 +29,6 @@ MAX_INPUT = 1024 * 1024
 
 class Retryable(Exception):
     pass
-
-
-def utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def project_lookup(base_url: str, event_id: str) -> str | None:
@@ -90,6 +86,7 @@ class Worker:
           target TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(target, source_id));
         """)
         self.db.commit()
+        self.journal = Journal(self.db, "conversation-signals", signals.CLASSIFIER_VERSION)
 
     def failure(self, target: str | None, code: str) -> None:
         with self.db:
@@ -104,6 +101,7 @@ class Worker:
                 "sources": (count := self.db.execute("SELECT count(*) FROM sources").fetchone()[0]),
                 "max_sources": self.max_sources,
                 "capacity_reason": "source_capacity" if count >= self.max_sources else None,
+                "journal": self.journal.status(),
                 "suppressed_outputs": self.db.execute("SELECT count(*) FROM cs_outbox WHERE published=-1").fetchone()[0]}
 
     async def bind(self, js: Any) -> None:
@@ -128,13 +126,36 @@ class Worker:
 
     def mark_gap(self, ident: tuple[str, str, str], reason: str) -> None:
         """Suppress unpublished outputs; published facts remain immutable."""
-        self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE namespace=? AND thread=? AND turn=?", (reason, *ident))
-        self.db.execute("UPDATE cs_results SET status='gap',reason=? WHERE target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", (reason, *ident))
-        self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", ident)
-        for dependent in self.db.execute("SELECT DISTINCT t.namespace,t.thread,t.turn FROM cs_turns t JOIN cs_context_sources c ON c.target=t.target JOIN cs_events e ON e.id=c.source_id WHERE e.namespace=? AND e.thread=? AND e.turn=? AND NOT (t.namespace=? AND t.thread=? AND t.turn=?)", (*ident, *ident)).fetchall():
-            self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE namespace=? AND thread=? AND turn=?", (reason, *dependent))
-            self.db.execute("UPDATE cs_results SET status='gap',reason=? WHERE target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", (reason, *dependent))
-            self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", dependent)
+        dependents = self.db.execute("SELECT DISTINCT t.namespace,t.thread,t.turn FROM cs_turns t JOIN cs_context_sources c ON c.target=t.target JOIN cs_events e ON e.id=c.source_id WHERE e.namespace=? AND e.thread=? AND e.turn=? AND NOT (t.namespace=? AND t.thread=? AND t.turn=?)", (*ident, *ident)).fetchall()
+        for turn in (ident, *dependents):
+            self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE namespace=? AND thread=? AND turn=?", (reason, *turn))
+            self.db.execute("UPDATE cs_results SET status='gap',reason=? WHERE target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", (reason, *turn))
+            self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", turn)
+            seen = [row[0] for row in self.db.execute("SELECT id FROM cs_events WHERE namespace=? AND thread=? AND turn=? ORDER BY rowid", turn)]
+            for (target,) in self.db.execute("SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?", turn).fetchall():
+                cycle = self.journal.evaluation_id(target)
+                state = self.journal.state(cycle)
+                if state is None:
+                    continue  # settled before the journal existed
+                if turn == ident:
+                    events = list(dict.fromkeys([target, *state["source"]["event_ids"], *seen]))[:16]
+                    self.journal.update(cycle, source={"event_ids": events})
+                self.journal.settle(cycle, "gap", reason)
+
+    def admit(self, event: dict[str, Any], ident: tuple[str, str, str], config: dict[str, Any] | None) -> str:
+        actor = event["actor"]
+        text = lambda value, size: value if isinstance(value, str) and 0 < len(value) <= size else None  # noqa: E731
+        return self.journal.admit(event["id"], event_type=event["type"], event_id=event["id"], buckets=config, source={
+            "carrier": text(actor.get("cli"), 64), "actor_type": text(actor.get("type"), 64),
+            "producer": text(event.get("producer"), 200), "namespace": ident[0], "thread_id": ident[1], "turn_id": ident[2],
+            "event_ids": [event["id"]]})
+
+    def stalled(self, event: dict[str, Any], ident: tuple[str, str, str], reason: str) -> Retryable:
+        """A completion that cannot even be stored yet still shows up in the journal, with the reason."""
+        if event["type"].endswith("completed"):
+            with self.db:
+                self.journal.settle(self.admit(event, ident, None), "failed", reason, retrying=True)
+        return Retryable(reason)
 
     def ingest(self, raw: bytes) -> tuple[str, tuple[str, str, str]]:
         if len(raw) > MAX_INPUT:
@@ -151,7 +172,7 @@ class Worker:
             raise signals.SignalError("invalid_source") from exc
         previous = self.db.execute("SELECT 1 FROM sources WHERE id=?", (event_id,)).fetchone()
         if not previous and self.db.execute("SELECT count(*) FROM sources").fetchone()[0] >= self.max_sources:
-            raise Retryable("source_capacity")
+            raise self.stalled(event, ident, "source_capacity")
         try:
             source_body = signals.canonical(event)
             source_sha = signals.digest(event)
@@ -179,13 +200,14 @@ class Worker:
             try:
                 config = signals.load_buckets(self.buckets_dir)
             except signals.SignalError as exc:
-                raise Retryable("config_invalid") from exc
+                raise self.stalled(event, ident, "config_invalid") from exc
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO sources VALUES(?,?,?)", (event_id, source_body, source_sha))
             self.db.execute("INSERT OR IGNORE INTO cs_events VALUES(?,?,?,?,?,?)", (event_id, *ident, kind, source_body))
             if config is not None:
                 self.db.execute("INSERT OR IGNORE INTO cs_turns(target,namespace,thread,turn,config,config_sha,status) VALUES(?,?,?,?,?,?,?)",
                                 (event_id, *ident, signals.canonical(config), signals.digest(config), "waiting"))
+                self.admit(event, ident, config)
         return outcome, ident
 
     async def process_pair(self, ident: tuple[str, str, str]) -> None:
@@ -196,20 +218,29 @@ class Worker:
             with self.db:
                 self.mark_gap(ident, "ambiguous_source")
             return
-        if len(starts) != 1 or len(ends) != 1:
+        if len(ends) != 1:
             return
-        start, end = json.loads(starts[0][2]), json.loads(ends[0][2])
+        end = json.loads(ends[0][2])
         target = end["id"]
         row = self.db.execute("SELECT config,status,excerpt,project FROM cs_turns WHERE target=?", (target,)).fetchone()
         if row is None or row[1] in ("done", "gap"):
             return
+        config = json.loads(row[0])
+        with self.db:
+            cycle = self.admit(end, ident, config)  # again here for a turn left open before the journal existed
+            if not starts:
+                self.journal.settle(cycle, "waiting", "missing_start")
+        if not starts:
+            return
+        start = json.loads(starts[0][2])
         try:
             # Validate current configuration on each pair while retaining the
             # completion's frozen taxonomy for retries and redeliveries.
             signals.load_buckets(self.buckets_dir)
         except signals.SignalError as exc:
+            with self.db:
+                self.journal.settle(cycle, "failed", "config_invalid", retrying=True)
             raise Retryable("config_invalid") from exc
-        config = json.loads(row[0])
         prior = None
         prior_source_ids = []
         # The source supplies a causal link, not proof of adjacency.
@@ -231,17 +262,12 @@ class Worker:
         try:
             excerpt = json.loads(row[2]) if row[2] is not None else signals.excerpt_for(start, end, previous=prior)
         except signals.SignalError as exc:
-            if prior is not None and str(exc) in {"previous_context_unavailable", "previous_context_identity_conflict", "excerpt_too_large"}:
-                try:
-                    excerpt = signals.excerpt_for(start, end)
-                except signals.SignalError as current_exc:
-                    with self.db:
-                        self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE target=?", (str(current_exc), target))
-                    return
-            else:
-                with self.db:
-                    self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE target=?", (str(exc), target))
-                return
+            if prior is None or str(exc) not in {"previous_context_unavailable", "previous_context_identity_conflict", "excerpt_too_large"}:
+                return await self.skip(cycle, start, end, str(exc))
+            try:
+                excerpt = signals.excerpt_for(start, end)
+            except signals.SignalError as current_exc:
+                return await self.skip(cycle, start, end, str(current_exc))
         if row[2] is None:
             if "prior_reply" in excerpt:
                 excerpt["prior_context_kind"] = "causally_linked_completed_turn"
@@ -251,6 +277,7 @@ class Worker:
                 self.failure(target, "project_lookup_pending")
                 with self.db:
                     self.db.execute("UPDATE cs_turns SET status='failed',reason='project_lookup_pending' WHERE target=?", (target,))
+                    self.journal.settle(cycle, "failed", "project_lookup_pending", retrying=True)
                 raise
             with self.db:
                 self.db.execute("UPDATE cs_turns SET excerpt=?,project=?,status='pending' WHERE target=?", (signals.canonical(excerpt), project, target))
@@ -258,11 +285,19 @@ class Worker:
                     self.db.executemany("INSERT OR IGNORE INTO cs_context_sources(target,source_id) VALUES(?,?)", [(target, source_id) for source_id in prior_source_ids])
         else:
             project = row[3]
-        pending = []
+        gaps = [] if project else ["project_unavailable"]
+        if start.get('actor', {}).get('type') not in ('human', 'operator'):
+            gaps.append('author_attribution_unverified')
+        if 'prior_reply' not in excerpt:
+            gaps.append('prior_context_unavailable')
+        with self.db:
+            self.journal.update(cycle, source={"project_id": project, "project_state": "resolved" if project else "none",
+                                               "event_ids": excerpt["source_event_ids"]},
+                                input={"sha256": signals.digest(excerpt), "gaps": gaps,
+                                       "characters": sum(len(excerpt.get(key, "")) for key in ("prompt", "reply", "prior_reply"))})
+        eligible = []
         for bucket in config.values():
             if not bucket["enabled"]:
-                continue
-            if self.db.execute("SELECT 1 FROM cs_results WHERE target=? AND bucket=?", (target, bucket["id"])).fetchone():
                 continue
             reason = None
             if bucket["context"]["require_prior"] and "prior_reply" not in excerpt:
@@ -271,59 +306,85 @@ class Worker:
                 reason = "project_unavailable"
             if reason:
                 with self.db:
-                    self.db.execute("INSERT INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), "gap", None, reason))
+                    self.db.execute("INSERT OR IGNORE INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), "gap", None, reason))
+                    self.journal.result(cycle, bucket["id"], "not_evaluated", reason=reason)
             else:
-                pending.append(bucket)
-        for offset in range(0, len(pending), 25):
-            current = pending[offset:offset + 25]
-            try:
-                response = await asyncio.to_thread(self.classifier.decide, excerpt, current)
-                answers = response.get('answers', response) if isinstance(response, dict) else {}
-                probs = {b['id']: (answers.get(b['id'], {}).get('noul') if isinstance(answers.get(b['id']), dict) else answers.get(b['id'])) for b in current}
-                if any(not signals.probability(probs[b['id']]) for b in current):
-                    raise ValueError("invalid classifier response")
-            except Exception as exc:
-                self.failure(target, "classifier_failed")
-                with self.db:
-                    self.db.execute("UPDATE cs_turns SET status='failed',reason='classifier_failed' WHERE target=?", (target,))
-                raise Retryable("classifier_failed") from exc
-            # All result rows and outbox bytes commit together, before input ack.
-            with self.db:
-                for bucket in current:
-                    score = float(probs[bucket["id"]])
-                    positive = score >= bucket["threshold"]
-                    self.db.execute("INSERT INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), "matched" if positive else "no_match", score, None))
-                    if positive:
-                        gaps = [] if project else ["project_unavailable"]
-                        if start.get('actor', {}).get('type') not in ('human', 'operator'):
-                            gaps.append('author_attribution_unverified')
-                        if 'prior_reply' not in excerpt:
-                            gaps.append('prior_context_unavailable')
-                        envelope = signals.detected_envelope(start=start, completed=end, excerpt=excerpt, bucket=bucket,
-                            model=self.classifier.model, score=score, project_id=project,
-                            context_complete=True, gaps=gaps, detected_at=utcnow())
-                        self.db.execute("INSERT INTO cs_outbox(id,target,envelope) VALUES(?,?,?)", (envelope["id"], target, signals.canonical(envelope)))
+                eligible.append(bucket)
+        # Chunks are cut from the frozen list, so a retry meets the same chunks and skips the ones already stored.
+        for index, offset in enumerate(range(0, len(eligible), self.classifier.CHUNK)):
+            chunk = eligible[offset:offset + self.classifier.CHUNK]
+            if self.db.execute("SELECT 1 FROM cs_results WHERE target=? AND bucket=?", (target, chunk[0]["id"])).fetchone():
+                continue
+            await self.classify(cycle, index, chunk, start=start, end=end, excerpt=excerpt, project=project, gaps=gaps)
         with self.db:
             self.db.execute("UPDATE cs_turns SET status='done',reason=NULL WHERE target=?", (target,))
+            self.journal.settle(cycle, "completed")
+
+    async def skip(self, cycle: str, start: dict[str, Any], end: dict[str, Any], reason: str) -> None:
+        """The turn cannot or must not be evaluated. Its project is still looked up, so the skip can be found by project."""
+        try:
+            project = await asyncio.to_thread(self.project_resolver, end["id"])
+            found = {"project_id": project, "project_state": "resolved" if project else "none"}
+        except Retryable:
+            found = {}
+        with self.db:
+            self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE target=?", (reason, end["id"]))
+            self.journal.update(cycle, source={**found, "event_ids": [start["id"], end["id"]]})
+            self.journal.settle(cycle, "excluded" if reason == "automation_excluded" else "gap", reason)
+
+    async def classify(self, cycle: str, index: int, chunk: list[dict[str, Any]], *, start: dict[str, Any], end: dict[str, Any],
+                       excerpt: dict[str, Any], project: str | None, gaps: list[str]) -> None:
+        target, ids = end["id"], [b["id"] for b in chunk]
+        body = self.classifier.body(excerpt, chunk)
+        attempt = self.journal.begin(cycle, chunk_index=index, bucket_ids=ids, model=self.classifier.model, body=body)
+        began = time.monotonic()
+        elapsed = lambda: round((time.monotonic() - began) * 1000)  # noqa: E731
+        try:
+            probabilities, reported = await asyncio.to_thread(self.classifier.send, body, ids)
+        except Exception as exc:
+            code = exc.code if isinstance(exc, signals.ClassifierError) else "internal_error"
+            self.failure(target, "classifier_failed")
+            with self.db:
+                self.journal.finish(attempt, latency_ms=elapsed(), error_code=code, **getattr(exc, "reported", {}))
+                for bucket_id in ids:
+                    self.journal.result(cycle, bucket_id, "failed", reason=code, chunk_index=index)
+                self.db.execute("UPDATE cs_turns SET status='failed',reason='classifier_failed' WHERE target=?", (target,))
+                self.journal.settle(cycle, "failed", "classifier_failed", retrying=True)
+            raise Retryable("classifier_failed") from exc
+        # All result rows and outbox bytes commit together, before input ack.
+        with self.db:
+            self.journal.finish(attempt, latency_ms=elapsed(), **reported)
+            for bucket in chunk:
+                score = probabilities[bucket["id"]]
+                positive = score >= bucket["threshold"]
+                verdict, signal_id = "matched" if positive else "no_match", None
+                self.db.execute("INSERT INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), verdict, score, None))
+                if positive:
+                    envelope = signals.detected_envelope(start=start, completed=end, excerpt=excerpt, bucket=bucket,
+                        model=self.classifier.model, score=score, project_id=project,
+                        context_complete=True, gaps=gaps, detected_at=utcnow(), request_id=reported.get("request_id"))
+                    signal_id = envelope["id"]
+                    self.db.execute("INSERT INTO cs_outbox(id,target,envelope) VALUES(?,?,?)", (signal_id, target, signals.canonical(envelope)))
+                self.journal.result(cycle, bucket["id"], verdict, probability=score, chunk_index=index, signal_id=signal_id)
+
+    async def publish(self, subject: str, body: bytes, event_id: str) -> None:
+        ack = await self.js.publish(subject, body, headers={"Nats-Msg-Id": event_id})
+        if ack.stream != self.stream:
+            raise RuntimeError("unexpected output stream")
 
     async def drain_outbox(self) -> None:
         with self.db:
             self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target IN (SELECT target FROM cs_turns WHERE status='gap')")
-        for sid, body in self.db.execute("SELECT id,envelope FROM cs_outbox WHERE published=0 ORDER BY rowid").fetchall():
-            try:
-                hooks = Path(os.environ.get('BLOODBANK_HOOKS_DIR', str(Path(__file__).resolve().parents[2] / 'bloodbank/services/agent-hooks')))
-                if str(hooks) not in sys.path:
-                    sys.path.insert(0, str(hooks))
-                from core.validate import validate_envelope
-                validate_envelope(json.loads(body))
-                ack = await self.js.publish(self.output_subject, body, headers={"Nats-Msg-Id": sid})
-                if ack.stream != self.stream:
-                    raise RuntimeError("unexpected output stream")
-            except Exception as exc:
-                self.failure(None, "publish_failed")
-                raise Retryable("publish_failed") from exc
-            with self.db:
-                self.db.execute("UPDATE cs_outbox SET published=1 WHERE id=?", (sid,))
+        try:
+            for sid, body in self.db.execute("SELECT id,envelope FROM cs_outbox WHERE published=0 ORDER BY rowid").fetchall():
+                validate(json.loads(body))
+                await self.publish(self.output_subject, body, sid)
+                with self.db:
+                    self.db.execute("UPDATE cs_outbox SET published=1 WHERE id=?", (sid,))
+            await self.journal.drain(self.publish)
+        except Exception as exc:
+            self.failure(None, "publish_failed")
+            raise Retryable("publish_failed") from exc
 
     async def handle(self, msg: Any) -> None:
         try:
@@ -341,13 +402,25 @@ class Worker:
             await msg.ack_sync()
         except signals.SignalError as exc:
             self.failure(None, "invalid_source")
+            known = msg.subject.replace(".evt.", ".", 1) if msg.subject in (START, END) else None
+            with self.db:
+                self.journal.reject(msg.data, known, str(exc))
             await msg.term()
+            await self.report()
         except Retryable as exc:
             self.failure(None, str(exc))
             await msg.nak(delay=self.retry_delay)
+            await self.report()
         except Exception:
             self.failure(None, "internal_error")
             await msg.nak(delay=self.retry_delay)
+
+    async def report(self) -> None:
+        """Say why a message did not go through. If the bus is down too, the revision waits for the next drain."""
+        try:
+            await self.journal.drain(self.publish)
+        except Exception:
+            self.failure(None, "publish_failed")
 
     async def run(self) -> None:
         from nats.errors import TimeoutError as NatsTimeout

@@ -1,0 +1,48 @@
+# Every evaluator the inspector can open. `ledger` is the SQLite file that holds the evaluator's journal.
+# `source` rows say what the evaluator is built to read from each agent CLI. They are claims about support, not proof
+# that an agent is running: Candystore's coverage counts show what was actually seen.
+[[evaluator]]
+id = "conversation-signals"
+ledger = "~/.local/state/33god/conversation-signals/state.db"
+buckets = "../conversation-signals/buckets"
+trigger_event_types = ["bloodbank.conversation.turn.completed"]
+
+[[evaluator.source]]
+carrier = "claude"
+support = "supported"
+note = "Prompt and reply arrive with the turn."
+
+[[evaluator.source]]
+carrier = "codex"
+support = "partial"
+note = "Works when Codex supplies both the prompt and the reply."
+
+[[evaluator.source]]
+carrier = "opencode"
+support = "partial"
+note = "Some turns arrive without the reply text."
+
+[[evaluator.source]]
+carrier = "hermes"
+support = "partial"
+note = "Scheduled runs and subagents are excluded; a prompt is not proof of a human author."
+
+[[evaluator.source]]
+carrier = "gemini"
+support = "partial"
+note = "Hooks exist; whether both texts arrive has not been verified."
+
+[[evaluator.source]]
+carrier = "kimi"
+support = "partial"
+note = "Hooks exist; whether both texts arrive has not been verified."
+
+[[evaluator.source]]
+carrier = "copilot"
+support = "unsupported"
+note = "Finished turns arrive without the reply text."
+
+[[evaluator.source]]
+carrier = "antigravity"
+support = "unsupported"
+note = "Its hooks report no prompt and reply pair."

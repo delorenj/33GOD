@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "790e26fdc008ca8769a3c89d9e7a022a106fc3e103b1204156ec177551a9c116",
+  "registry_digest": "3094108e629f85bf11eca1ef71aa718c84f9406a984b89fd9f29d69ee8ad9605",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -668,6 +668,23 @@
       "tech": [
         "python",
         "bge-small"
+      ],
+      "public_card": {}
+    },
+    {
+      "id": "evaluation-inspector",
+      "name": "Evaluation inspector",
+      "kind": "service",
+      "first_party": true,
+      "domain": "G7",
+      "level": "container",
+      "parent": "",
+      "status": "live",
+      "summary": "Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts.",
+      "tech": [
+        "python",
+        "nats",
+        "sqlite"
       ],
       "public_card": {}
     },
@@ -2163,6 +2180,11 @@
     },
     {
       "from": "conversation-signals",
+      "to": "bb-nats",
+      "kind": "publishes-to"
+    },
+    {
+      "from": "conversation-signals",
       "to": "jev-litellm",
       "kind": "calls"
     },
@@ -2315,6 +2337,16 @@
       "from": "enricher",
       "to": "aai-gateway",
       "kind": "routes-llm-via"
+    },
+    {
+      "from": "evaluation-inspector",
+      "to": "bb-nats",
+      "kind": "publishes-to"
+    },
+    {
+      "from": "evaluation-inspector",
+      "to": "conversation-signals",
+      "kind": "reads"
     },
     {
       "from": "farm-command-bridge",

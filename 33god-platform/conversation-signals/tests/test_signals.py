@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 import uuid
 
@@ -103,30 +104,42 @@ class SourceTests(unittest.TestCase):
 
 
 class JevTests(unittest.TestCase):
-    def test_multiple_and_malformed(self):
+    def send(self, answer, ids=("pushback",)):
         class Response:
             headers = {"X-Typesafe-Request-Id": "req-1"}
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def read(self, *args): return json.dumps({"answers": {"pushback": {"type": "noul", "noul": 0.8}, "dependency": {"type": "noul", "noul": 0.9}}}).encode()
-        buckets = s.load_buckets(ROOT / "buckets")
-        with patch.object(s.urllib.request, "urlopen", return_value=Response()):
-            result = s.Jev("secret").decide({}, [buckets["pushback"], buckets["dependency"]])
-            self.assertEqual(len(result['answers']), 2)
-            self.assertEqual(result['request_id'], 'req-1')
-            self.assertEqual(result['usage'], {'input_tokens': None, 'output_tokens': None})
-        class Invalid(Response):
-            def read(self, *args): return b'{"answers":{"pushback":{"type":"noul","noul":true}}}'
-        with patch.object(s.urllib.request, "urlopen", return_value=Invalid()):
-            with self.assertRaises(s.SignalError):
-                s.Jev("secret").decide({}, [buckets["pushback"]])
-        for answer in ({'error': 'unavailable', 'answers': {'pushback': {'type': 'noul', 'noul': 0}}},
-                       {'answers': {'pushback': {'error': 'failed', 'type': 'noul', 'noul': 0}}}):
-            class ErrorResponse(Response):
-                def read(self, *args): return json.dumps(answer).encode()
-            with patch.object(s.urllib.request, 'urlopen', return_value=ErrorResponse()):
-                with self.assertRaises(s.SignalError):
-                    s.Jev('secret').decide({}, [buckets['pushback']])
+            def read(self): return answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+        with patch.object(s.urllib.request, "urlopen", side_effect=answer if isinstance(answer, Exception) else None, return_value=Response()):
+            return s.Jev("secret").send(b"{}", list(ids))
+
+    def test_answers_and_what_the_provider_reported(self):
+        answers = {"pushback": {"type": "noul", "noul": 0.8}, "dependency": {"type": "noul", "noul": 0.9}}
+        probabilities, reported = self.send({"model": "jev-1", "answers": answers, "usage": {"input_tokens": 9, "output_tokens": 0}}, answers)
+        self.assertEqual(probabilities, {"pushback": 0.8, "dependency": 0.9})
+        self.assertEqual(reported, {"request_id": "req-1", "returned_model": "jev-1", "input_tokens": 9, "output_tokens": 0})
+        self.assertIsNone(self.send({"answers": answers})[1]["input_tokens"])
+
+    def test_failures_have_safe_codes_and_keep_reported_usage(self):
+        usage = {"usage": {"input_tokens": 9, "output_tokens": 1}}
+        good = {"pushback": {"type": "noul", "noul": 0}}
+        for answer, code, tokens in (
+                ({**usage, "answers": {"pushback": {"type": "noul", "noul": True}}}, "malformed_answer", 9),
+                ({**usage, "answers": {"pushback": {"error": "private", "type": "noul", "noul": 0}}}, "malformed_answer", 9),
+                ({**usage, "answers": {}}, "malformed_answer", 9), ({**usage, "error": "private", "answers": good}, "provider_error", 9),
+                (b"<html>private", "malformed_response", None), (b"[]", "malformed_response", None),
+                (TimeoutError(), "timeout", None), (urllib.error.URLError(TimeoutError()), "timeout", None),
+                (urllib.error.URLError("private"), "connection_failed", None),
+                (urllib.error.HTTPError("url", 429, "private", None, None), "http_429", None)):
+            with self.subTest(code=code, answer=answer), self.assertRaises(s.ClassifierError) as caught:
+                self.send(answer)
+            self.assertEqual((str(caught.exception), caught.exception.reported.get("input_tokens")), (code, tokens))
+
+    def test_body_is_bounded(self):
+        bucket = s.load_buckets(ROOT / "buckets")["pushback"]
+        self.assertIn("pushback", json.loads(s.Jev("secret").body({"prompt": "x"}, [bucket]))["questions"])
+        with self.assertRaises(s.SignalError):
+            s.Jev("secret").body({}, [bucket] * 26)
 
 
 if __name__ == "__main__":

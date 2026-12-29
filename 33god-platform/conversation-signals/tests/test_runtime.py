@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 from pathlib import Path
@@ -24,15 +23,20 @@ def pair(turn="turn", prompt="private source text"):
     return a, b
 
 
-class FakeJev:
-    model = "test-model"
+REPORTED = {"request_id": "req_1", "returned_model": "test-model-1", "input_tokens": 100, "output_tokens": 7}
+
+
+class FakeJev(signals.Jev):
     def __init__(self, value=.9):
-        self.value, self.calls = value, 0
-    def decide(self, excerpt, buckets):
+        super().__init__("key", model="test-model")
+        self.value, self.calls, self.sent = value, 0, []
+    def send(self, body, bucket_ids):
         self.calls += 1
-        if isinstance(self.value, Exception):
-            raise self.value
-        return {b["id"]: self.value for b in buckets}
+        self.sent.append(bucket_ids)
+        value = self.value(self.calls) if callable(self.value) else self.value
+        if isinstance(value, Exception):
+            raise value
+        return {b: value for b in bucket_ids}, REPORTED
 
 
 class RuntimeTests(unittest.IsolatedAsyncioTestCase):
@@ -88,15 +92,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         template = (self.buckets / 'pushback.toml').read_text()
         for i in range(26):
             (self.buckets / f'extra{i}.toml').write_text(template.replace('id = "pushback"', f'id = "extra{i}"'))
-        class PartialJev:
-            model = 'test-model'
-            def __init__(self): self.calls = []
-            def decide(self, excerpt, buckets):
-                self.calls.append([b['id'] for b in buckets])
-                if len(self.calls) == 2: raise RuntimeError('private error')
-                return {b['id']: .1 for b in buckets}
-        classifier = PartialJev()
-        self.worker.classifier = classifier
+        self.jev.value = lambda call: RuntimeError('private error') if call == 2 else .1
         a, b = pair()
         self.worker.ingest(signals.canonical(a))
         _, ident = self.worker.ingest(signals.canonical(b))
@@ -104,7 +100,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             await self.worker.process_pair(ident)
         self.assertEqual(self.worker.status()['results'], {'no_match': 25})
         await self.worker.process_pair(ident)
-        self.assertEqual([len(call) for call in classifier.calls], [25, 2, 2])
+        self.assertEqual([len(ids) for ids in self.jev.sent], [25, 2, 2])
         self.assertEqual(self.worker.status()['results'], {'no_match': 27})
 
     async def test_no_match_and_prior_gap(self):
@@ -259,7 +255,7 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
         port = subprocess.check_output(["docker", "port", cid, "4222/tcp"], text=True).strip().rsplit(":", 1)[1]
         self.nc = await nats.connect("nats://127.0.0.1:" + port, connect_timeout=5, max_reconnect_attempts=5, reconnect_time_wait=.2)
         self.js = self.nc.jetstream()
-        await self.js.add_stream(name="TEST", subjects=["bloodbank.evt.conversation.>"])
+        await self.js.add_stream(name="TEST", subjects=["bloodbank.evt.conversation.>", "bloodbank.evt.evaluation.>"])
         self.jev = FakeJev(.1)
         self.worker = runtime.Worker(db_path=self.root / "state.db", buckets_dir=self.buckets, classifier=self.jev,
             stream="TEST", durable="consumer", project_resolver=lambda _: None, retry_delay=.1, ack_wait=5)
@@ -291,11 +287,11 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
         for body, _ in records:
             validate_envelope(json.loads(body))
         info = await self.js.stream_info("TEST")
-        self.assertEqual(info.state.messages, 4)
+        self.assertEqual(info.state.messages, 5)  # two sources, two signals, one evaluation run
         await self.js.publish(runtime.END, signals.canonical(b))
         await self.worker.handle((await self.worker.sub.fetch(1, timeout=3))[0])
         self.assertEqual(self.jev.calls, 1)
-        self.assertEqual((await self.js.stream_info("TEST")).state.messages, 5)
+        self.assertEqual((await self.js.stream_info("TEST")).state.messages, 6)
 
     async def test_disposable_broker_future_only_restart_and_failure(self):
         a, b = pair()

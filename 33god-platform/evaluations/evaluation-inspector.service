@@ -1,0 +1,21 @@
+[Unit]
+Description=33GOD private evaluation inspector (Unix socket; Holocene relays it to the signed-in operator)
+Documentation=file:%h/code/33GOD/33god-platform/evaluations/README.md
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/33GOD/33god-platform/evaluations
+ExecStart=%h/.local/bin/uv run --no-project --with nats-py --with jsonschema --with referencing python inspector.py
+Environment=NATS_URL=nats://127.0.0.1:4222
+RuntimeDirectory=33god-evaluations
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -30,6 +30,10 @@ relations:
   kind: publishes-to
   via: bloodbank.evt.conversation.signal.detected
   evidence: 33god-platform/conversation-signals/runtime.py
+- to: bb-nats
+  kind: publishes-to
+  via: bloodbank.evt.evaluation.run.recorded
+  evidence: 33god-platform/evaluations/journal.py
 - to: jev-litellm
   kind: calls
   via: POST https://jev.delo.sh/typesafe/v1/systemone
