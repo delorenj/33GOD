@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 import uuid
 
@@ -39,7 +39,10 @@ def invoke(path, check=False):
     cmd = emit_command() + ['--replay-envelope', str(path), '--strict', '--ack', '--print-ids']
     if check:
         cmd.append('--check')
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError('Bloodbank validation/publication timed out; frozen event remains available for replay') from exc
     if p.returncode:
         raise ValueError('Bloodbank validation/publication failed: ' + p.stderr.strip())
     return p.stdout.strip()
@@ -116,7 +119,7 @@ def replay(event_id=None):
 
 
 def api(path):
-    base = os.environ.get('CANDYSTORE_URL', 'https://candystore.delo.sh').rstrip('/')
+    base = os.environ.get('CANDYSTORE_URL', 'http://127.0.0.1:8683').rstrip('/')
     with urlopen(base + path, timeout=30) as r:
         return json.load(r)
 
@@ -185,12 +188,12 @@ def manifest_for(incident):
         d = e['data']; sources = list(d.get('source_refs') or [])
         if isinstance(d.get('source_prompt'), dict): sources.append(d['source_prompt'])
         for ref in sources:
-            safe = {k: ref[k] for k in ('kind', 'availability', 'event_id', 'session_id', 'turn_id', 'text_sha256', 'relation') if k in ref}
+            safe = {'owner_event_id': e['id'], **{k: ref[k] for k in ('kind', 'availability', 'event_id', 'session_id', 'turn_id', 'text_sha256', 'relation') if k in ref}}
             if ref.get('private_ref'): safe['private_ref_sha256'] = sha(ref['private_ref'].encode('utf-8'))
             refs.append(safe)
             if ref.get('availability') != 'available': gaps.append(safe)
     conflicts = [{'event_id': c.get('event_id'), 'reason': c.get('reason')} for c in incident.get('conflicts', []) if isinstance(c, dict)]
-    return {'schema_version': 1, 'template_version': 1, 'incident_id': incident['incident_id'],
+    return {'schema_version': 1, 'template_version': 2, 'incident_id': incident['incident_id'],
             'state': incident.get('state'), 'state_event_id': incident.get('state_event_id'),
             'conflicts': conflicts, 'events': [{'id': e['id'], 'sha256': sha(encoded(e))} for e in events],
             'sources': refs, 'coverage_gaps': gaps}, events
@@ -201,15 +204,20 @@ def md_text(value):
     return ''.join('\\' + c if c in '\\`*_{}[]()#+-.!|>' else c for c in text)
 
 
-def report_text(incident, events, digest):
-    lines = ['# Incident ' + incident['incident_id'], '', 'Status: ' + str(incident.get('state', 'unknown')), 'Snapshot SHA-256: ' + digest, '']
-    sections = [('Original report', lambda a, d: a == 'opened'), ('Findings', lambda a, d: a == 'recorded' and d.get('entry_kind') == 'finding'),
+def report_sections():
+    return [('Original report', lambda a, d: a == 'opened'), ('Findings', lambda a, d: a == 'recorded' and d.get('entry_kind') == 'finding'),
                 ('Hypotheses and uncertainty', lambda a, d: a == 'recorded' and d.get('entry_kind') == 'hypothesis'),
                 ('Actions', lambda a, d: a == 'recorded' and d.get('entry_kind') == 'action'),
                 ('Checks', lambda a, d: a == 'recorded' and d.get('entry_kind') == 'check'),
                 ('Resolution, recurrence and corrections', lambda a, d: a in ('resolved', 'reopened', 'corrected')),
                 ('Other investigation and occurrences', lambda a, d: a == 'recorded' and d.get('entry_kind') not in ('finding', 'hypothesis', 'action', 'check'))]
-    for title, match in sections:
+
+
+def report_text(incident, events, digest):
+    opened = next((e['data'] for e in events if e.get('type') == PREFIX + 'opened'), {})
+    title = opened.get('title') or opened.get('summary') or 'Incident'
+    lines = ['# ' + md_text(title), '', 'Incident: ' + md_text(incident['incident_id']), 'Status: ' + md_text(incident.get('state', 'unknown')), 'Snapshot SHA-256: ' + digest, '']
+    for title, match in report_sections():
         lines += ['## ' + title, '']
         chosen = [e for e in events if match(e.get('type', '').removeprefix(PREFIX), e['data'])]
         if not chosen: lines += ['None recorded.', '']; continue
@@ -224,7 +232,7 @@ def report_text(incident, events, digest):
         d = e['data']; sources = list(d.get('source_refs') or [])
         if isinstance(d.get('source_prompt'), dict): sources.append(d['source_prompt'])
         for r in sources:
-            parts = [md_text(r.get('kind', 'source')), md_text(r.get('availability', 'unknown'))]
+            parts = ['owner_event_id: ' + md_text(e['id']), md_text(r.get('kind', 'source')), md_text(r.get('availability', 'unknown'))]
             for key in ('event_id', 'session_id', 'turn_id', 'text_sha256'):
                 if r.get(key): parts.append(key + ': ' + md_text(r[key]))
             if safe_url(r.get('uri')): parts.append('Source: ' + md_text(r['uri']))
@@ -233,15 +241,74 @@ def report_text(incident, events, digest):
     return '\n'.join(lines) + '\n'
 
 
+def report_html(incident, events, digest):
+    esc = lambda value: html.escape(str(value), quote=True)
+    opened = next((e['data'] for e in events if e.get('type') == PREFIX + 'opened'), {})
+    title = opened.get('title') or opened.get('summary') or 'Incident'
+    page = ['<!doctype html><html lang="en"><head><meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width,initial-scale=1">',
+            '<title>' + esc(title) + ' · Incident report</title>',
+            '<style>body{font:16px/1.6 system-ui,sans-serif;color:#172231;background:#f7f8fa;margin:0}'
+            'main{max-width:75ch;margin:auto;padding:clamp(1rem,5vw,3rem)}'
+            'h1{line-height:1.15}section{margin:2rem 0}article{background:white;border:1px solid #d7dee6;'
+            'border-radius:.6rem;padding:1rem 1.2rem;margin:1rem 0}h3{margin:.1rem 0 .4rem}'
+            'dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.2rem 1rem}'
+            'dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}code{overflow-wrap:anywhere}'
+            '.body{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#114b87}'
+            '@media(max-width:32rem){dl{display:block}dd{margin-bottom:.6rem}}</style></head><body><main>',
+            '<header><p>Operational incident</p><h1>' + esc(title) + '</h1><dl>',
+            '<dt>Status</dt><dd>' + esc(incident.get('state', 'unknown')) + '</dd>',
+            '<dt>Incident ID</dt><dd><code>' + esc(incident['incident_id']) + '</code></dd>',
+            '<dt>Snapshot SHA-256</dt><dd><code>' + esc(digest) + '</code></dd></dl></header>']
+    for label, match in report_sections():
+        page.append('<section><h2>' + esc(label) + '</h2>')
+        chosen = [e for e in events if match(e.get('type', '').removeprefix(PREFIX), e['data'])]
+        if not chosen: page.append('<p>None recorded.</p>')
+        for event in chosen:
+            data = event['data']
+            page.append('<article><h3>' + esc(data.get('title') or data.get('summary') or event['id']) + '</h3>')
+            page.append('<dl><dt>Event</dt><dd><code>' + esc(event['id']) + '</code></dd><dt>Occurred</dt><dd>' + esc(data.get('occurred_at', '')) + '</dd>')
+            if data.get('result'): page.append('<dt>Result</dt><dd>' + esc(data['result']) + '</dd>')
+            page.append('</dl><div class="body">' + esc(data.get('body', '')) + '</div>')
+            source = data.get('source_prompt')
+            if isinstance(source, dict) and source.get('text'):
+                page.append('<h4>Original report (sanitized source text)</h4><blockquote class="body">' + esc(source['text']) + '</blockquote>')
+            page.append('</article>')
+        page.append('</section>')
+    page.append('<section><h2>Provenance and source gaps</h2>')
+    source_count = 0
+    for event in events:
+        data = event['data']; sources = list(data.get('source_refs') or [])
+        if isinstance(data.get('source_prompt'), dict): sources.append(data['source_prompt'])
+        for source in sources:
+            source_count += 1
+            page.append('<article><h3>' + esc(source.get('kind', 'source')) + '</h3><dl><dt>Incident fact ID</dt><dd><code>' + esc(event['id']) + '</code></dd><dt>Availability</dt><dd>' + esc(source.get('availability', 'unknown')) + '</dd>')
+            for key, label in (('event_id', 'Source event ID'), ('session_id', 'Session ID'), ('turn_id', 'Turn ID'), ('text_sha256', 'Text SHA-256')):
+                if source.get(key): page.append('<dt>' + label + '</dt><dd><code>' + esc(source[key]) + '</code></dd>')
+            url = safe_url(source.get('uri'))
+            if url: page.append('<dt>Source</dt><dd><a href="' + esc(url) + '">' + esc(url) + '</a></dd>')
+            page.append('</dl></article>')
+    if not source_count: page.append('<p>No sources recorded.</p>')
+    if incident.get('conflicts'): page.append('<p>Projection conflicts are present; consult the private incident history.</p>')
+    page.append('</section></main></body></html>\n')
+    return ''.join(page)
+
+
 def render(incident, output):
     manifest, events = manifest_for(incident); raw = encoded(manifest); digest = sha(raw)
-    md = report_text(incident, events, digest)
-    # Treat the entire report as data, not markup. URLs are plain text and never executable HTML.
-    page = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Incident report</title><style>body{font:16px/1.55 system-ui;max-width:70ch;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}</style><pre>' + html.escape(md) + '</pre></html>\n'
+    files = {'manifest.json': raw, 'report.md': report_text(incident, events, digest).encode('utf-8'),
+             'index.html': report_html(incident, events, digest).encode('utf-8')}
     output.mkdir(parents=True, exist_ok=True)
-    (output / 'manifest.json').write_bytes(raw)
-    (output / 'report.md').write_text(md, encoding='utf-8')
-    (output / 'index.html').write_text(page, encoding='utf-8')
+    if {p.name for p in output.iterdir()} - set(files):
+        raise ValueError('snapshot directory contains unexpected files')
+    for name, content in files.items():
+        path = output / name
+        if path.is_symlink() or (path.exists() and (not path.is_file() or path.read_bytes() != content)):
+            raise ValueError('snapshot directory already contains different bytes; choose a new output directory')
+    for name, content in files.items():
+        path = output / name
+        if not write_exclusive(path, content) and (path.is_symlink() or path.read_bytes() != content):
+            raise ValueError('snapshot directory changed concurrently; choose a new output directory')
     return digest
 
 
@@ -267,7 +334,7 @@ def publish(incident, output, digest):
 
 
 def link_publication(incident, output, digest, receipt):
-    if receipt.get('state') not in ('published', 'duplicate') or not receipt.get('ok'):
+    if receipt.get('state') not in ('published', 'duplicate', 'superseded') or not receipt.get('ok'):
         return {'state': 'pending' if receipt.get('state') == 'pending' else 'unverified', 'command_id': receipt.get('command_id')}
     ids = receipt.get('event_ids')
     if not isinstance(ids, list) or len(ids) != 1: return {'state': 'awaiting_publication_event', 'command_id': receipt.get('command_id')}
@@ -291,7 +358,7 @@ def link_publication(incident, output, digest, receipt):
             return {'state': 'already_linked', 'event_id': e['id']}
     revision = max([e['data'].get('revision', 0) for e in existing] + [0]) + 1
     project = incident.get('project_id') or next(e['data']['project_id'] for e in incident['history'])
-    doc = {'id': str(uuid.uuid5(uuid.UUID(incident['incident_id']), 'report:' + digest + ':' + eid)), 'action': 'report_linked',
+    doc = {'id': str(uuid.uuid5(uuid.UUID(incident['incident_id']), 'report:' + digest + ':' + eid)), 'action': 'report_linked', 'causationid': eid,
            'data': {'incident_id': incident['incident_id'], 'project_id': project, 'occurred_at': event['time'],
                     'summary': 'Verified incident report', 'body': 'Published report snapshot.', 'source_refs': [],
                     'publication_event_id': eid, 'artifact_id': artifact['artifact_id'], 'revision': revision,
@@ -299,19 +366,67 @@ def link_publication(incident, output, digest, receipt):
     return record(doc, True)
 
 
+def reconcile_publication(incident, output, digest, receipt):
+    path = state_dir() / 'reports' / (digest + '.json')
+    prior = json.loads(path.read_bytes())
+    if prior.get('state') != 'pending' or not prior.get('command_id') or receipt.get('command_id') != prior['command_id']:
+        raise ValueError('terminal receipt does not match pending command')
+    if receipt.get('state') not in ('published', 'duplicate', 'superseded') or receipt.get('ok') is not True:
+        raise ValueError('receipt is not a successful terminal publication')
+    result = link_publication(incident, output, digest, receipt)
+    if result.get('state') not in ('acknowledged', 'already_linked'):
+        return result
+    fd, temporary = tempfile.mkstemp(prefix='.receipt-', dir=path.parent)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(encoded(receipt)); f.flush(); os.fsync(f.fileno())
+        os.replace(temporary, path)
+        fd = os.open(path.parent, os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+    finally:
+        if os.path.exists(temporary): os.unlink(temporary)
+    return result
+
+
 def resolve(iid, action_id, apply):
     incident = get_incident(iid)
     if incident.get('conflicts'): raise ValueError('incident has conflicts')
     head = next((e for e in incident['history'] if e.get('id') == incident.get('state_event_id')), None)
+    if head is None: raise ValueError('current state head missing from incident history')
     if incident.get('state') == 'resolved':
         if head and head.get('data', {}).get('action_event_id') == action_id:
             return {'state': 'already_resolved', 'id': head['id']}
         raise ValueError('incident is already resolved')
     actions = [e for e in incident['history'] if e.get('id') == action_id and e.get('type') == PREFIX + 'recorded' and e.get('data', {}).get('entry_kind') == 'action' and e['data'].get('result') == 'applied']
     if len(actions) != 1: raise ValueError('action must be an applied action in this incident')
-    a = actions[0]['data']
+    action = actions[0]; a = action['data']
+    by_id = {e['id']: e for e in incident['history']}
+    cursor, visited, reopened = head, set(), None
+    while cursor:
+        if cursor['id'] in visited: raise ValueError('cyclic state lineage')
+        visited.add(cursor['id'])
+        if cursor.get('type') == PREFIX + 'reopened':
+            reopened = cursor; break
+        predecessor = cursor.get('data', {}).get('previous_state_event_id')
+        if predecessor and predecessor not in by_id: raise ValueError('missing state lineage')
+        cursor = by_id.get(predecessor)
+    if reopened:
+        if any(e.get('type') == PREFIX + 'resolved' and e.get('data', {}).get('action_event_id') == action_id for e in incident['history']):
+            raise ValueError('action was used for an earlier resolution')
+        def moment(value):
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            if parsed.utcoffset() is None: raise ValueError('incident times require timezone offsets')
+            return parsed
+        if moment(a['occurred_at']) < moment(reopened['data']['occurred_at']):
+            raise ValueError('action predates current reopened episode')
+        refs = a.get('source_refs', [])
+        linked = action.get('causationid') == reopened['id'] or any(
+            r.get('event_id') == reopened['id'] and r.get('relation') in ('derived_from', 'caused_by') for r in refs if isinstance(r, dict))
+        if not linked: raise ValueError('action must explicitly reference the current reopened episode')
     event_id = str(uuid.uuid5(uuid.UUID(iid), 'resolve:' + action_id + ':' + str(incident['state_event_id'])))
-    return record({'id': event_id, 'action': 'resolved', 'data': {'incident_id': iid, 'project_id': a['project_id'], 'occurred_at': a['occurred_at'], 'summary': 'Corrective action applied', 'body': 'Resolved after the recorded corrective action was applied.', 'source_refs': [], 'action_event_id': action_id, 'previous_state_event_id': incident['state_event_id']}}, apply)
+    return record({'id': event_id, 'action': 'resolved', 'causationid': action_id, 'data': {'incident_id': iid, 'project_id': a['project_id'], 'occurred_at': a['occurred_at'], 'summary': 'Corrective action applied', 'body': 'Resolved after the recorded corrective action was applied.', 'source_refs': [], 'action_event_id': action_id, 'previous_state_event_id': incident['state_event_id']}}, apply)
 
 
 def main():
@@ -331,14 +446,13 @@ def main():
             incident = get_incident(a.id); digest = render(incident, Path(a.output)); result = {'manifest_sha256': digest, 'state': 'rendered'}
             if a.publish:
                 if a.receipt:
-                    prior = json.loads((state_dir() / 'reports' / (digest + '.json')).read_bytes())
                     receipt = json.loads(Path(a.receipt).read_text())
-                    if prior.get('state') != 'pending' or not prior.get('command_id') or receipt.get('command_id') != prior['command_id']:
-                        raise ValueError('terminal receipt does not match pending command')
+                    link = reconcile_publication(incident, Path(a.output), digest, receipt)
                 else:
                     receipt = publish(incident, Path(a.output), digest)
+                    link = link_publication(incident, Path(a.output), digest, receipt)
                 result['publication'] = receipt
-                result['link'] = link_publication(incident, Path(a.output), digest, receipt)
+                result['link'] = link
         print(json.dumps(result, ensure_ascii=False, indent=2)); return 0
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
         print('incident: ' + str(exc), file=sys.stderr); return 1
