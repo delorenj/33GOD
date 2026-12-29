@@ -274,10 +274,13 @@ class Worker:
                     self.db.execute("INSERT INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), "gap", None, reason))
             else:
                 pending.append(bucket)
-        if pending:
+        for offset in range(0, len(pending), 25):
+            current = pending[offset:offset + 25]
             try:
-                probs = await asyncio.to_thread(self.classifier.decide, excerpt, pending)
-                if not isinstance(probs, dict) or any(not signals.probability(probs.get(b["id"])) for b in pending):
+                response = await asyncio.to_thread(self.classifier.decide, excerpt, current)
+                answers = response.get('answers', response) if isinstance(response, dict) else {}
+                probs = {b['id']: (answers.get(b['id'], {}).get('noul') if isinstance(answers.get(b['id']), dict) else answers.get(b['id'])) for b in current}
+                if any(not signals.probability(probs[b['id']]) for b in current):
                     raise ValueError("invalid classifier response")
             except Exception as exc:
                 self.failure(target, "classifier_failed")
@@ -286,7 +289,7 @@ class Worker:
                 raise Retryable("classifier_failed") from exc
             # All result rows and outbox bytes commit together, before input ack.
             with self.db:
-                for bucket in pending:
+                for bucket in current:
                     score = float(probs[bucket["id"]])
                     positive = score >= bucket["threshold"]
                     self.db.execute("INSERT INTO cs_results VALUES(?,?,?,?,?,?)", (target, bucket["id"], signals.digest(bucket), "matched" if positive else "no_match", score, None))

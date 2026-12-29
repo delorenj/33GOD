@@ -84,6 +84,29 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.worker.status()["results"], {"matched": 1})
         self.assertEqual(self.jev.calls, 2)
 
+    async def test_partial_chunk_failure_keeps_successes_for_retry(self):
+        template = (self.buckets / 'pushback.toml').read_text()
+        for i in range(26):
+            (self.buckets / f'extra{i}.toml').write_text(template.replace('id = "pushback"', f'id = "extra{i}"'))
+        class PartialJev:
+            model = 'test-model'
+            def __init__(self): self.calls = []
+            def decide(self, excerpt, buckets):
+                self.calls.append([b['id'] for b in buckets])
+                if len(self.calls) == 2: raise RuntimeError('private error')
+                return {b['id']: .1 for b in buckets}
+        classifier = PartialJev()
+        self.worker.classifier = classifier
+        a, b = pair()
+        self.worker.ingest(signals.canonical(a))
+        _, ident = self.worker.ingest(signals.canonical(b))
+        with self.assertRaises(runtime.Retryable):
+            await self.worker.process_pair(ident)
+        self.assertEqual(self.worker.status()['results'], {'no_match': 25})
+        await self.worker.process_pair(ident)
+        self.assertEqual([len(call) for call in classifier.calls], [25, 2, 2])
+        self.assertEqual(self.worker.status()['results'], {'no_match': 27})
+
     async def test_no_match_and_prior_gap(self):
         path = self.buckets / "dependency.toml"
         path.write_text(path.read_text().replace("enabled = false", "enabled = true").replace("require_prior = false", "require_prior = true"))

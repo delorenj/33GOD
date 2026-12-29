@@ -256,31 +256,33 @@ class Jev:
             raise SignalError("Jev key unavailable")
         self.key, self.model, self.url, self.timeout = key, model, url, timeout
 
-    def decide(self, excerpt: dict[str, Any], buckets: list[dict[str, Any]], chunk: int = 25) -> dict[str, float]:
-        if not 1 <= chunk <= 25:
+    def decide(self, excerpt: dict[str, Any], buckets: list[dict[str, Any]]) -> dict[str, Any]:
+        if not 1 <= len(buckets) <= 25:
             raise SignalError("invalid chunk size")
+        questions = {b["id"]: {"type": "noul", "instructions": b["instructions"], "criteria": b["criteria"]} for b in buckets}
+        payload = canonical({"model": self.model, "state": {"conversation": excerpt}, "questions": questions})
+        request = urllib.request.Request(self.url, data=payload, headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                body = json.load(response)
+                request_id = response.headers.get("X-Typesafe-Request-Id")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            raise SignalError(f"Jev request failed ({type(exc).__name__})") from exc
+        if isinstance(body, dict) and any(body.get(k) for k in ('error', 'errors')):
+            raise SignalError('Jev returned classifier error')
+        raw = body.get("answers") if isinstance(body, dict) else None
+        if not isinstance(raw, dict):
+            raise SignalError("Jev returned malformed answers")
         answers = {}
-        for offset in range(0, len(buckets), chunk):
-            current = buckets[offset:offset + chunk]
-            questions = {b["id"]: {"type": "noul", "instructions": b["instructions"], "criteria": b["criteria"]} for b in current}
-            payload = canonical({"model": self.model, "state": {"conversation": excerpt}, "questions": questions})
-            request = urllib.request.Request(self.url, data=payload, headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"}, method="POST")
-            try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    body = json.load(response)
-            except (urllib.error.URLError, OSError, ValueError) as exc:
-                raise SignalError(f"Jev request failed ({type(exc).__name__})") from exc
-            if isinstance(body, dict) and any(body.get(k) for k in ('error', 'errors')):
-                raise SignalError('Jev returned classifier error')
-            raw = body.get("answers") if isinstance(body, dict) else None
-            if not isinstance(raw, dict):
-                raise SignalError("Jev returned malformed answers")
-            for b in current:
-                item = raw.get(b["id"])
-                if not isinstance(item, dict) or item.get('error') or item.get('errors') or item.get("type") != "noul" or not probability(item.get("noul")):
-                    raise SignalError("Jev returned malformed probability for " + b["id"])
-                answers[b["id"]] = float(item["noul"])
-        return answers
+        for bucket in buckets:
+            item = raw.get(bucket["id"])
+            if not isinstance(item, dict) or item.get('error') or item.get('errors') or item.get("type") != "noul" or not probability(item.get("noul")):
+                raise SignalError("Jev returned malformed probability for " + bucket["id"])
+            answers[bucket["id"]] = {"type": "noul", "noul": float(item["noul"])}
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+        return {"model": body.get("model"), "answers": answers,
+                "usage": {"input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens")},
+                "request_id": request_id}
 
 
 class Ledger:
@@ -387,7 +389,13 @@ def main() -> int:
             if args.command == 'review': result = review.render(result, args.output)
         else:
             excerpt = json.loads(args.excerpt.read_text())
-            result = {'probabilities': Jev(resolve_jev_key(), model=os.environ.get('JEV_MODEL', 'jev-latest'), url=os.environ.get('JEV_URL', 'https://jev.delo.sh/typesafe/v1/systemone')).decide(excerpt, [b for b in buckets.values() if b['enabled']]), 'published': False}
+            enabled = [b for b in buckets.values() if b['enabled']]
+            classifier = Jev(resolve_jev_key(), model=os.environ.get('JEV_MODEL', 'jev-latest'), url=os.environ.get('JEV_URL', 'https://jev.delo.sh/typesafe/v1/systemone'))
+            probabilities = {}
+            for offset in range(0, len(enabled), 25):
+                response = classifier.decide(excerpt, enabled[offset:offset + 25])
+                probabilities.update({key: value['noul'] for key, value in response['answers'].items()})
+            result = {'probabilities': probabilities, 'published': False}
         print(json.dumps(result, indent=2))
         return 0
     except (SignalError, ValueError, OSError, subprocess.SubprocessError) as exc:

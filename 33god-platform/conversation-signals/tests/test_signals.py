@@ -105,12 +105,16 @@ class SourceTests(unittest.TestCase):
 class JevTests(unittest.TestCase):
     def test_multiple_and_malformed(self):
         class Response:
+            headers = {"X-Typesafe-Request-Id": "req-1"}
             def __enter__(self): return self
             def __exit__(self, *args): pass
             def read(self, *args): return json.dumps({"answers": {"pushback": {"type": "noul", "noul": 0.8}, "dependency": {"type": "noul", "noul": 0.9}}}).encode()
         buckets = s.load_buckets(ROOT / "buckets")
         with patch.object(s.urllib.request, "urlopen", return_value=Response()):
-            self.assertEqual(len(s.Jev("secret").decide({}, [buckets["pushback"], buckets["dependency"]])), 2)
+            result = s.Jev("secret").decide({}, [buckets["pushback"], buckets["dependency"]])
+            self.assertEqual(len(result['answers']), 2)
+            self.assertEqual(result['request_id'], 'req-1')
+            self.assertEqual(result['usage'], {'input_tokens': None, 'output_tokens': None})
         class Invalid(Response):
             def read(self, *args): return b'{"answers":{"pushback":{"type":"noul","noul":true}}}'
         with patch.object(s.urllib.request, "urlopen", return_value=Invalid()):
