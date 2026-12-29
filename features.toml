@@ -46,7 +46,7 @@ schema = 1
 "clock"            = { owner = "candybar", state = "owned", interface = ".candybars/*.candybar.toml" }
 "dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
 "crank.ledger"     = { owner = "crank", state = "owned", interface = "crank history|goals|flags|periods|stats [--json] (pj crank wraps them); crank period open|close", note = "Postgres db crank: project on/off periods, goals, fires, red flags; prompt text stays in Candystore, rows hold its event ids (2026-12-29)" }
-"crank.binding"    = { owner = "crank", state = "approved", provisional = "pjangler: src/crank/binding.ts (pj crank attach|detach|reap; Candybar rows tagged crank-session)", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
+"crank.binding"    = { owner = "crank", state = "owned", interface = "crank attach|detach|reap|reclock|sessions|fire [--json] (pj crank wraps them); Candybar rows tagged crank-session", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
 "operator.seat"    = { owner = "earshot", state = "owned", interface = "earshot seat --json; GET 127.0.0.1:8687/seat; statekit lib earshot_seat_fenced (earshot:seat*); bloodbank.audio.earshot.routed", note = "the operator's one activeSeat (mode/machine); anything that speaks to Jarad routes through `earshot say --seat auto`, never its own device pick (I-17, 2026-12-18)" }
 "notification.sound" = { owner = "earshot", state = "approved" }
 "visual.evidence"  = { owner = "open-capture", state = "owned", interface = "open-capture assess-pr --json; oc-evidence --publish --json", note = "headless capture of a user-visible change for a ticket handback (Krebs spec 2.10.0, skill krebs/skills/ticket-capture); publishing stays with the artifacts skill (33GOD-182)" }
@@ -58,8 +58,8 @@ schema = 1
 summary = "A crank agent checks in on each live agent session: gets it moving when it stopped, steers it back when it drifted from its goal"
 repo = "delorenj/crank"
 status = "formal"
-today = ["crank (submodule: engine, crank agent prompt, Postgres ledger, crank.lua arbiter, zcrank-send, crank-attention, watchdog)",
-         "pjangler src/crank (pj crank v2: policy, session bindings, fire, TUI; prompt segment)",
+today = ["crank (submodule: session bindings, policy, engine, crank agent prompt, Postgres ledger, crank.lua arbiter, zcrank-send, crank-attention, watchdog)",
+         "pjangler src/crank (pj crank, the control surface: writes the crank block, finds live panes, TUI; prompt segment)",
          "bloodbank services/agent-hooks/core/statekit (Redis state-machine kit) + hook-hub crank-attach/detach, crank-tag, crank-keys-guard",
          "33god-platform skills/33god-hub/subskills/crank (the skill)", "candybar crank-<session> exec rows, crank-attention-officer, crank-watchdog",
          "hermes profile 33god-pm (attention officer only; legacy job 777c511a009c paused)"]

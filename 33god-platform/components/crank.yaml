@@ -22,7 +22,7 @@ tech:
 runtime: >-
   Crank v2 (PJAN-214/215/216/218, since 2026-11-18): one exec Candybar per live interactive agent session
   (crank-<cli>-<sid8>-<pid>, tag crank-session, staggered */5), attached and detached by hook-hub crank-attach /
-  crank-detach (pj crank attach|detach --hook). Each fire runs pj crank fire -> crank-pane (crank.engine),
+  crank-detach (crank attach|detach --hook). Each fire runs crank fire -> crank-pane (crank.engine),
   which asks the crank agent (one gateway call) only on poke/interrogateN/burnN and records the fire in Postgres. Candybar crank-attention-officer (10,25,40,55) reads the
   crank-watchdog (*/15) and scheduling-policy-drift reports. The tab-keyed crank-beat (Hermes 777c511a009c) is
   paused. Every keystroke goes through ~/.local/bin/zcrank-send; hook-hub crank-tag and crank-keys-guard enforce
@@ -65,7 +65,7 @@ evidence:
 - crank/src/crank/engine.py
 - ~/.local/bin/zcrank-send
 confidence: medium
-# Every crank.* event is Crank's, whoever puts it on the bus (pj crank publishes crank.binding.*, Wingman
+# Every crank.* event is Crank's, whoever puts it on the bus (crank publishes crank.binding.*, Wingman
 # crank.alert/duty.*).
 surfaces:
 - source:*#crank.*
