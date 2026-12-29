@@ -5,6 +5,10 @@ fed by `changes/*.jsonl`; update both when a contract shifts.
 
 ## 2026-12-28
 
+### Operator Pushback companion
+
+The platform provides source-linked operator correction capture, query, reassessment history and versioned HTML/Markdown reports through existing repo-decision events and Candystore. The hub routes to that workflow. Pushback is not an incident or independent proof of quality; contribution metrics remain unavailable without a defined decision cohort. Publication-link decisions preserve exact report revisions separately from adoption assessments.
+
 ### Canonical command authoring belongs to Skillex
 
 The Skillex source hub now owns the reusable command-authoring procedure, including the retained framework map, explicit lazy skill lineage, single private agents-registry proposal, and separate maintainer/handler/project-or-agent binding relationships. Platform agent-CLI guidance routes workflow commands there and keeps component views such as `/identity` distinct. This is source workflow delivery only: the generalized schema/adapter engine and `/accomplishments` installation remain pending; catalog activation requires preserving and reconciling existing Skillex vendor drift.

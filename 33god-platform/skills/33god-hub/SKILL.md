@@ -51,6 +51,7 @@ matching one rather than re-deriving its decisions here.
 | Load when | Skill |
 |---|---|
 | Resuming project work, switching agent CLIs, or finding recent requests, outcomes, decisions, and unfinished work in the event trail | `candystore-context` |
+| Record, query, or report an operator's challenge to a recommendation and the adopted or reassessed decision | [Operator Pushback](references/operator-pushback.md): source-linked decisions, not incidents or quality scores |
 | Coordinating exact cross-component contract offers, affected-owner acceptance and counterproposals | `owner-seam-contract-planning` |
 | Adding or renaming a Plane label, choosing between a label and a state, wiring automation that writes to a board, scaffolding or reconciling a project board | `board-taxonomy` |
 | Landing a change forward across the component repos | `merge-forward` (a wild skill: the generic base method) |
