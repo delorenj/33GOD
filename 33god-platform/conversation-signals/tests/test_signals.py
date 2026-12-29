@@ -1,0 +1,99 @@
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("signals", ROOT / "signals.py")
+s = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(s)
+
+
+def pair():
+    common = {"source": "urn:test", "producer": "test", "actor": {"type": "human", "cli": "example"}}
+    return (
+        {**common, "id": str(uuid.uuid4()), "type": "bloodbank.conversation.turn.started", "data": {"thread_id": "thread", "turn_id": "turn", "prompt_text": "Why this approach?"}},
+        {**common, "id": str(uuid.uuid4()), "type": "bloodbank.conversation.turn.completed", "data": {"thread_id": "thread", "turn_id": "turn", "reply_text": "It is simple.", "outcome": "completed"}},
+    )
+
+
+class BucketTests(unittest.TestCase):
+    def test_registry_and_unknown_fields(self):
+        buckets = s.load_buckets(ROOT / "buckets")
+        self.assertEqual([k for k, b in buckets.items() if b["enabled"]], ["pushback"])
+        bad = {**buckets["pushback"], "handler": "arbitrary"}
+        with self.assertRaises(s.SignalError):
+            s.validate_bucket(bad)
+        for threshold in (True, float("nan"), 2):
+            with self.assertRaises(s.SignalError):
+                s.validate_bucket({**buckets["pushback"], "threshold": threshold})
+
+    def test_fourth_bucket_and_fingerprint(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = (ROOT / "buckets" / "pushback.toml").read_text()
+            path = Path(td) / "new.toml"
+            path.write_text(source.replace('id = "pushback"', 'id = "new"'))
+            loaded = s.load_buckets(Path(td))["new"]
+            before = s.digest(loaded)
+            path.write_text(path.read_text().replace('threshold = 0.7', 'threshold = 0.8'))
+            self.assertNotEqual(before, s.digest(s.load_buckets(Path(td))["new"]))
+
+
+class SourceTests(unittest.TestCase):
+    def test_identity_and_content_gaps(self):
+        start, end = pair()
+        excerpt = s.excerpt_for(start, end)
+        self.assertEqual(excerpt["source_event_ids"], [start["id"], end["id"]])
+        for mutation, error in (({"thread_id": "other"}, "source_identity_conflict"), ({"reply_text": None}, "missing_content"), ({"reply_truncated": True}, "source_truncated")):
+            bad = copy.deepcopy(end)
+            bad["data"].update(mutation)
+            with self.assertRaisesRegex(s.SignalError, error):
+                s.excerpt_for(start, bad)
+        with self.assertRaisesRegex(s.SignalError, "previous_context_unavailable"):
+            s.excerpt_for(start, end, {})
+
+    def test_stable_id_and_revisions(self):
+        start, end = pair()
+        excerpt = s.excerpt_for(start, end)
+        bucket = s.load_buckets(ROOT / "buckets")["pushback"]
+        one = s.signal_id(end["id"], bucket, excerpt, "model")
+        self.assertEqual(one, s.signal_id(end["id"], bucket, excerpt, "model"))
+        self.assertNotEqual(one, s.signal_id(end["id"], {**bucket, "version": "2"}, excerpt, "model"))
+
+    def test_ledger_duplicate_conflict_and_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            ledger = s.Ledger(Path(td) / "state.db")
+            event, _ = pair()
+            self.assertEqual(ledger.source(event), "inserted")
+            self.assertEqual(ledger.source(event), "duplicate")
+            self.assertEqual(ledger.source({**event, "producer": "other"}), "conflict")
+            self.assertEqual(ledger.db.execute("SELECT count(*) FROM conflicts").fetchone()[0], 1)
+            self.assertEqual(os.stat(Path(td) / "state.db").st_mode & 0o777, 0o600)
+            ledger.put_result("x", "no_match", {})
+            with self.assertRaises(s.SignalError):
+                ledger.put_result("x", "matched", {})
+
+
+class JevTests(unittest.TestCase):
+    def test_multiple_and_malformed(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, *args): return json.dumps({"answers": {"pushback": {"type": "noul", "noul": 0.8}, "dependency": {"type": "noul", "noul": 0.9}}}).encode()
+        buckets = s.load_buckets(ROOT / "buckets")
+        with patch.object(s.urllib.request, "urlopen", return_value=Response()):
+            self.assertEqual(len(s.Jev("secret").decide({}, [buckets["pushback"], buckets["dependency"]])), 2)
+        class Invalid(Response):
+            def read(self, *args): return b'{"answers":{"pushback":{"type":"noul","noul":true}}}'
+        with patch.object(s.urllib.request, "urlopen", return_value=Invalid()):
+            with self.assertRaises(s.SignalError):
+                s.Jev("secret").decide({}, [buckets["pushback"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
