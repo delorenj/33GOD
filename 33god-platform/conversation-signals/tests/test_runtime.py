@@ -218,6 +218,11 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
         except ImportError:
             self.skipTest("nats-py unavailable")
         self.nats = nats
+        common = subprocess.check_output(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=ROOT, text=True).strip()
+        hooks = os.environ.get('BLOODBANK_HOOKS_DIR', str(Path(common).parent / 'bloodbank/services/agent-hooks'))
+        env = patch.dict(os.environ, {'BLOODBANK_HOOKS_DIR': hooks})
+        env.start()
+        self.addCleanup(env.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
