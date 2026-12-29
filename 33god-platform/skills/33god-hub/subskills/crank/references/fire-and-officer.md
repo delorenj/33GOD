@@ -60,7 +60,8 @@ the operator prompt the run started from. A fire decides from the pane and its s
 failed writes wait in `~/.local/state/crank/spool/` and are replayed by a later fire.
 
 Four labels in a row (`drift_streak`) make the brief ask about drift. Only a "drifted" answer
-raises a `drift` flag; three near-identical messages raise `repeated_nudge`. Both are published as
+raises a `drift` flag; asking for the same thing three times running, reworded or not, raises
+`repeated_nudge` (`src/crank/drift.py` holds the threshold and how it was measured). Both are published as
 `bloodbank.crank.flag.raised`.
 
 ## Changing it
