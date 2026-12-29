@@ -33,20 +33,15 @@ relations:
   evidence: crank/src/crank/config.py:20
   anchor: JEV_URL = os.environ.get("JEV_URL") or "https://jev.delo.sh/typesafe/v1/systemone"
 - to: redis
-  kind: reads
-  via: FCALL_RO crank_resolve (the one copy of the on/off + interval rule) over zcrank:tab:*, zcrank:pane:*, zcrank:config; redis-cli KEYS/HGET zcrank:tab:* for tab-key matching
-  evidence: crank/bin/crank_arbiter.py:209
-  anchor: 'def resolve(keys: list[str], owners: list[str] | None = None, pane: str | None = None) -> dict:'
-- to: redis
   kind: writes
-  via: FCALL crank_apply (zcrankctl; every registry write, incl. the checked log row) and FCALL crank_scan (zcrank.py engine, one call per 5m tick for every live pane) on the Functions library "crank"; resolved state crank:p:<session>:<pane>, streams crank:t:<session>:<pane> and crank:t, channel crank:transitions, heartbeat crank:engine
-  evidence: crank/bin/crank_arbiter.py:192
-  anchor: 'def apply(ops: list[dict], by: str) -> dict:'
+  via: FCALL crank_attach, crank_fire and crank_end on the Functions library "crank"; binding hash crank:b:<binding>, pane pointer crank:idx:pane:<session>:terminal_<N>, streams crank:t and crank:t:<session>:<pane>, channel crank:transitions
+  evidence: crank/bin/crank_arbiter.py:183
+  anchor: 'def binding(fn: str, payload: dict, by: str) -> dict:'
 - to: asm
   kind: reads
   via: GET asm:idx:pane:<session>:<N> -> HGET asm:a:<scope> state (zcrank.py classify; the gate then sees state_source asm|screen per pane)
-  evidence: crank/bin/zcrank.py:383
-  anchor: 'def asm_state(pane: str, session: str = SESSION) -> str:'
+  evidence: crank/bin/zcrank.py:329
+  anchor: 'def asm_state(pane: str, session: str | None = None) -> str:'
 - to: postgres
   kind: writes
   via: database crank (project_period, run, invocation, flag)
@@ -65,17 +60,12 @@ surfaces:
 - source:*#crank.*
 notes: |-
   Built on statekit (consumer 2 of bloodbank/services/agent-hooks/core/statekit.py; the ASM is consumer 1).
-  The arbiter is crank/bin/crank.lua, a Redis Functions library "crank" loaded through
-  statekit.Library by bin/crank_arbiter.py (`zcrankctl arbiter-load`). It is the single writer of the crank keys:
-  zcrank.py, zcrankctl and pjangler send signals (crank_apply, crank_scan) and ask crank_resolve; none writes a key
-  or carries the rule. Registry keys are unchanged (zcrank:tab:<key>, zcrank:pane:<owner>:<pane>, zcrank:log:<key>,
-  zcrank:config). New keys: crank:p:<session>:<pane> (resolved on/since/decided_by/interval/keys/owners/last_run/
-  next_due/scan_ms/held/seq, 1d TTL), crank:idx:panes, crank:t:<session>:<pane> and crank:t (transition streams),
-  crank:engine (heartbeat), pubsub channel crank:transitions (one JSON per edge). Operator views: zcrankctl pane,
-  history, tail. zcrank.py classify reads the ASM state of each pane first
-  (working/tool_running/delegating -> working; awaiting_human/idle -> waiting; failed and anything else fall back to
-  the screen) and reports state_source and asm_state per pane, skipping the 2.5s re-dump when ASM answers. The
-  on_since.json writer is retired (its reader only seeds new panes; remove after 2026-12-01).
+  crank/bin/crank.lua is a Redis Functions library "crank", loaded through statekit.Library by bin/crank_arbiter.py,
+  and the single writer of the crank:* keys. Every attach, fire and end checks its version first, so an edit goes live
+  by itself. Readers (the prompt, the watchdog, Wingman) ask FCALL_RO crank_get for a pane's binding. zcrank.py is the
+  pane reader library: it asks the ASM for the pane's state first (working/tool_running/delegating -> working;
+  awaiting_human/idle -> waiting; anything else falls back to the screen). The per-tab switches (zcrankctl,
+  zcrank:tab:*, zcrank:pane:*, zcrank:config) and their scan were removed on 2026-12-29 (CRANK-4).
 factory:
   near: dock
   aliases: [crank-engine]

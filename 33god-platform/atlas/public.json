@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "ceedeed37ada1ee6e758b7d7d185091130ce8f8447b1b6d4419e3b3559569165",
+  "registry_digest": "5f3c104a210a1ed7e87ec1cff9443887ffec0c4fb1d0bcf39fe080830c05b103",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2194,11 +2194,6 @@
     {
       "from": "crank",
       "to": "redis",
-      "kind": "reads"
-    },
-    {
-      "from": "crank",
-      "to": "redis",
       "kind": "writes"
     },
     {
@@ -3014,7 +3009,7 @@
     {
       "from": "pjangler",
       "to": "redis",
-      "kind": "writes"
+      "kind": "reads"
     },
     {
       "from": "pjangler",

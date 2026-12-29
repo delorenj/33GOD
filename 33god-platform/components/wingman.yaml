@@ -37,9 +37,9 @@ relations:
   anchor: r = aioredis.Redis.from_url(settings.redis_url, decode_responses=True)
 - to: crank
   kind: reads
-  via: redis scan zcrank:tab:*
-  evidence: ~/code/Wingman/src/wingman/sources/fleet.py:47
-  anchor: 'for key in r.scan_iter("zcrank:tab:*"):'
+  via: FCALL_RO crank_get per pane (which tabs hold a cranked session)
+  evidence: ~/code/Wingman/src/wingman/sources/fleet.py:49
+  anchor: pipe.fcall_ro("crank_get", 0, settings.session, p.pane_id)
 - to: pjangler
   kind: reads
   via: GET 127.0.0.1:8764/v1/registry

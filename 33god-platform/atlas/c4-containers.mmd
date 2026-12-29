@@ -149,7 +149,6 @@ flowchart LR
   c_cost_bridge -->|consumes-from| c_bloodbank
   c_cost_bridge -->|calls| c_client_portal
   c_crank -->|calls| c_jev_litellm
-  c_crank -->|reads| c_redis
   c_crank -->|writes| c_redis
   c_crank -->|reads| c_hook_hub
   c_crank -->|writes| c_postgres
@@ -264,7 +263,7 @@ flowchart LR
   c_pipeline_mcp_hub -->|wraps| c_plane
   c_pjangler -->|calls| c_plane
   c_pjangler -->|calls| c_open_notebook
-  c_pjangler -->|writes| c_redis
+  c_pjangler -->|reads| c_redis
   c_pjangler -->|wraps| c_skillex
   c_n8n -->|consumes-from| c_plane
   c_n8n -->|writes| c_plane

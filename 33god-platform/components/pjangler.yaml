@@ -55,10 +55,10 @@ relations:
   evidence: pjangler/src/notebook/open-notebook-client.ts:171
   anchor: const value = await this.request("/api/notebooks");
 - to: redis
-  kind: writes
-  via: redis-cli zcrank:tab:<tab> hashes (pj crank)
-  evidence: pjangler/src/crank/index.ts:303
-  anchor: 'run("HSET", `zcrank:tab:${tab}`, "enabled", enabled ? "1" : "0");'
+  kind: reads
+  via: FCALL_RO crank_get (the prompt's crank segment for its pane)
+  evidence: pjangler/src/prompt-pipeline.ts:206
+  anchor: '["FCALL_RO", "crank_get", "0", where.session, where.pane],'
 - to: skillex
   kind: wraps
   via: pj skills passes through to bundled @delorenj/skillex bin
