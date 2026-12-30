@@ -37,7 +37,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: deckard.evt.attention
-  evidence: bloodbank/services/agent-hooks/core/publisher.py:336
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:337
   anchor: nats_publish(
 - to: redis
   kind: writes

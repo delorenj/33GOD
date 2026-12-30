@@ -66,12 +66,12 @@ relations:
 - to: postgres
   kind: stores-in
   via: DATABASE_URL, candybar registry DB (sqlalchemy/psycopg)
-  evidence: candybar/src/candybar/registry/store.py:54
+  evidence: candybar/src/candybar/registry/store.py:55
   anchor: DATABASE_URL_ENV = "DATABASE_URL"
 - to: candybar-executor
   kind: schedules
   via: cmd bloodbank.cmd.cron.candybar.invoke on BLOODBANK_COMMANDS
-  evidence: candybar/src/candybar/executor/role.py:76
+  evidence: candybar/src/candybar/executor/role.py:79
   anchor: INVOKE_FILTER = "bloodbank.cmd.cron.candybar.invoke"
 - to: candybar-steward
   kind: calls
