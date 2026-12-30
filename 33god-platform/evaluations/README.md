@@ -24,7 +24,7 @@ It answers: which turns were evaluated, by which buckets, with what result, at w
 | `waiting` | The start of the turn has not arrived |
 | `completed` | Every enabled bucket has an answer |
 | `partial`, `failed` | Some or all buckets have no answer; `retrying` says whether it will try again |
-| `excluded` | Skipped on purpose, for example an automated prompt |
+| `excluded` | Skipped on purpose: an automated prompt, or a reply the agent gave without a new one |
 | `gap` | The text was missing, cut short, too long or ambiguous |
 | `rejected` | The event could not be read |
 | `invalidated` | A conflicting copy of a source arrived after the answer. The answer is kept |

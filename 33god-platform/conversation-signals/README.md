@@ -12,10 +12,13 @@ python3 33god-platform/conversation-signals/signals.py validate
 python3 33god-platform/conversation-signals/signals.py add /path/to/new-bucket.toml
 python3 33god-platform/conversation-signals/signals.py reload
 python3 33god-platform/conversation-signals/signals.py status
+python3 33god-platform/conversation-signals/signals.py recheck
 python3 33god-platform/conversation-signals/signals.py detections --bucket pushback
 python3 33god-platform/conversation-signals/signals.py evidence <signal-uuid>
 python3 33god-platform/conversation-signals/signals.py review --bucket pushback --output /path/outside/repo
 ```
+
+`recheck` queues every skipped turn on the Evaluations page, and the running watcher pairs prompts and replies again under the rules it has now (see [Runtime](#runtime)). A turn that comes out different gets a new revision with its real outcome; the others stay as they are.
 
 `evidence` is private terminal output: it includes the frozen excerpt and current local source-validity status. Do not publish it by default. `review` generates an immutable metadata-only HTML/Markdown snapshot and manifest. Publish the returned directory through the artifacts skill. Operator determination, score, scale, scope and rationale are blank until supplied; its form copies a response but neither saves nor transmits it. Existing accepted Pushback assessments still use the manual Pushback workflow, with operator source provenance. A signal is not silently promoted to an accepted decision.
 
@@ -27,7 +30,7 @@ Holocene `/evaluations` shows each turn as it is handled: the result of every bu
 
 Copy one TOML definition in `buckets/`, change its `id`, `version`, instructions and criteria, and run `add` or edit the existing file then `reload`. The full registry is validated atomically on each pair; a malformed definition stops new processing visibly rather than falling back to old semantics. A completion freezes its configuration, so changes apply to future completions, never silently relabel old inputs. Definitions are data, not handler code. Up to 256 buckets are supported; independent Jev `noul` questions are chunked in groups of 25. When one chunk fails, the answers of the others are kept and only the failed chunk is asked again. One excerpt may match several or none. Dependency and important-fact examples ship disabled. PM notifications and Hindsight writes are deliberately not implemented by classification.
 
-Every bucket has exactly `id`, `version`, `enabled`, `description`, `instructions`, `threshold`, `[criteria]` (`true`/`false`), `[context]` (`require_prior`) and `[eligibility]` (`require_project`). `require_prior` requires a complete eligible causally linked prior turn; it does **not** assert chronological adjacency. No timestamp-only or correlation-only joins occur. A reply with no causal edge is never invented as a prior recommendation. Current prompt/reply alone can still support a candidate, with missing-prior/author-attribution coverage markers.
+Every bucket has exactly `id`, `version`, `enabled`, `description`, `instructions`, `threshold`, `[criteria]` (`true`/`false`), `[context]` (`require_prior`) and `[eligibility]` (`require_project`). `require_prior` requires a complete eligible causally linked prior turn; it does **not** assert chronological adjacency. No correlation-only joins occur, and time orders events only inside one thread (see [Runtime](#runtime)). A reply with no causal edge is never invented as a prior recommendation. Current prompt/reply alone can still support a candidate, with missing-prior/author-attribution coverage markers.
 
 ## Runtime
 
@@ -38,6 +41,8 @@ Install the unit as a symlink from `~/.config/systemd/user/conversation-signals.
 Private SQLite lives outside Git under `~/.local/state/33god/conversation-signals/state.db`, mode 0600. It retains source conflicts, frozen excerpts/configs, per-bucket results, failures and an outbox. Positive output is committed before publishing; canonical Bloodbank validation runs before publication. `Nats-Msg-Id` plus deterministic source/config/model identities make redelivery reuse frozen results. A remote model response lost between receipt and the local commit can be requested again; exactly-once paid inference is not promised. Broker retention still bounds outage recovery.
 
 The source cap is an explicit safety halt, not an eviction cache. Default live cap is 2,000,000 events; `status` exposes source count and pending/failure reasons. Increase `CONVERSATION_SIGNALS_MAX_SOURCES` only with disk headroom and restart this unit; no unfinished evidence is deleted. Long-term source archiving/compaction is not implemented. Late conflicts invalidate local results and suppress unsent output. Already published immutable facts retain the classification's original source revision; they are not retracted. Action consumers must check source validity before acting. No such automatic action consumer ships here.
+
+A prompt and its reply are joined by thread and turn id. An agent can publish one id more than once: some CLIs restarted their count, and an agent that is woken by a teammate or a hook replies again without a new prompt. Then the order of events in that thread decides. A reply belongs to the prompt directly before it. A reply directly after another reply of the same turn, or one its producer marks `unprompted`, had no prompt: it is excluded as `unprompted_reply` and the first reply keeps its result. While an agent works, its CLI also hands it task notifications and teammates' messages as new prompts, and one reply closes them all. Such a reply is judged against the operator's last prompt since the reply before, with `messages_in_between` among its gaps. When the order leaves doubt, the turn stays `ambiguous_source` and nothing is guessed. A turn that was scored on a prompt that turns out to be the wrong one is invalidated for good.
 
 ## Coverage, not an all-fleet guarantee
 

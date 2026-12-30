@@ -185,6 +185,16 @@ class Journal:
         self._save(evaluation_id, state)
         self._record(evaluation_id, state)
 
+    def reopen(self, evaluation_id: str) -> None:
+        """Take back a settled "nobody could judge this", because its evidence turned out to be clear after all.
+        Answers are kept. The revisions already recorded stay, and the next `settle` adds one that supersedes them."""
+        state = self.state(evaluation_id)
+        state.update(status="waiting", reason=None, retrying=False, settled_at=None)
+        for row in state["results"].values():
+            if row["disposition"] == "not_evaluated":
+                row.update(disposition="pending", reason=None)
+        self._save(evaluation_id, state)
+
     def reject(self, raw: bytes, event_type: str | None, reason: str, event_id: str | None = None) -> str:
         """Pass the event id if it could be read. An id that already names another cycle does not touch that cycle."""
         known = self.state(self.evaluation_id(event_id)) if event_id else None

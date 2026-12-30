@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT.parent / "evaluations"), str(Path(__file__).resolve().parent)]
@@ -22,7 +22,7 @@ from test_runtime import FakeJev, pair
 PRIVATE = (b"private source text", b"private reply", b"private error", b"substantive operator objection")
 
 
-class JournalTests(unittest.IsolatedAsyncioTestCase):
+class JournalCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -77,6 +77,8 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
         for i in range(count):
             (self.buckets / f"extra{i}.toml").write_text(template.replace('id = "pushback"', f'id = "extra{i}"'))
 
+
+class JournalTests(JournalCase):
     async def test_no_match_is_recorded_with_usage_and_unknown_cost(self):
         _, end = await self.turn()
         run, = self.runs()
@@ -291,6 +293,136 @@ class JournalTests(unittest.IsolatedAsyncioTestCase):
         enabled = [r for r in run["results"] if r["disposition"] != "disabled"]
         self.assertEqual((run["status"], run["usage"]["attempts"], len(enabled)), ("completed", 1, 27))
         self.assertEqual({(r["disposition"], r["probability"], r["signal_id"] is None) for r in enabled}, {("matched", .9, False)})
+
+
+class RepeatedTurnIdTests(JournalCase):
+    """One turn id, several prompts or replies: the order of events decides, and doubt stays doubt."""
+
+    def event(self, kind, second, turn="turn", **data):
+        event = pair(turn)[0 if kind == "started" else 1]
+        event["time"] = f"2026-12-30T10:00:{second:02d}.000Z"
+        event["data"].update(data)
+        return event
+
+    async def send(self, *events):
+        for event in events:
+            await self.deliver(event)
+
+    def last(self, end):
+        run = self.runs(end["id"])[-1]
+        return run["status"], run["reason"]
+
+    async def test_a_reply_without_a_prompt_does_not_disturb_the_first_one(self):
+        start, first, second, third = (self.event(k, i) for i, k in enumerate(("started", "completed", "completed", "completed")))
+        await self.send(start, first, second, third)
+        self.assertEqual([self.last(e) for e in (first, second, third)],
+                         [("completed", None), ("excluded", "unprompted_reply"), ("excluded", "unprompted_reply")])
+        self.assertEqual((self.jev.calls, len(self.runs(first["id"]))), (1, 1))
+
+    async def test_a_number_used_twice_makes_two_turns(self):
+        a, b, c, d = (self.event(k, i) for i, k in enumerate(("started", "completed", "started", "completed")))
+        await self.send(a, b, c, d)
+        self.assertEqual([self.last(b), self.last(d), self.jev.calls], [("completed", None), ("completed", None), 2])
+        self.assertEqual(self.runs(d["id"])[-1]["source"]["event_ids"], [c["id"], d["id"]])
+
+    async def test_a_prompt_that_arrives_late_opens_its_reply_again(self):
+        a, b, c, d = (self.event(k, i) for i, k in enumerate(("started", "completed", "started", "completed")))
+        await self.send(a, b, d)
+        self.assertEqual(self.last(d), ("excluded", "unprompted_reply"))
+        await self.send(c)
+        self.assertEqual(self.last(d), ("completed", None))
+        self.assertEqual([r["disposition"] for r in self.runs(d["id"])[-1]["results"] if r["disposition"] != "disabled"], ["no_match"])
+
+    async def test_a_result_on_the_wrong_prompt_is_invalidated_for_good(self):
+        a, b, c = (self.event(k, i) for i, k in enumerate(("started", "started", "completed")))
+        await self.send(a, c)
+        self.assertEqual(self.last(c), ("completed", None))
+        await self.send(b, c)
+        self.assertEqual((self.last(c), self.jev.calls), (("invalidated", "ambiguous_source"), 1))
+
+    async def test_doubt_is_not_resolved(self):
+        doubtful = {
+            "another prompt came between": [self.event("started", 1), self.event("completed", 2), self.event("started", 3, "next"), self.event("completed", 4)],
+            "same moment": [self.event("started", 1), self.event("completed", 2), self.event("started", 3), self.event("completed", 3)],
+            "no prompt seen": [self.event("completed", 1), self.event("completed", 2)],
+        }
+        for name, events in doubtful.items():
+            with self.subTest(name):
+                for event in events:
+                    event["data"]["thread_id"] = name
+                await self.send(*events)
+                doubted = events[0] if name == "no prompt seen" else events[-1]
+                self.assertEqual(self.last(doubted), ("gap", "ambiguous_source"))
+
+    async def test_the_producer_can_say_that_nobody_asked(self):
+        reply = self.event("completed", 1, unprompted=True)
+        await self.send(reply)
+        self.assertEqual((self.last(reply), self.jev.calls), (("excluded", "unprompted_reply"), 0))
+        self.assertEqual(self.runs(reply["id"])[-1]["source"]["project_id"], "infra")
+
+    async def test_a_notification_does_not_hide_the_prompt_it_followed(self):
+        note = "<task-notification>done</task-notification>"
+        earlier, reply = self.event("started", 1, "t1"), self.event("completed", 2, "t1")
+        asked, noise, answer = self.event("started", 3, "t2"), self.event("started", 4, "t3", prompt_text=note), self.event("completed", 5, "t3")
+        alone, silent = self.event("started", 6, "t4", prompt_text=note), self.event("completed", 7, "t4")
+        await self.send(earlier, reply, asked, noise, answer, alone, silent)
+        run = self.runs(answer["id"])[-1]
+        self.assertEqual((run["status"], run["source"]["event_ids"]), ("completed", [asked["id"], answer["id"]]))
+        self.assertIn("messages_in_between", run["input"]["gaps"])
+        self.assertEqual(self.last(silent), ("excluded", "automation_excluded"))
+        await self.send({**asked, "producer": "other"})
+        self.assertEqual(self.last(answer), ("invalidated", "source_conflict"))
+
+    async def test_a_prompt_that_arrives_after_the_notification_and_reply_counts(self):
+        asked, answer = self.event("started", 1, "t2"), self.event("completed", 5, "t3")
+        noise = self.event("started", 4, "t3", prompt_text="<task-notification>done</task-notification>")
+        await self.send(noise, answer)
+        self.assertEqual(self.last(answer), ("excluded", "automation_excluded"))
+        await self.send(asked)
+        self.assertEqual((self.last(answer), self.runs(answer["id"])[-1]["source"]["event_ids"]), (("completed", None), [asked["id"], answer["id"]]))
+
+    async def test_a_retry_reads_the_prompt_that_is_right_by_then(self):
+        a, b, c = (self.event(k, i) for i, k in enumerate(("started", "started", "completed")))
+        self.jev.value = RuntimeError("private error")
+        await self.send(a, c)
+        self.jev.value = .1
+        await self.send(b)
+        run = self.runs(c["id"])[-1]
+        self.assertEqual((run["status"], run["source"]["event_ids"]), ("completed", [b["id"], c["id"]]))
+
+    async def test_doubt_does_not_replace_a_source_conflict(self):
+        a, b, c, end = self.event("started", 3), self.event("started", 3), self.event("started", 4), self.event("completed", 5)
+        a["data"]["prompt_text"] = "<task-notification>done</task-notification>"
+        await self.send(a, end, {**a, "producer": "other"}, b, c, end)
+        self.assertEqual((self.last(end)[1], self.jev.calls), ("source_conflict", 0))
+
+    async def test_changed_source_is_never_opened_again(self):
+        a, b, c, d = (self.event(k, i) for i, k in enumerate(("started", "completed", "started", "completed")))
+        await self.send(a, b, {**b, "producer": "other"}, c, d, b)
+        self.assertEqual((self.last(b), self.last(d)), (("invalidated", "source_conflict"), ("completed", None)))
+
+    async def test_recheck_judges_what_the_old_rule_gave_up_on(self):
+        a, b, c, d, e = (self.event(k, i) for i, k in enumerate(("started", "completed", "started", "completed", "completed")))
+        with patch.object(runtime.Worker, "pairing", lambda w, ident: [
+                (json.loads(body), None, "ambiguous_source") for body, in w.db.execute("SELECT body FROM cs_events WHERE kind='end'")]):
+            await self.send(a, b, c, d, e)
+        self.assertEqual([self.last(x)[1] for x in (b, d, e)], ["ambiguous_source"] * 3)
+        cli = lambda: json.loads(subprocess.check_output(  # noqa: E731
+            [sys.executable, str(ROOT / "signals.py"), "--buckets", str(self.buckets), "--state", str(self.root / "state.db"), "recheck"]))
+        self.assertEqual(cli(), {"queued": 1, "waiting": 1})
+        self.jev.value = RuntimeError("private error")
+        with self.assertRaises(runtime.Retryable):
+            await self.worker.recheck()
+        self.jev.value = .1
+        await self.worker.recheck()
+        await self.worker.drain_outbox()
+        self.assertEqual([self.last(x) for x in (b, d, e)], [("completed", None)] * 2 + [("excluded", "unprompted_reply")])
+        self.assertEqual(self.runs(b["id"])[0]["status"], "gap")  # the first verdict stays on record
+        said = len(self.runs())
+        cli()
+        await self.worker.recheck()
+        await self.worker.drain_outbox()
+        self.assertEqual(len(self.runs()), said)  # asking again says nothing new
 
 
 if __name__ == "__main__":

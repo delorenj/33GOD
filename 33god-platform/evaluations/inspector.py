@@ -163,13 +163,17 @@ class Inspector:
         except sqlite3.Error:
             return []  # this evaluator keeps no source copies
         found = []
+        ids, trigger = run["source"]["event_ids"], run["trigger"]["event_id"]
+        # The prompt stands right before the reply. It carries another turn id when messages were slipped in between.
+        answered = ids[ids.index(trigger) - 1] if trigger in ids[1:] else None
 
         def add(event_id: str, role: str | None, body: bytes | None, conflicted: bool) -> None:
             event = json.loads(body) if body else {}
             data = event.get("data") if isinstance(event.get("data"), dict) else {}
             kind = event.get("type")
             if role is None:
-                role = "start" if data.get("turn_id") == run["source"]["turn_id"] and str(kind).endswith("started") else "prior"
+                own = data.get("turn_id") == run["source"]["turn_id"] or event_id == answered
+                role = "start" if own and str(kind).endswith("started") else "prior"
             content = {key: data[key] for key in TEXT_FIELDS if isinstance(data.get(key), str) and data[key]}
             missing = not (content.get("prompt_text") or content.get("reply_text"))
             cut = data.get("prompt_truncated") or data.get("reply_truncated")

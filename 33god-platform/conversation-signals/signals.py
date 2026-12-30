@@ -115,7 +115,7 @@ def detected_envelope(*, start: dict[str, Any], completed: dict[str, Any],
     if not probability(score) or score < bucket['threshold']:
         raise SignalError('signal_requires_positive_probability')
     namespace, thread, turn = event_identity(completed)
-    if event_identity(start) != (namespace, thread, turn):
+    if event_identity(start)[:2] != (namespace, thread):
         raise SignalError('source_identity_conflict')
     refs = excerpt.get('source_event_ids')
     if not isinstance(refs, list) or completed['id'] not in refs or start['id'] not in refs:
@@ -178,10 +178,23 @@ def event_identity(event: dict[str, Any]) -> tuple[str, str, str]:
 MACHINE_PROMPTS = ('You are a subagent', '[From session ', '[SYSTEM NOTIFICATION', '<task-notification>', '<agent-message ', '<teammate-message ')
 
 
+def automated(start: dict[str, Any]) -> bool:
+    """Whether a prompt is known to come from a program, not from the operator."""
+    sd = start["data"]
+    payload = sd.get('payload') if isinstance(sd.get('payload'), dict) else {}
+    extra = payload.get('extra') if isinstance(payload.get('extra'), dict) else {}
+    prompt = sd.get("prompt_text") or ""
+    return (start["actor"].get("type") in ("service", "agent", "automation") or '[crank' in prompt.lower()
+            or any(m.get('platform') in {'subagent', 'cron', 'automation'}
+                   or m.get('purpose') in {'monitoring', 'scheduled', 'subagent'}
+                   or m.get('is_subagent') is True or m.get('parent_session_id') for m in (sd, payload, extra))
+            or prompt.lstrip().startswith(MACHINE_PROMPTS))
+
+
 def excerpt_for(start: dict[str, Any], completed: dict[str, Any], previous: dict[str, Any] | None = None, *, limit: int = 12000) -> dict[str, Any]:
     if start.get("type") != "bloodbank.conversation.turn.started" or completed.get("type") != "bloodbank.conversation.turn.completed":
         raise SignalError("wrong_event_type")
-    if event_identity(start) != event_identity(completed):
+    if event_identity(start)[:2] != event_identity(completed)[:2]:  # which turn answers which is the runtime's to prove
         raise SignalError("source_identity_conflict")
     for event in (start, completed):
         try:
@@ -198,16 +211,7 @@ def excerpt_for(start: dict[str, Any], completed: dict[str, Any], previous: dict
         raise SignalError("source_truncated")
     if len(prompt) + len(reply) > limit:
         raise SignalError("excerpt_too_large")
-    actor = start["actor"]
-    payload = sd.get('payload') if isinstance(sd.get('payload'), dict) else {}
-    extra = payload.get('extra') if isinstance(payload.get('extra'), dict) else {}
-    markers = [sd, payload, extra]
-    if (actor.get("type") in ("service", "agent", "automation")
-            or any('[crank' in text.lower() for text in (prompt, reply))
-            or any(m.get('platform') in {'subagent', 'cron', 'automation'}
-                   or m.get('purpose') in {'monitoring', 'scheduled', 'subagent'}
-                   or m.get('is_subagent') is True or m.get('parent_session_id') for m in markers)
-            or prompt.lstrip().startswith(MACHINE_PROMPTS)):
+    if automated(start) or '[crank' in reply.lower():
         raise SignalError("automation_excluded")
     result = {"source_event_ids": [start["id"], completed["id"]], "prompt": prompt, "reply": reply}
     if previous is not None:
@@ -363,6 +367,7 @@ def main() -> int:
     add = sub.add_parser('add'); add.add_argument('definition', type=Path)
     sub.add_parser('run')
     sub.add_parser('status')
+    sub.add_parser('recheck', help='judge again the recorded turns that were skipped; the running watcher does the work')
     evidence = sub.add_parser('evidence', help='private terminal-only source evidence; never publish by default')
     evidence.add_argument('signal_id')
     sub.add_parser('reload', help='validate updated definitions; running worker loads them atomically on next pair')
@@ -396,6 +401,16 @@ def main() -> int:
                 result = {'signal': json.loads(row[0]), 'private_excerpt': json.loads(row[1]),
                           'current_source_status': row[2], 'reason': row[3], 'public_by_default': False}
             finally: con.close()
+        elif args.command == 'recheck':
+            if not args.state.is_file(): raise SignalError('watcher state not created')
+            con = sqlite3.connect(args.state, timeout=30)
+            try:
+                with con:
+                    # Only turns the journal holds: older ones were never on the page, and stay out of it.
+                    queued = con.execute("INSERT OR IGNORE INTO cs_recheck SELECT DISTINCT namespace,thread,turn FROM cs_turns "
+                                         "WHERE status='gap' AND target IN (SELECT trigger_key FROM ej_runs)").rowcount
+                result = {'queued': queued, 'waiting': con.execute('SELECT count(*) FROM cs_recheck').fetchone()[0]}
+            finally: con.close()
         elif args.command == 'status':
             if not args.state.is_file(): raise SignalError('watcher state not created')
             con = sqlite3.connect(f'file:{args.state}?mode=ro', uri=True)
@@ -407,7 +422,7 @@ def main() -> int:
                           'pending_outputs': con.execute('SELECT count(*) FROM cs_outbox WHERE published=0').fetchone()[0],
                           'conflicts': con.execute('SELECT count(*) FROM conflicts').fetchone()[0],
                           'sources': con.execute('SELECT count(*) FROM sources').fetchone()[0],
-                          'incomplete_pairs': con.execute("SELECT count(*) FROM (SELECT namespace,thread,turn FROM cs_events GROUP BY namespace,thread,turn HAVING count(DISTINCT kind)<2)").fetchone()[0],
+                          'incomplete_pairs': con.execute("SELECT count(*) FROM (SELECT namespace,thread,turn FROM cs_events GROUP BY namespace,thread,turn HAVING count(DISTINCT kind)<2 EXCEPT SELECT namespace,thread,turn FROM cs_turns WHERE reason='unprompted_reply')").fetchone()[0],
                           'journal': journal.journal_status(con),
                           'source_cap': int(os.environ.get('CONVERSATION_SIGNALS_MAX_SOURCES', '2000000'))}
             finally: con.close()

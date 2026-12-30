@@ -7,6 +7,7 @@ Private SQLite is the durable source, frozen configuration, result and outbox.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,8 @@ START = "bloodbank.evt.conversation.turn.started"
 END = "bloodbank.evt.conversation.turn.completed"
 OUTPUT = "bloodbank.evt.conversation.signal.detected"
 MAX_INPUT = 1024 * 1024
+# Nothing is missing or wrong in these turns: they hold no words of an operator to judge.
+EXCLUDED = {"automation_excluded", "unprompted_reply"}
 
 
 class Retryable(Exception):
@@ -55,6 +58,14 @@ def readable_id(raw: bytes) -> str | None:
         return None
 
 
+def moment(event_time: Any) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(event_time)
+        return value if value.tzinfo else None
+    except (TypeError, ValueError):
+        return None
+
+
 class Worker:
     def __init__(self, *, db_path: Path, buckets_dir: Path, classifier: Any,
                  stream: str, durable: str, project_resolver: Callable[[str], str | None],
@@ -71,6 +82,7 @@ class Worker:
         self.retry_delay, self.ack_wait = retry_delay, ack_wait
         self.js = None
         self.sub = None
+        self.recheck_after = 0.0
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS cs_events (
           id TEXT PRIMARY KEY, namespace TEXT NOT NULL, thread TEXT NOT NULL,
@@ -93,6 +105,8 @@ class Worker:
           occurred_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS cs_context_sources (
           target TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(target, source_id));
+        CREATE TABLE IF NOT EXISTS cs_recheck (
+          namespace TEXT NOT NULL, thread TEXT NOT NULL, turn TEXT NOT NULL, PRIMARY KEY(namespace,thread,turn));
         """)
         self.db.commit()
         self.journal = Journal(self.db, "conversation-signals", signals.CLASSIFIER_VERSION)
@@ -133,23 +147,99 @@ class Worker:
             raise RuntimeError("existing consumer configuration mismatch")
         self.sub = await js.pull_subscribe_bind(consumer=self.durable, stream=self.stream)
 
-    def mark_gap(self, ident: tuple[str, str, str], reason: str) -> None:
-        """Suppress unpublished outputs; published facts remain immutable."""
-        dependents = self.db.execute("SELECT DISTINCT t.namespace,t.thread,t.turn FROM cs_turns t JOIN cs_context_sources c ON c.target=t.target JOIN cs_events e ON e.id=c.source_id WHERE e.namespace=? AND e.thread=? AND e.turn=? AND NOT (t.namespace=? AND t.thread=? AND t.turn=?)", (*ident, *ident)).fetchall()
-        for turn in (ident, *dependents):
-            self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE namespace=? AND thread=? AND turn=?", (reason, *turn))
-            self.db.execute("UPDATE cs_results SET status='gap',reason=? WHERE target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", (reason, *turn))
-            self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target IN (SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?)", turn)
-            seen = [row[0] for row in self.db.execute("SELECT id FROM cs_events WHERE namespace=? AND thread=? AND turn=? ORDER BY rowid", turn)]
-            for (target,) in self.db.execute("SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?", turn).fetchall():
-                cycle = self.journal.evaluation_id(target)
-                state = self.journal.state(cycle)
-                if state is None:
-                    continue  # settled before the journal existed
-                if turn == ident:
-                    events = list(dict.fromkeys([target, *state["source"]["event_ids"], *seen]))[:16]
-                    self.journal.update(cycle, source={"event_ids": events})
-                self.journal.settle(cycle, "gap", reason)
+    def mark_gap(self, ident: tuple[str, str, str], reason: str, only: str | None = None) -> None:
+        """Mark a turn, or `only` one completion of it, and whatever used it as context.
+        Suppress unpublished outputs; published facts remain immutable."""
+        seen = [row[0] for row in self.db.execute("SELECT id FROM cs_events WHERE namespace=? AND thread=? AND turn=? ORDER BY rowid", ident)]
+        own = [only] if only else [row[0] for row in self.db.execute("SELECT target FROM cs_turns WHERE namespace=? AND thread=? AND turn=?", ident)]
+        dependents = [target for source in ([only] if only else seen) for (target,) in
+                      self.db.execute("SELECT target FROM cs_context_sources WHERE source_id=?", (source,))]
+        for target in dict.fromkeys([*own, *dependents]):
+            self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE target=?", (reason, target))
+            self.db.execute("UPDATE cs_results SET status='gap',reason=? WHERE target=?", (reason, target))
+            self.db.execute("UPDATE cs_outbox SET published=-1 WHERE published=0 AND target=?", (target,))
+            cycle = self.journal.evaluation_id(target)
+            state = self.journal.state(cycle)
+            if state is None:
+                continue  # settled before the journal existed
+            if target in own:
+                events = list(dict.fromkeys([target, *state["source"]["event_ids"], *seen]))[:16]
+                self.journal.update(cycle, source={"event_ids": events})
+            self.journal.settle(cycle, "gap", reason)
+
+    def order(self, ident: tuple[str, str, str]) -> list[tuple[datetime | None, str, str, str]]:
+        return [(moment(at), event_id, kind, turn) for event_id, kind, turn, at in self.db.execute(
+            "SELECT id,kind,turn,json_extract(CAST(body AS TEXT),'$.time') FROM cs_events WHERE namespace=? AND thread=?", ident[:2])]
+
+    def asked(self, start: dict[str, Any], order: list[tuple[datetime | None, str, str, str]]) -> dict[str, Any] | None:
+        """The operator's prompt that a program's message was slipped in behind, if there is one.
+
+        While an agent works, its CLI hands it task notifications and teammates' messages as if they were new prompts.
+        The one reply that follows closes all of them, so it answers the operator's last prompt since the reply before."""
+        at = moment(start.get("time"))
+        if at is None or not all(row[0] for row in order):
+            return None
+        earlier = sorted(row for row in order if row[0] <= at and row[1] != start["id"])
+        if len({row[0] for row in earlier}) < len(earlier) or (earlier and earlier[-1][0] == at):
+            return None
+        for _, event_id, kind, _ in reversed(earlier):
+            if kind == "end":
+                break
+            event = json.loads(self.db.execute("SELECT body FROM cs_events WHERE id=?", (event_id,)).fetchone()[0])
+            if not signals.automated(event):
+                return event
+        return None
+
+    def pairing(self, ident: tuple[str, str, str]) -> list[tuple[dict[str, Any], dict[str, Any] | None, str]]:
+        """Each completion of this turn id with its prompt, and how sure that is: paired, unprompted, missing_start or
+        ambiguous_source.
+
+        One prompt and one reply belong together. A turn id seen more often was issued twice, or its agent carried on
+        by itself. Then the order of events in the thread decides, and only when it leaves no doubt: a reply belongs to
+        the prompt right before it, and a reply right after another reply of the same turn had no prompt."""
+        rows = [(kind, json.loads(body)) for kind, body in self.db.execute(
+            "SELECT kind,body FROM cs_events WHERE namespace=? AND thread=? AND turn=? ORDER BY rowid", ident)]
+        starts = {event["id"]: event for kind, event in rows if kind == "start"}
+        ends = [event for kind, event in rows if kind == "end"]
+        order = self.order(ident) if len(starts) > 1 or len(ends) > 1 else None
+        found = []
+        for end in ends:
+            start, verdict = None, "ambiguous_source"
+            if end["data"].get("unprompted") is True:
+                verdict = "unprompted"  # its producer says so
+            elif order is None:
+                start = next(iter(starts.values()), None)
+                verdict = "paired" if start else "missing_start"
+            elif all(row[0] for row in order):
+                at = moment(end["time"])
+                earlier = [row for row in order if row[0] <= at and row[1] != end["id"]]
+                last = max((row[0] for row in earlier), default=None)
+                before = [row for row in earlier if row[0] == last]
+                if len(before) == 1 and last < at and before[0][3] == ident[2]:
+                    start = starts.get(before[0][1])
+                    verdict = "paired" if start else "unprompted"
+            if start and signals.automated(start):
+                start = self.asked(start, order or self.order(ident)) or start
+            found.append((end, start, verdict))
+        return found
+
+    def revisit(self, target: str, start: dict[str, Any] | None, scored: bytes | None) -> bool:
+        """Whether a turn that already settled must be handled again, because its id turned up more than once.
+
+        What was scored on the right prompt stands. What was scored on another one is contradicted, for good."""
+        if scored is not None:
+            if start is None or json.loads(scored)["source_event_ids"][-2] != start["id"]:
+                raise signals.SignalError("ambiguous_source")
+            return False
+        ids = [target, *([start["id"]] if start else [])]
+        state = self.journal.state(self.journal.evaluation_id(target))
+        reason = self.db.execute("SELECT reason FROM cs_turns WHERE target=?", (target,)).fetchone()[0]
+        if (state is None  # settled before the journal existed
+                or any(self.db.execute("SELECT 1 FROM conflicts WHERE id=?", (event_id,)).fetchone() for event_id in ids)):
+            return False
+        if start is None:
+            return reason != "unprompted_reply"
+        return reason in ("ambiguous_source", "unprompted_reply") or start["id"] not in state["source"]["event_ids"]
 
     def admit(self, event: dict[str, Any], ident: tuple[str, str, str], config: dict[str, Any] | None) -> str:
         actor = event["actor"]
@@ -220,28 +310,57 @@ class Worker:
         return outcome, ident
 
     async def process_pair(self, ident: tuple[str, str, str]) -> None:
-        events = self.db.execute("SELECT id,kind,body FROM cs_events WHERE namespace=? AND thread=? AND turn=?", ident).fetchall()
-        starts = [row for row in events if row[1] == "start"]
-        ends = [row for row in events if row[1] == "end"]
-        if len(starts) > 1 or len(ends) > 1:
-            with self.db:
-                self.mark_gap(ident, "ambiguous_source")
-            return
-        if len(ends) != 1:
-            return
-        end = json.loads(ends[0][2])
+        for end, start, verdict in self.pairing(ident):
+            await self.process_end(ident, end, start, verdict)
+
+    def overtaken(self, ident: tuple[str, str, str], start_id: str) -> tuple[str, str, str] | None:
+        """The other turn whose reply came right after this prompt, when the prompt arrived later than that reply."""
+        order = self.order(ident)
+        if not all(row[0] for row in order):
+            return None
+        at = next(row[0] for row in order if row[1] == start_id)
+        after = min((row for row in order if row[2] == "end" and row[0] > at), default=None)
+        return (*ident[:2], after[3]) if after and after[3] != ident[2] else None
+
+    async def process_end(self, ident: tuple[str, str, str], end: dict[str, Any], start: dict[str, Any] | None,
+                          verdict: str) -> None:
         target = end["id"]
-        row = self.db.execute("SELECT config,status,excerpt,project FROM cs_turns WHERE target=?", (target,)).fetchone()
-        if row is None or row[1] in ("done", "gap"):
-            return
+        row = self.db.execute("SELECT config,status,excerpt,project,reason FROM cs_turns WHERE target=?", (target,)).fetchone()
+        if row is None or row[4] == "source_conflict":
+            return  # a changed source is never judged again
         config = json.loads(row[0])
-        with self.db:
-            cycle = self.admit(end, ident, config)  # again here for a turn left open before the journal existed
-            if not starts:
-                self.journal.settle(cycle, "waiting", "missing_start")
-        if not starts:
+        settled = row[1] in ("done", "gap")
+        if settled and verdict == "missing_start":
             return
-        start = json.loads(starts[0][2])
+        if settled and verdict != "ambiguous_source":
+            try:
+                if not self.revisit(target, start, row[2]):
+                    return
+            except signals.SignalError:
+                verdict = "ambiguous_source"
+        elif row[2] is not None and (start is None or json.loads(row[2])["source_event_ids"][-2] != start["id"]):
+            # Its prompt changed between two attempts. An answer already given was about the other prompt.
+            if self.db.execute("SELECT 1 FROM cs_results WHERE target=? AND probability IS NOT NULL", (target,)).fetchone():
+                verdict = "ambiguous_source"
+            else:
+                row = (*row[:2], None, *row[3:])
+                with self.db:
+                    self.db.execute("UPDATE cs_turns SET excerpt=NULL WHERE target=?", (target,))
+                    self.db.execute("DELETE FROM cs_results WHERE target=?", (target,))
+                    self.db.execute("DELETE FROM cs_context_sources WHERE target=?", (target,))
+        with self.db:
+            if not settled:
+                self.admit(end, ident, config)  # again here for a turn left open before the journal existed
+            cycle = self.journal.evaluation_id(target)
+            if verdict == "ambiguous_source":
+                return self.mark_gap(ident, verdict, target)
+            if settled:
+                self.db.execute("UPDATE cs_turns SET status='waiting',reason=NULL WHERE target=?", (target,))
+                self.journal.reopen(cycle)
+            if verdict == "missing_start":
+                return self.journal.settle(cycle, "waiting", verdict)
+        if verdict == "unprompted":
+            return await self.skip(cycle, None, end, "unprompted_reply")
         try:
             # Validate current configuration on each pair while retaining the
             # completion's frozen taxonomy for retries and redeliveries.
@@ -257,12 +376,9 @@ class Worker:
         if isinstance(cause, str):
             candidate = self.db.execute("SELECT body,namespace,thread,turn FROM cs_events WHERE id=? AND kind='end'", (cause,)).fetchone()
             if candidate and candidate[1:3] == ident[:2] and candidate[3] != ident[2]:
-                prior_events = self.db.execute("SELECT id,kind,body FROM cs_events WHERE namespace=? AND thread=? AND turn=?", candidate[1:]).fetchall()
-                starts = [e for e in prior_events if e[1] == 'start']
-                ends = [e for e in prior_events if e[1] == 'end']
-                if len(starts) == len(ends) == 1 and not any(self.db.execute("SELECT 1 FROM conflicts WHERE id=?", (e[0],)).fetchone() for e in prior_events):
+                prior_end, prior_start, _ = next(p for p in self.pairing(candidate[1:]) if p[0]["id"] == cause)
+                if prior_start and not any(self.db.execute("SELECT 1 FROM conflicts WHERE id=?", (e["id"],)).fetchone() for e in (prior_start, prior_end)):
                     try:
-                        prior_start, prior_end = json.loads(starts[0][2]), json.loads(ends[0][2])
                         signals.excerpt_for(prior_start, prior_end)
                         prior = prior_end
                         prior_source_ids = [prior_start['id'], prior_end['id']]
@@ -290,8 +406,9 @@ class Worker:
                 raise
             with self.db:
                 self.db.execute("UPDATE cs_turns SET excerpt=?,project=?,status='pending' WHERE target=?", (signals.canonical(excerpt), project, target))
-                if 'prior_reply' in excerpt:
-                    self.db.executemany("INSERT OR IGNORE INTO cs_context_sources(target,source_id) VALUES(?,?)", [(target, source_id) for source_id in prior_source_ids])
+                # A change in any of these must reach this turn, although they belong to other turns.
+                elsewhere = ([start["id"]] if start["data"]["turn_id"] != ident[2] else []) + (prior_source_ids if "prior_reply" in excerpt else [])
+                self.db.executemany("INSERT OR IGNORE INTO cs_context_sources(target,source_id) VALUES(?,?)", [(target, source_id) for source_id in elsewhere])
         else:
             project = row[3]
         gaps = [] if project else ["project_unavailable"]
@@ -299,6 +416,8 @@ class Worker:
             gaps.append('author_attribution_unverified')
         if 'prior_reply' not in excerpt:
             gaps.append('prior_context_unavailable')
+        if start["data"]["turn_id"] != ident[2]:
+            gaps.append('messages_in_between')
         # Both ends of the prior turn count as evidence: a conflict in either one invalidates this cycle.
         context = [source_id for source_id, in self.db.execute("SELECT source_id FROM cs_context_sources WHERE target=? ORDER BY rowid", (target,))]
         with self.db:
@@ -345,7 +464,7 @@ class Worker:
                 self.journal.result(cycle, bucket["id"], verdict, reason=reason, probability=score, chunk_index=index,
                                     signal_id=signal_ids.get(bucket["id"]))
 
-    async def skip(self, cycle: str, start: dict[str, Any], end: dict[str, Any], reason: str) -> None:
+    async def skip(self, cycle: str, start: dict[str, Any] | None, end: dict[str, Any], reason: str) -> None:
         """The turn cannot or must not be evaluated. Its project is still looked up, so the skip can be found by project."""
         try:
             project = await asyncio.to_thread(self.project_resolver, end["id"])
@@ -354,8 +473,8 @@ class Worker:
             found = {}
         with self.db:
             self.db.execute("UPDATE cs_turns SET status='gap',reason=? WHERE target=?", (reason, end["id"]))
-            self.journal.update(cycle, source={**found, "event_ids": [start["id"], end["id"]]})
-            self.journal.settle(cycle, "excluded" if reason == "automation_excluded" else "gap", reason)
+            self.journal.update(cycle, source={**found, "event_ids": [event["id"] for event in (start, end) if event]})
+            self.journal.settle(cycle, "excluded" if reason in EXCLUDED else "gap", reason)
 
     async def classify(self, cycle: str, index: int, chunk: list[dict[str, Any]], *, start: dict[str, Any], end: dict[str, Any],
                        excerpt: dict[str, Any], project: str | None, gaps: list[str]) -> None:
@@ -423,6 +542,8 @@ class Worker:
             outcome, ident = self.ingest(msg.data)
             if outcome != "conflict":
                 await self.process_pair(ident)
+                if msg.subject == START and (other := self.overtaken(ident, header["id"])):
+                    await self.process_pair(other)
             await self.drain_outbox()
             await msg.ack_sync()
         except signals.SignalError as exc:
@@ -447,6 +568,20 @@ class Worker:
         except Exception:
             self.failure(None, "publish_failed")
 
+    async def recheck(self) -> None:
+        """Handle the turns that `signals.py recheck` queued. Done here, so one process does all the judging."""
+        if time.monotonic() < self.recheck_after:
+            return
+        for ident in self.db.execute("SELECT namespace,thread,turn FROM cs_recheck ORDER BY rowid").fetchall():
+            try:
+                await self.process_pair(ident)
+            except Retryable:
+                raise
+            except Exception:
+                self.failure(None, "recheck_failed")  # one odd turn must not stop the watcher
+            with self.db:
+                self.db.execute("DELETE FROM cs_recheck WHERE namespace=? AND thread=? AND turn=?", ident)
+
     async def run(self) -> None:
         from nats.errors import TimeoutError as NatsTimeout
         if self.sub is None:
@@ -456,9 +591,10 @@ class Worker:
                 messages = await self.sub.fetch(1, timeout=5)
             except NatsTimeout:
                 try:
+                    await self.recheck()
                     await self.drain_outbox()
                 except Retryable:
-                    pass
+                    self.recheck_after = time.monotonic() + self.retry_delay
                 continue
             for msg in messages:
                 await self.handle(msg)
