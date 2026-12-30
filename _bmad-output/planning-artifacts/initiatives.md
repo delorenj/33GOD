@@ -1331,8 +1331,8 @@ flume (specialist binding), heyma/wax (classifier), and the consumers below.
   (id, name, about, aliases), the same Jev noul scoring and thresholds, output frontmatter `domain-ids`
   and `domains`, evidence `classifier: domain-extraction:v1` plus `declared_for_projects`. Migration 0006
   and `wax transcripts search --domain`. Never a bare `domain` key.
-- First domains, each a private repo with AGENTS.md: `midi` (`~/code/MIDI`, `midi-specialist`, drafted
-  and not hired; soundjangler, gruvato, lasertoast-studios), `product` (`~/code/Product`, steve-jobs),
+- First domains, each a private repo with AGENTS.md: `midi` (`~/code/MIDI`, `skrillex` since
+  2026-12-30; soundjangler, gruvato, lasertoast-studios), `product` (`~/code/Product`, steve-jobs),
   `marketing` (`~/code/Marketing`, peggy-olson), `3d-art` (`~/code/3D-Art`, bluey). The convention is
   the `domain-home` skill.
 
@@ -1346,7 +1346,7 @@ flume (specialist binding), heyma/wax (classifier), and the consumers below.
 - pilot: the harvest classifier takes domain candidates (a second classify call).
 - wax/heyma: observed edges, proposing new declared edges from co-occurring project-ids and domain-ids
   as `pj domain link` suggestions.
-- Not started: hiring midi-specialist (operator step), and using `declared_for_projects` to boost the
+- Done 2026-12-30: `skrillex` is MIDI's specialist, not the `midi-specialist` draft. Not started: using `declared_for_projects` to boost the
   classifier (informational only in v1).
 
 ```yaml
