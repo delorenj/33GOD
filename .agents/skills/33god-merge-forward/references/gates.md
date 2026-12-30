@@ -4,6 +4,9 @@ Select checks that demonstrate the slice's actual behavior:
 
 - Live routing failures: check the public response, backend, and affected data endpoint; an authentication redirect alone does not prove backend health. Correlate Traefik DNS/health errors with container recreation timestamps and the configured health-check interval. If service recovers without intervention, verify current route health and endpoint responses, then stop without a speculative restart or patch. Distinguish the observed failure and recovery from any unproven recreation trigger.
 - Hook changes: native loader registration, one event to one handler receipt, payload and context output, hub-down behavior, and concurrent session identity.
+  For session/project binding changes, replay compaction after changing cwd:
+  retain the session's starting project, reconcile an existing wrong binding,
+  and preserve explicit session opt-outs without changing other sessions.
   For journal-contention fixes, replay the reproduced concurrency
   and prove selected work runs or receives an explicit failure even if journaling
   fails; a short low-load window does not establish lossless burst handling.
@@ -152,7 +155,12 @@ Select checks that demonstrate the slice's actual behavior:
   location, including scheduled jobs, before removing it. Preserve unrelated
   native settings; exercise affected consumers with their actual scheduler or
   noninteractive environment, not just the newly working CLI. Do not restore a
-  plaintext credential to satisfy a legacy reader; migrate that reader. When
+  plaintext credential to satisfy a legacy reader; migrate that reader. Inspect
+  credential metadata without printing token-bearing files. For an authorized
+  rotation, preserve effective access through the owning product's workflow;
+  catalog cleanup is not implicit scope-reduction authority. Check an affected
+  consumer's real request after its running process loads the replacement;
+  acceptance of the new key alone does not prove recovery. When
   disabling a platform integration, remove only platform-owned blocks; shared
   settings such as a global git ignore may guard the user's own automation.
   A running GUI app keeps its startup config until relaunched; a CLI turn with
@@ -169,6 +177,12 @@ Select checks that demonstrate the slice's actual behavior:
   path to remove temporary clone overrides, restart affected units on the landed
   shared checkout, and reconcile stale clone-owned holds without clearing live
   work. Read back the running source and exercise the changed route after landing.
+  For deferred restarts, check the actual process transition, not the helper's
+  receipt; a watchdog pause does not prove other recovery actors honor it.
+  For supervisor takeover changes, reproduce the process-replacement race and
+  stop only the exact process whose identity was revalidated. Exercise active
+  use with the real client's connection protocol; an inert socket may be closed
+  by the server and falsely look idle. Distinguish that from a genuinely frozen copy.
 - Template or generator changes: render an affected existing role into an
   isolated directory and compare owned files, executable modes, and retained
   routing fields while preserving foreign settings. Include a role that omits
@@ -176,7 +190,11 @@ Select checks that demonstrate the slice's actual behavior:
 - Regression tests: run the focused test for the reproduced failure first.
   Check the allowed and denied behavior of a changed guard; use fault injection
   only when an ordinary assertion cannot prove the boundary. Expand to a broad
-  suite only for a concrete remaining risk.
+  suite only for a concrete remaining risk. When retiring code or tests, remove
+  obsolete assertions but retain coverage of still-used behavior. Refresh the
+  existing usage snapshot when CLI help changes. After a release fails its
+  coverage gate, run that coverage command before another release attempt;
+  focused passes and estimated percentages do not establish the aggregate result.
 - Build/check tooling failures: when parallel runs empty a shared output tree,
   stage builds separately and serialize shared publication/check access; verify
   overlapping runs, not just a serial retry. When ownership guards reject test
@@ -194,7 +212,12 @@ Select checks that demonstrate the slice's actual behavior:
   A superseding push requires following the replacement run, not relaunching
   the old watcher. When publication is claimed, verify the published version
   is registry-visible with bounded retries; use the actual release commit for
-  the parent pin, and prove the installed version when installation is in scope.
+  the parent pin. When installation is in scope, resolve the command in a fresh
+  shell and affected project environments, then check its version and changed
+  command path. A new package can still be shadowed by an older PATH entry;
+  reconcile the duplicate through its owning installer rather than adding
+  another override. Keep the runtime ticket open until that installed path works,
+  without delaying the verified source merge.
 
 Run the affected tests and direct boundary checks, not a fixed suite by habit. A
 config file, selected handler, board status, or zero exit status alone is not

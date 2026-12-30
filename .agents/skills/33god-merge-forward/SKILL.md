@@ -73,9 +73,11 @@ Changes to these boundaries require an explicit product decision. Routine implem
    resume only unfinished work; check affected services when recovering.
    A workflow completion notice or successful watcher exit is neither user
    approval nor an acceptance result; read the underlying result before using
-   it as proof for the target revision. Use available review findings to fix
-   confirmed in-scope failures and rerun only their focused checks. Do not wait
-   for background review, unrelated broad suites, or another visual sign-off
+   it as proof for the target revision. Honor “check once, then park” by stopping
+   task-owned watchers too; a background poll is still polling. Use available
+   review findings to fix confirmed in-scope failures, reproduce disputed
+   findings through the real client behavior, and rerun only affected checks.
+   Do not wait for background review, unrelated broad suites, or another visual sign-off
    to land and close a verified slice; review may continue in parallel.
    Distinguish pushed/live from review-complete and pending from passed.
    When moving an existing delivery target, confirm the replacement's delivery
