@@ -186,3 +186,14 @@ today = ["candybar src/candybar/project.py (.candybars/*.candybar.toml, .candyba
          "forever-ago .emma.toml (design: docs/EMMA-DESIGN.md)"]
 requires = ["project.identity"]
 initiatives = ["I-9"]
+
+[candidate.artifacts]
+summary = "Every artifact goes in through one command and comes out on one list: writer, client, sinks, gallery, checks (I-16, I-21)"
+repo = "delorenj/artifacts"                # proposed thin hub, not created; services stay in bloodbank
+status = "scattered"
+today = ["bloodbank services/artifact-service, artifact-sidecar, artifact-vault-projector, schemas, ops/live parity and live gate",
+         "skillex all-skills/artifacts (publish.py, video.py), artifact-service, delonet-daily-report",
+         "holocene apps/api/src/artifacts.ts (gallery, lists storage) and reviews", "~/docker MinIO users and policies",
+         "monitoring artifact-parity rules", "candybar artifact-parity, artifact-live-gate"]
+requires = ["project.identity", "agent.hooks", "clock"]
+initiatives = ["I-9", "I-16", "I-21"]

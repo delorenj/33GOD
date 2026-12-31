@@ -1446,3 +1446,49 @@ project_home: candystore
 depends_on: [] # the shared I-19 contract gates outcome linkage, not the initial audit
 related_to: [I-19, I-10.1, I-10.2]
 ```
+
+## I-21 Artifacts hub — one repo, one owner per part, one list
+
+**Outcome.** One repo, `delorenj/artifacts`, names every part of the artifact system, its owner, its contract and its
+open work. One list answers what artifacts exist. Every human-readable report goes through the I-16 door, and any other
+direct write to object storage is a named exception. Belsky level: every producer and reader of artifacts in 33GOD, not
+only the service that stores them.
+
+**Status (2026-12-31):** plan proposed, [Artifacts hub plan](artifacts-hub/PLAN.md). The repo, board and new child
+tickets do not exist yet. The artifact services stay in bloodbank; moving them is a later, separate decision, and their
+code is left alone until the I-16 live gate passes.
+
+**Owner:** `33god`. Each child plans its own stories.
+
+```yaml
+owner_project: 33god
+project_home: artifacts (new hub repo, creation pending)
+delegations:
+  - owner_project: candystore
+    request: artifact.catalog read model over published and deleted facts, with contract and live probe
+    ticket_ref: pending
+  - owner_project: holocene
+    request: gallery lists from the catalog once it agrees with storage for 7 days; declare holocene-auto as transport
+    ticket_ref: pending
+  - owner_project: bloodbank
+    request: artifact.write and artifact.identity contracts and probes; the writer inventory catches undeclared writers; private-input refusal
+    ticket_ref: pending (deferred DW-43, DW-54)
+  - owner_project: skillex
+    request: Dev Journal published through publish.py; retire web-artifacts-builder and html-artifact-delivery; gzip type
+    ticket_ref: SKRILL-54, SKRILL-60, SKRILL-53; the rest pending
+  - owner_project: candybar
+    request: Candybar evaluations published through publish.py
+    ticket_ref: pending
+  - owner_project: monitoring
+    request: Redis liveness alert
+    ticket_ref: BB-92 (to move)
+depends_on: [I-16]
+related_initiatives: [I-9]
+```
+
+**Seam acceptance criteria**
+
+- A Dev Journal, a Candybar evaluation and an agent's page all appear in the Holocene gallery under the right project.
+- The catalog and storage agree for 7 days, private and shared artifacts included, with explained cases listed.
+- A planted direct write in a tracked repo fails the writer check.
+- Each of the three artifact atoms has one owner with a passing live probe.
