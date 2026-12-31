@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "2b80b4a7e97d4bbc094ebeefceff3926a4f29da654ce0c4e6c8a1ec8004a2d9f",
+  "registry_digest": "a8e25d4d92a9b47667ee3f8d5652382bc90b976990ecd8acf39b6b0665a682d7",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1540,8 +1540,8 @@
       "level": "software-system",
       "parent": "",
       "status": "live",
-      "summary": "The notebook site where the owner wants generated docs placed.",
-      "role_in_system": "Docs destination named in the 33GOD CLAUDE.md (notebooklm.delo.sh); pjangler-journal-notebook feeds it.",
+      "summary": "The notebook site for research over loaded sources and for podcasts.",
+      "role_in_system": "Research read model (notebooklm.delo.sh). Not a docs destination since 2026-12-31; the 33GOD CLAUDE.md sends docs to the owning repo, artifacts or DeLoDocs. pjangler-journal-notebook feeds it.",
       "tech": [
         "open-notebook",
         "surrealdb"

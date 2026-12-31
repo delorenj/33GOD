@@ -13,7 +13,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_n8n = softwareSystem "n8n workflow engine" "Runs webhook workflows that convert ticket and journal events into bus events." { tags "External" }
     c_ntfy = softwareSystem "ntfy" "A push-notification server that delivers alerts to phones." { tags "External" }
     c_onepassword = softwareSystem "DeLoSecrets" "Vault holding every credential; services carry references to it, never plaintext." { tags "External" }
-    c_open_notebook = softwareSystem "Open Notebook" "The notebook site where the owner wants generated docs placed." { tags "External" }
+    c_open_notebook = softwareSystem "Open Notebook" "The notebook site for research over loaded sources and for podcasts." { tags "External" }
     c_opencode_server = softwareSystem "OpenCode server" "Headless coding-agent server reachable from anywhere on the network." { tags "External" }
     c_openrouter = softwareSystem "OpenRouter" "A paid model marketplace used as a fallback provider." { tags "External" }
     c_orca = softwareSystem "Orca" "Worktree IDE where each agent's branch is a card." { tags "External" }

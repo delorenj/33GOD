@@ -3,7 +3,7 @@ id: open-notebook
 name: Open Notebook
 role: external
 repo: ../../../docker/stacks/ai/open-notebook
-description: The notebook site where the owner wants generated docs placed.
+description: The notebook site for research over loaded sources and for podcasts.
 changelog:
   topics:
   - g12
@@ -15,9 +15,9 @@ c4:
   level: software-system
   parent: ''
 status: live
-summary: The notebook site where the owner wants generated docs placed.
-role_in_system: Docs destination named in the 33GOD CLAUDE.md (notebooklm.delo.sh); pjangler-journal-notebook feeds
-  it.
+summary: The notebook site for research over loaded sources and for podcasts.
+role_in_system: Research read model (notebooklm.delo.sh). Not a docs destination since 2026-12-31; the 33GOD CLAUDE.md
+  sends docs to the owning repo, artifacts or DeLoDocs. pjangler-journal-notebook feeds it.
 tech:
 - open-notebook
 - surrealdb

@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "51116d2f062dddfabfcd6513bfe5c8e2b580fb441ea5fd8d1c582e8dce17d66d",
+  "digest": "83458d006a77a30d32ab642ec6e6c246f3fb5315fd088a10824b3a299138b2a3",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -829,7 +829,7 @@
     },
     "open-notebook": {
       "name": "Open Notebook",
-      "summary": "The notebook site where the owner wants generated docs placed.",
+      "summary": "The notebook site for research over loaded sources and for podcasts.",
       "domain": "G12",
       "first_party": false,
       "status": "live",
