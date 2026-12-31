@@ -13,6 +13,9 @@ changelog:
   topics:
   - g3
   - service
+contracts:
+  artifact.write: bloodbank/contracts/atoms/artifact.write.v1.toml
+  artifact.identity: bloodbank/contracts/atoms/artifact.identity.v1.toml
 kind: service
 first_party: true
 domain: G3
