@@ -254,7 +254,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_bloodbank -> c_bb_nats "deploys" "nats-init applies compose/nats/streams.json (BLOODBANK_EVENTS/COMMANDS)"
     c_bloodbank -> c_bb_dapr "hosts" "compose daprd sidecars on pubsub.jetstream bloodbank-pubsub"
     c_bloodbank -> c_bb_apicurio "hosts" "compose service apicurio-registry :8080"
-    c_bloodbank -> c_bb_catalog "hosts" "compose service eventcatalog :3000"
+    c_bloodbank -> c_bb_catalog "hosts" "compose service eventcatalog :3073 on big-chungus (default :3000)"
     c_bloodbank -> c_candystore "hosts" "compose profile candystore, SUBSCRIBE_TOPIC bloodbank.evt.>"
     c_candybar -> c_krebs "schedules" "krebs-tick.candybar.toml */10"
     c_candybar -> c_n8n "schedules" "n8n runner webhook"

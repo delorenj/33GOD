@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "d17f936ccfc52ac169c2cd6ae666f8c5e65a4b788ac782163d454ef1f6e56fbf",
+  "registry_digest": "905fc8248f0fcf512fe9830d6df4625a87d781d6270bbcf9e8dc0d2d8facf558",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -318,13 +318,13 @@
       "domain": "G1",
       "level": "component",
       "parent": "bloodbank",
-      "status": "built-not-running",
+      "status": "live",
       "summary": "A browsable website listing every event type for humans.",
       "role_in_system": "Discovery aid only; loss affects no runtime flow.",
       "tech": [
         "eventcatalog"
       ],
-      "runtime": "compose definition only",
+      "runtime": "docker container bloodbank-eventcatalog (nginx) in bloodbank/compose; host port 3073 on big-chungus (compose/.env), default 3000",
       "public_card": {}
     },
     {
@@ -413,7 +413,7 @@
         "dapr",
         "python"
       ],
-      "runtime": "No live container belongs to compose project 'bloodbank'. bloodbank/compose/docker-compose.yml is a self-hosted sandbox (bloodbank-postgres, daprd-subscribe, heartbeat-*, apicurio, eventcatalog) that is not running. The live bus (NATS, dapr placement, candystore, enricher) comes from 33god-platform/compose.yaml; bloodbank-owned live pieces are host systemd units (hook-hub, artifact-sidecar, artifact-vault-projector, target-watch) and separate per-service compose projects (ntfy-router, turn-enricher, cost-bridge, farm-command-bridge)",
+      "runtime": "The one live container of compose project 'bloodbank' is bloodbank-eventcatalog (BB-73). The rest of bloodbank/compose/docker-compose.yml is a self-hosted sandbox (bloodbank-postgres, daprd-subscribe, heartbeat-*, apicurio) that is not running. The live bus (NATS, dapr placement, candystore, enricher) comes from 33god-platform/compose.yaml; bloodbank-owned live pieces are host systemd units (hook-hub, artifact-sidecar, artifact-vault-projector, target-watch) and separate per-service compose projects (ntfy-router, turn-enricher, cost-bridge, farm-command-bridge)",
       "public_card": {
         "title": "Event Backbone",
         "promise": "CloudEvents over NATS/Dapr with canonical schemas and provider-neutral agent hooks."
@@ -2258,7 +2258,7 @@
       "from": "bloodbank",
       "to": "bb-catalog",
       "kind": "hosts",
-      "via": "compose service eventcatalog :3000"
+      "via": "compose service eventcatalog :3073 on big-chungus (default :3000)"
     },
     {
       "from": "bloodbank",
@@ -3855,7 +3855,7 @@
     "components": 104,
     "first_party": 84,
     "external": 20,
-    "live": 90,
+    "live": 91,
     "edges": 312
   }
 }

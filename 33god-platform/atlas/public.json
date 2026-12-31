@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "d17f936ccfc52ac169c2cd6ae666f8c5e65a4b788ac782163d454ef1f6e56fbf",
+  "registry_digest": "905fc8248f0fcf512fe9830d6df4625a87d781d6270bbcf9e8dc0d2d8facf558",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -284,7 +284,7 @@
       "domain": "G1",
       "level": "component",
       "parent": "bloodbank",
-      "status": "built-not-running",
+      "status": "live",
       "summary": "A browsable website listing every event type for humans.",
       "tech": [
         "eventcatalog"

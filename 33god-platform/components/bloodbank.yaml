@@ -43,8 +43,9 @@ tech:
 - cloudevents
 - dapr
 - python
-runtime: No live container belongs to compose project 'bloodbank'. bloodbank/compose/docker-compose.yml is a self-hosted
-  sandbox (bloodbank-postgres, daprd-subscribe, heartbeat-*, apicurio, eventcatalog) that is not running. The live
+runtime: The one live container of compose project 'bloodbank' is bloodbank-eventcatalog (BB-73). The rest of
+  bloodbank/compose/docker-compose.yml is a self-hosted sandbox (bloodbank-postgres, daprd-subscribe, heartbeat-*,
+  apicurio) that is not running. The live
   bus (NATS, dapr placement, candystore, enricher) comes from 33god-platform/compose.yaml; bloodbank-owned live
   pieces are host systemd units (hook-hub, artifact-sidecar, artifact-vault-projector, target-watch) and separate
   per-service compose projects (ntfy-router, turn-enricher, cost-bridge, farm-command-bridge)
@@ -70,7 +71,7 @@ relations:
   anchor: 'apicurio-registry:'
 - to: bb-catalog
   kind: hosts
-  via: compose service eventcatalog :3000
+  via: compose service eventcatalog :3073 on big-chungus (default :3000)
   evidence: bloodbank/compose/docker-compose.yml:435
   anchor: 'eventcatalog:'
 - to: candystore

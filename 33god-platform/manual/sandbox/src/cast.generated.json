@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "a7662d00bda20f5e37dc9ea996c666ebb46be939d97096d38b3fce57af4bf16d",
+  "digest": "51116d2f062dddfabfcd6513bfe5c8e2b580fb441ea5fd8d1c582e8dce17d66d",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -125,7 +125,7 @@
       "summary": "A browsable website listing every event type for humans.",
       "domain": "G1",
       "first_party": false,
-      "status": "built-not-running",
+      "status": "live",
       "station": null,
       "near": "belt",
       "aliases": []

@@ -14,16 +14,16 @@ domain: G1
 c4:
   level: component
   parent: bloodbank
-status: built-not-running
+status: live
 summary: A browsable website listing every event type for humans.
 role_in_system: Discovery aid only; loss affects no runtime flow.
 tech:
 - eventcatalog
-runtime: compose definition only
+runtime: docker container bloodbank-eventcatalog (nginx) in bloodbank/compose; host port 3073 on big-chungus (compose/.env), default 3000
 relations: []
 evidence:
 - bloodbank/compose/eventcatalog/README.md
-confidence: medium
-notes: Not seen in docker ps.
+confidence: high
+notes: Live since 2026-12-31 (BB-73). The static site is generated from Bloodbank schemas plus declared outside inventories (GIB first); rebuild it when a schema changes. /bloodbank-catalog.json names the source revisions it was built from.
 factory:
   near: belt
