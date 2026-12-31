@@ -29,7 +29,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.agent.invocation.* / conversation.turn.* lifecycle
-  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:2304
+  evidence: bloodbank/services/hermes-gateway/bloodbank_hermes_gateway/adapter.py:2305
   anchor: await self._js.publish(
 - to: agents-registry
   kind: reads

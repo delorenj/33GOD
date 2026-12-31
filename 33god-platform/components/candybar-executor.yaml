@@ -24,12 +24,12 @@ relations:
 - to: bb-nats
   kind: consumes-from
   via: workqueue durable on bloodbank.cmd.cron.candybar.invoke
-  evidence: candybar/src/candybar/executor/role.py:121
+  evidence: candybar/src/candybar/executor/role.py:123
   anchor: sub = await js.pull_subscribe(
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.cron.candybar.invoked/completed/failed
-  evidence: candybar/src/candybar/executor/worker.py:703
+  evidence: candybar/src/candybar/executor/worker.py:673
   anchor: await self._publish(
 - to: postgres
   kind: stores-in
