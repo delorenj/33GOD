@@ -113,6 +113,16 @@ class SessionAnnotatedContractTests(unittest.TestCase):
         self.assertEqual(env["dataschema"], "apicurio://holyfields/bloodbank.agent.session.annotated/versions/1")
         self.assertEqual(env["schemaref"], "bloodbank.agent.session.annotated.v1")
 
+    def test_inherits_source_attribution_and_falls_back_to_service(self) -> None:
+        source = _ended(project="midi", project_kind="domain")
+        env = self._build(source_event=source)
+        self.assertEqual((env["project"], env["project_kind"]), ("midi", "domain"))
+        self.validate.validate_envelope(env)
+        with unittest.mock.patch.dict("os.environ", {"BLOODBANK_ATTRIBUTION_HOOKS": ""}):
+            env = self._build(source_event=_ended(), cwd=None)
+        self.assertEqual((env["project"], env["project_kind"]), ("enricher", "service"))
+        self.validate.validate_envelope(env)
+
     def test_identity_and_causation_are_preserved(self) -> None:
         env = self._build()
         self.assertEqual(env["correlationid"], SESSION_ID)
