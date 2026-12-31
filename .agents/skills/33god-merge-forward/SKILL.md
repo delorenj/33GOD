@@ -63,24 +63,25 @@ Changes to these boundaries require an explicit product decision. Routine implem
 2. Define the smallest outcome and select the checks in [references/gates.md](references/gates.md).
    Before previewing a mutation, check the command's documented defaults and
    explicit dry-run mode; a cleanup command may apply changes by default.
+   Distinguish a temporary hold from retirement: preserve a reversible return
+   path without automatic reactivation. Neither authorizes deleting credentials,
+   cancelling subscriptions, or silently moving consumers to another billing
+   account; follow the owning product's authority rules.
 3. Implement only the owning component and its immediate interface changes.
 4. Run checks sufficient to prove the changed behavior; verify the selected
    commands actually ran, not just that their runner exited zero. Reuse completed
    results for the same revision and behavior rather than launching duplicate
    suites. Fix reproduced in-scope failures; compare a disputed broad failure
    with unchanged source once, not through repeated full-suite runs.
-   Follow asynchronous work to its actual receipt: a successful n8n run may
-   have skipped dispatch, and a PM handoff does not prove a worker claimed or
-   executed the ticket. If a remote target becomes unreachable, bound the
-   health probes and stop dependent work rather than polling for hours. After
-   recovery or a delayed wakeup, read the latest task and verifier outputs and
-   resume only unfinished work; check affected services when recovering.
-   A workflow completion notice or successful watcher exit is neither user
-   approval nor an acceptance result; read the underlying result before using
-   it as proof for the target revision. Honor “check once, then park” by stopping
-   task-owned watchers too; a background poll is still polling. Use available
-   review findings to fix confirmed in-scope failures, reproduce disputed
-   findings through the real client behavior, and rerun only affected checks.
+   Follow asynchronous work to its terminal result and intended effect for the
+   target revision. Completion, wakeup, and crash-restoration notices are not
+   user approval. After recovery, read the latest outputs and resume only
+   unfinished authorized work; a pending human decision stays pending.
+   Bound unreachable-target probes and stop dependent work. Honor “check once,
+   then park” by stopping task-owned watchers too; a background poll is still
+   polling. Use available review findings to fix confirmed in-scope failures,
+   reproduce disputed findings through the real client behavior, and rerun
+   only affected checks.
    Land and close each verified coherent slice without waiting for all parallel
    work, background review, unrelated broad suites, or another visual sign-off;
    review may continue in parallel.

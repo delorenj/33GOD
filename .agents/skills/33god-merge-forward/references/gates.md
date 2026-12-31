@@ -164,8 +164,14 @@ Select checks that demonstrate the slice's actual behavior:
 - Release-console uploads: a platform consumes a version/build identifier once it enters any release draft, so `already used` means attached to a draft elsewhere, not uploaded. Before minting a new identifier or re-dropping the same artifact, read the track's drafts, its artifact library, and sibling tracks read-only to find the owning draft, and add from the library rather than re-uploading. Page metadata can lag processing or drop entries; decode the artifact's own manifest and signature to confirm version, package, and signing identity.
 - Configuration or credential-location changes: inspect consumers of the old
   location, including scheduled jobs and generators, before removing it. For
-  shared defaults, resolve launcher/environment precedence and exercise each
-  affected entry path; a working wrapper can mask a broken direct invocation.
+  shared defaults, resolve launcher/environment precedence and keep the saved
+  value valid for every reader. Exercise the direct path without the wrapper's
+  override; a working wrapper can mask an incompatible persisted default.
+  For holds or retirements, check the affected renewal, funding-recovery, and
+  generation paths cannot reactivate the target. Retirement checks cover active
+  consumer defaults and choices, not deletion of historical records. Report
+  consumers left without an authorized route rather than silently substituting
+  another account; gateway policy remains owned by its repository.
   Preserve unrelated native settings; exercise affected consumers with their
   actual scheduler or noninteractive environment, not just the newly working CLI.
   Do not restore a plaintext credential to satisfy a legacy reader; migrate that
