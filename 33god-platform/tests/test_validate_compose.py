@@ -23,6 +23,7 @@ SPEC.loader.exec_module(VALIDATOR)
 PORT_OVERRIDE_KEYS = (
     "BLOODBANK_NATS_CLIENT_PORT",
     "BLOODBANK_NATS_MONITOR_PORT",
+    "BLOODBANK_NATS_EPHEMERAL_PORT",
     "BLOODBANK_DAPR_PLACEMENT_PORT",
     "CANDYSTORE_POSTGRES_PORT",
     "CANDYSTORE_PORT",
@@ -65,7 +66,7 @@ class ComposeSemanticValidationTests(unittest.TestCase):
     def test_all_live_renders_pass_the_semantic_contract(self) -> None:
         if self.models is None:
             self.skipTest("set GOD_SOURCE_ROOT to a populated 33GOD monorepo")
-        self.assertEqual(set(self.models), {"default", "tools", "full", "cloud"})
+        self.assertEqual(set(self.models), {"default", "tools", "full", "ephemeral", "cloud"})
         errors = [
             error
             for model_name, model in self.models.items()
@@ -95,7 +96,7 @@ class ComposeSemanticValidationTests(unittest.TestCase):
         self.assertFalse(leaked_key or leaked_value, "rendered model disclosed a sensitive Holocene env-file key or value")
         self.assertEqual(
             set(holocene.get("environment", {})),
-            {"NEXT_TELEMETRY_DISABLED", "HOLOCENE_API_INTERNAL_URL"},
+            VALIDATOR.EXPECTED_HOLOCENE_ENVIRONMENT,
         )
 
     def test_render_failure_suppresses_captured_output(self) -> None:
@@ -179,6 +180,18 @@ class ComposeSemanticValidationTests(unittest.TestCase):
         model["services"]["candystore-daprd"]["networks"].pop("bloodbank-network")
         errors = self.errors_for(model)
         self.assertTrue(any("candystore-daprd network memberships" in error for error in errors))
+
+    def test_nats_may_not_trace_or_swap_secrets(self) -> None:
+        for service, change in (
+            ("bloodbank-nats", lambda broker: broker["command"].append("-DV")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker["command"].append("nats-server -V")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.pop("memswap_limit")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.pop("ulimits")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.pop("profiles")),
+        ):
+            model = self.canonical_model("ephemeral")
+            change(model["services"][service])
+            self.assertEqual(len(self.errors_for(model, "ephemeral")), 1)
 
     def test_environment_selected_port_override_is_rejected(self) -> None:
         if not self.has_live_sources:

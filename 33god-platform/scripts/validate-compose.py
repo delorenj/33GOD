@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -53,6 +54,19 @@ PROFILE_SERVICES = {
         "enricher",
         "enricher-daprd",
     },
+    "ephemeral": {
+        "bloodbank-nats",
+        "bloodbank-nats-ephemeral",
+        "nats-init",
+        "dapr-placement",
+        "candystore-postgres",
+        "candystore",
+        "candystore-daprd",
+        "holocene-api-preflight",
+        "holocene-web",
+        "enricher",
+        "enricher-daprd",
+    },
     "cloud": {
         "bloodbank-nats",
         "nats-init",
@@ -91,6 +105,7 @@ EXPECTED_NETWORKS = {"bloodbank-network", "candystore-internal", "proxy"}
 
 EXPECTED_SERVICE_NETWORKS = {
     "bloodbank-nats": {"bloodbank-network"},
+    "bloodbank-nats-ephemeral": {"bloodbank-network"},
     "nats-init": {"bloodbank-network"},
     "dapr-placement": {"bloodbank-network"},
     "candystore-postgres": {"candystore-internal"},
@@ -124,6 +139,14 @@ EXPECTED_CANDYSTORE_DAPRD_COMMAND = [
     "--log-level=info",
 ]
 
+EXPECTED_HOLOCENE_ENVIRONMENT = {
+    "NEXT_TELEMETRY_DISABLED",
+    "HOLOCENE_API_INTERNAL_URL",
+    "HOLOCENE_AUTO_GOOGLE_AUDIENCE",
+    "HOLOCENE_AUTO_OPERATOR_ORIGIN",
+    "HOLOCENE_AUTO_OPERATOR_EMAIL",
+}
+
 EXPECTED_HOLOCENE_LABELS = {
     "traefik.enable": "true",
     "traefik.http.routers.holocene-web.entrypoints": "websecure",
@@ -134,7 +157,7 @@ EXPECTED_HOLOCENE_LABELS = {
     "traefik.http.routers.holocene-web.service": "holocene-web",
     "traefik.http.routers.holocene-web.tls": "true",
     "traefik.http.routers.holocene-web.tls.certresolver": "letsencrypt",
-    "traefik.http.routers.holocene-hq.rule": "Host(`holocene.delo.sh`) && (PathPrefix(`/hq`) || PathPrefix(`/_next/static`) || Path(`/auto/privacy`))",
+    "traefik.http.routers.holocene-hq.rule": "Host(`holocene.delo.sh`) && (PathPrefix(`/hq`) || PathPrefix(`/_next/static`) || Path(`/auto/privacy`) || Path(`/auto/terms`))",
     "traefik.http.routers.holocene-hq.priority": "350",
     "traefik.http.routers.holocene-hq.entrypoints": "websecure",
     "traefik.http.routers.holocene-hq.service": "holocene-web",
@@ -328,7 +351,7 @@ def validate_model(model_name: str, model: dict[str, Any], source_root: Path) ->
         "Holocene web must retain its unresolved optional component env-file reference",
     )
     require(
-        set(holocene.get("environment", {})) == {"NEXT_TELEMETRY_DISABLED", "HOLOCENE_API_INTERNAL_URL"},
+        set(holocene.get("environment", {})) == EXPECTED_HOLOCENE_ENVIRONMENT,
         "Holocene rendered environment must contain only explicit non-secret Compose keys",
     )
     labels = holocene.get("labels", {})
@@ -355,6 +378,22 @@ def validate_model(model_name: str, model: dict[str, Any], source_root: Path) ->
             )
         require(_service(model, "pjangler-mcp").get("stdin_open") is True, "PJangler MCP must keep stdin open for stdio transport")
         require(_service(model, "pjangler-mcp").get("tty") is not True, "PJangler MCP must not allocate a TTY")
+
+    require(
+        not any(re.search("trace|debug|^-{1,2}[DV]", argument) for argument in _service(model, "bloodbank-nats").get("command", [])),
+        "NATS must not trace: that writes every message body to disk",
+    )
+    if model_name == "ephemeral":
+        broker = _service(model, "bloodbank-nats-ephemeral")
+        require(broker.get("profiles") == ["ephemeral"], "bloodbank-nats-ephemeral must be opt-in")
+        require(broker.get("command", [""])[-1].endswith("\nexec nats-server -c /etc/nats/ephemeral.conf -m 8222\n"), "bloodbank-nats-ephemeral must run only its generated configuration, untraced")
+        require(_published_ports(broker) == {(4223, 4222, "")}, "bloodbank-nats-ephemeral must publish exactly 4223")
+        require(
+            broker.get("mem_limit") is not None and broker.get("mem_limit") == broker.get("memswap_limit"),
+            "bloodbank-nats-ephemeral must have no swap",
+        )
+        require(broker.get("ulimits") == {"core": 1}, "bloodbank-nats-ephemeral must leave no core dump")
+        require(all(mount.get("read_only") is True for mount in broker.get("volumes", [])), "bloodbank-nats-ephemeral must mount its files read-only")
 
     if model_name == "cloud":
         gate = _service(model, "cloud-unsupported")

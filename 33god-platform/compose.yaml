@@ -14,8 +14,9 @@ services:
   bloodbank-nats:
     image: nats:2.10-alpine
     container_name: bloodbank-nats
-    # -c adds the config below; the flags still win for everything they set.
-    command: ["-c", "/etc/nats/bloodbank.conf", "-js", "-sd", "/data/jetstream", "-m", "8222", "-DV"]
+    # -c adds the config below; the flags still win for everything they set. Never add -V:
+    # it writes the body of every message to Docker's logs on disk.
+    command: ["-c", "/etc/nats/bloodbank.conf", "-js", "-sd", "/data/jetstream", "-m", "8222"]
     configs:
       - source: bloodbank-nats-conf
         target: /etc/nats/bloodbank.conf
@@ -39,6 +40,59 @@ services:
     networks:
       bloodbank-network:
         aliases: [nats]
+    restart: unless-stopped
+
+  # The broker for commands that carry a short-lived secret, off until the profile is used. It is a
+  # leaf of bloodbank-nats with TLS and a login per caller; the secrets never reach bloodbank-nats.
+  # bloodbank/services/ephemeral-ingress/README.md ("The broker") says how to make its files.
+  bloodbank-nats-ephemeral:
+    image: nats:2.10-alpine
+    container_name: bloodbank-nats-ephemeral
+    profiles: [ephemeral]
+    depends_on:
+      bloodbank-nats:
+        condition: service_healthy
+    # nats-server refuses a password variable that is missing but accepts an empty one.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for name in $$(grep -o 'password: $$[A-Z0-9_]*' /etc/nats/ephemeral.conf | cut -d '$$' -f 2); do
+          printenv "$$name" | grep -qxE '[A-Za-z][A-Za-z0-9]{31,}' || { echo "$$name must be 32 or more letters and digits, a letter first" >&2; exit 78; }
+        done
+        exec nats-server -c /etc/nats/ephemeral.conf -m 8222
+    env_file:
+      # Names only; the passwords come from the environment of `docker compose`.
+      - path: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/logins
+        required: false
+    ports:
+      - target: 4222
+        published: "${BLOODBANK_NATS_EPHEMERAL_PORT:-4223}"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/ephemeral.conf
+        target: /etc/nats/ephemeral.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/tls
+        target: /etc/nats/tls
+        read_only: true
+        bind:
+          create_host_path: false
+    # Its memory holds secrets for a moment: no swap, no core dumps.
+    mem_limit: 128m
+    memswap_limit: 128m
+    ulimits:
+      core: 1
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider --quiet --timeout=3 http://127.0.0.1:8222/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [bloodbank-network]
     restart: unless-stopped
 
   nats-init:
@@ -387,6 +441,10 @@ configs:
       jetstream {
         sync_interval: always
       }
+      # For bloodbank-nats-ephemeral. Not published. Without default_js_domain the server
+      # refuses JetStream requests that arrive over a leaf.
+      leafnodes { listen: "0.0.0.0:7422" }
+      default_js_domain: { "$$G": "" }
 
 networks:
   bloodbank-network:
