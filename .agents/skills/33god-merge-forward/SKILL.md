@@ -61,10 +61,14 @@ Changes to these boundaries require an explicit product decision. Routine implem
 
 1. Establish the current branch, source changes, ownership of dirty work, and affected live behavior. Resolve the executing checkout or installed package on each affected target; do not assume the session checkout is live. Coordinate before taking over another agent's live or abandoned work. If a component requires an In Progress ticket, claim it through `px` before dispatching edits; do not park owned work in Backlog to deter duplicate dispatch. Give workers explicit edit, test, and landing ownership within their tool limits. An authorized integrator may land an edit-only handoff, but never bypass a worker's permission denial. For diagnosis-only work, if service has recovered and no repair is needed, verify recovery and report findings; no source change or merge is required.
 2. Define the smallest outcome and select the checks in [references/gates.md](references/gates.md).
+   Before previewing a mutation, check the command's documented defaults and
+   explicit dry-run mode; a cleanup command may apply changes by default.
 3. Implement only the owning component and its immediate interface changes.
 4. Run checks sufficient to prove the changed behavior; verify the selected
-   commands actually ran, not just that their runner exited zero. Fix reproduced
-   failures.
+   commands actually ran, not just that their runner exited zero. Reuse completed
+   results for the same revision and behavior rather than launching duplicate
+   suites. Fix reproduced in-scope failures; compare a disputed broad failure
+   with unchanged source once, not through repeated full-suite runs.
    Follow asynchronous work to its actual receipt: a successful n8n run may
    have skipped dispatch, and a PM handoff does not prove a worker claimed or
    executed the ticket. If a remote target becomes unreachable, bound the
@@ -77,8 +81,9 @@ Changes to these boundaries require an explicit product decision. Routine implem
    task-owned watchers too; a background poll is still polling. Use available
    review findings to fix confirmed in-scope failures, reproduce disputed
    findings through the real client behavior, and rerun only affected checks.
-   Do not wait for background review, unrelated broad suites, or another visual sign-off
-   to land and close a verified slice; review may continue in parallel.
+   Land and close each verified coherent slice without waiting for all parallel
+   work, background review, unrelated broad suites, or another visual sign-off;
+   review may continue in parallel.
    Distinguish pushed/live from review-complete and pending from passed.
    When moving an existing delivery target, confirm the replacement's delivery
    receipt before disabling the old path.

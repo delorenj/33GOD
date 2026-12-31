@@ -36,9 +36,20 @@ Select checks that demonstrate the slice's actual behavior:
   together, and collector caveats promoted to tickets. For schedule changes,
   verify previous-day targeting and that a verified partial report counts as
   generated. For replay changes, check that reruns create no duplicate tickets
-  or rollups. For report delivery retries, prove one real delivery receipt and
+  or rollups. When accepting historical reports after a section-list change,
+  relax only that mismatch: reject wrong current-marker identity and failed or
+  tampered manifests through both reconciliation and snapshot export.
+  For report delivery retries, prove one real delivery receipt and
   a second invocation that sends nothing; distinguish provider delivery from
   Inbox placement and manual execution from a scheduled fire.
+- Scheduled-job recovery: during a provider block, honor its retry deadline
+  rather than repeatedly probing and extending the block. After it lifts, read
+  the next scheduled invocation's terminal result and intended effect; do not
+  require another manual run or arbitrary extra successful fires. For
+  refusal/backoff changes, test the exact provider/endpoint exception and a later distinct failure:
+  a cached refusal must not turn a new rate limit or authorization error into
+  success. For persisted waits, check malformed entries, supported retry-time
+  formats, and save failure; an unsaved required backoff must not report success.
 - Managed ticket changes: resolve the canonical project and board binding, then
   prove the actual `px`/Krebs path with provider readback. A worker must claim
   before execution; evidence must belong to that attempt; an unanswered
@@ -152,11 +163,13 @@ Select checks that demonstrate the slice's actual behavior:
   that serves its home page with 200 for unknown paths hides a missing page.
 - Release-console uploads: a platform consumes a version/build identifier once it enters any release draft, so `already used` means attached to a draft elsewhere, not uploaded. Before minting a new identifier or re-dropping the same artifact, read the track's drafts, its artifact library, and sibling tracks read-only to find the owning draft, and add from the library rather than re-uploading. Page metadata can lag processing or drop entries; decode the artifact's own manifest and signature to confirm version, package, and signing identity.
 - Configuration or credential-location changes: inspect consumers of the old
-  location, including scheduled jobs, before removing it. Preserve unrelated
-  native settings; exercise affected consumers with their actual scheduler or
-  noninteractive environment, not just the newly working CLI. Do not restore a
-  plaintext credential to satisfy a legacy reader; migrate that reader. Inspect
-  credential metadata without printing token-bearing files. For an authorized
+  location, including scheduled jobs and generators, before removing it. For
+  shared defaults, resolve launcher/environment precedence and exercise each
+  affected entry path; a working wrapper can mask a broken direct invocation.
+  Preserve unrelated native settings; exercise affected consumers with their
+  actual scheduler or noninteractive environment, not just the newly working CLI.
+  Do not restore a plaintext credential to satisfy a legacy reader; migrate that
+  reader. Inspect credential metadata without printing token-bearing files. For an authorized
   rotation, preserve effective access through the owning product's workflow;
   catalog cleanup is not implicit scope-reduction authority. Check an affected
   consumer's real request after its running process loads the replacement;
