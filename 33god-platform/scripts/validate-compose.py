@@ -139,6 +139,14 @@ EXPECTED_CANDYSTORE_DAPRD_COMMAND = [
     "--log-level=info",
 ]
 
+# As Compose renders it: every $ doubled.
+EPHEMERAL_BROKER_COMMAND = """\
+for name in $$(grep -o 'password: $$[A-Z0-9_]*' /etc/nats/ephemeral.conf | cut -d '$$' -f 2); do
+  printenv "$$name" | grep -qxE '[A-Za-z][A-Za-z0-9]{31,}' || { echo "$$name must be 32 or more letters and digits, a letter first" >&2; exit 78; }
+done
+exec nats-server -c /etc/nats/ephemeral.conf -m 8222
+"""
+
 EXPECTED_HOLOCENE_ENVIRONMENT = {
     "NEXT_TELEMETRY_DISABLED",
     "HOLOCENE_API_INTERNAL_URL",
@@ -386,7 +394,7 @@ def validate_model(model_name: str, model: dict[str, Any], source_root: Path) ->
     if model_name == "ephemeral":
         broker = _service(model, "bloodbank-nats-ephemeral")
         require(broker.get("profiles") == ["ephemeral"], "bloodbank-nats-ephemeral must be opt-in")
-        require(broker.get("command", [""])[-1].endswith("\nexec nats-server -c /etc/nats/ephemeral.conf -m 8222\n"), "bloodbank-nats-ephemeral must run only its generated configuration, untraced")
+        require((broker.get("entrypoint"), broker.get("command")) == (["/bin/sh", "-c"], [EPHEMERAL_BROKER_COMMAND]), "bloodbank-nats-ephemeral must run only its generated configuration, untraced")
         require(_published_ports(broker) == {(4223, 4222, "")}, "bloodbank-nats-ephemeral must publish exactly 4223")
         require(
             broker.get("mem_limit") is not None and broker.get("mem_limit") == broker.get("memswap_limit"),

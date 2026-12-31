@@ -185,6 +185,8 @@ class ComposeSemanticValidationTests(unittest.TestCase):
         for service, change in (
             ("bloodbank-nats", lambda broker: broker["command"].append("-DV")),
             ("bloodbank-nats-ephemeral", lambda broker: broker["command"].append("nats-server -V")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.update(command=["nats-server -c /etc/nats/ephemeral.conf -V\n" + broker["command"][0]])),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.update(entrypoint=["/bin/sh", "-xc"])),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("memswap_limit")),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("ulimits")),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("profiles")),
