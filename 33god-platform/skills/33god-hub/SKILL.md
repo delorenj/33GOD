@@ -28,6 +28,7 @@ changelog, skill routing, and backfill coordination.
 | Ticket lifecycle: slots, dispatch, triage and review turns, orphan release | Krebs (`krebs tick`) |
 | Prodding idle agent sessions forward while the operator is away (one Candybar-clocked crank per session) | Crank (`pj crank`) via the [crank sub-skill](subskills/crank/SUBSKILL.md) |
 | Authenticated Plane CLI and provider operations | Pilot (`px`) |
+| Storing, listing and showing artifacts across repos: who owns what, allowed direct writers | Artifacts hub (`artifacts/`) via the [artifacts sub-skill](subskills/artifacts/SUBSKILL.md) |
 | Long-running agents, profiles, fleet defaults | Hermes Fleet |
 | Skill packs and agent capability distribution | Skillex |
 | Which skill hub a component owns, its sub-skills, what it loads, and its lint health | `skillex graph` (all hubs; `--html` page) joined to the Atlas by `python3 33god-platform/scripts/atlas.py hubs --publish` (Hubs tab) |
@@ -77,6 +78,7 @@ never auto-listed). Read the one that matches, then come back.
 |---|---|
 | Operational incident history, source-linked authoring, resolution, recurrence or sanitized reports | [subskills/incidents/SUBSKILL.md](subskills/incidents/SUBSKILL.md) |
 | Crank: turning it on or off, "is the crank alive?", `⚠ crank stalled`, a pane poked wrongly or never, crank.lua / Redis / prompt segment, the retired tab-keyed beat | [subskills/crank/SUBSKILL.md](subskills/crank/SUBSKILL.md) |
+| The artifact system as a whole: which repo owns a part, whether a script may write storage directly, gallery and report disagreeing (to publish something, load `artifacts` instead) | [subskills/artifacts/SUBSKILL.md](subskills/artifacts/SUBSKILL.md) |
 | Starting non-trivial work in any 33GOD repo, two agents might share a checkout, or auditing stale worktrees (where they live, rebasing, land-or-delete) | [subskills/worktrees/SUBSKILL.md](subskills/worktrees/SUBSKILL.md) |
 | Adding or changing a 33GOD slash command, menu or pane in an agent CLI (Claude Code, Codex, OpenCode), e.g. `/identity`; one `33god` plugin per CLI under `33god-platform/agent-cli/` | [subskills/agent-cli-extensions/SUBSKILL.md](subskills/agent-cli-extensions/SUBSKILL.md) |
 | The Factory: placing a component on the 3D floor, its Atlas link, building or polishing a component's 3D asset and animation, the nightly factory-forge (a hub sub-skill with its own children; self-evolving) | [subskills/the-factory/SUBSKILL.md](subskills/the-factory/SUBSKILL.md) |

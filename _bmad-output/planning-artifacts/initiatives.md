@@ -1454,34 +1454,40 @@ open work. One list answers what artifacts exist. Every human-readable report go
 direct write to object storage is a named exception. Belsky level: every producer and reader of artifacts in 33GOD, not
 only the service that stores them.
 
-**Status (2026-12-31):** plan proposed, [Artifacts hub plan](artifacts-hub/PLAN.md). The repo, board and new child
-tickets do not exist yet. The artifact services stay in bloodbank; moving them is a later, separate decision, and their
-code is left alone until the I-16 live gate passes.
+**Status (2026-12-31):** in progress. [Artifacts hub plan](artifacts-hub/PLAN.md) approved. The hub repo and its board
+(ARTIF) exist, and every delegation below is on its owner's board. The artifact services stay in bloodbank; moving them
+is a later, separate decision, and their code is left alone until the I-16 live gate passes.
 
 **Owner:** `33god`. Each child plans its own stories.
 
 ```yaml
 owner_project: 33god
-project_home: artifacts (new hub repo, creation pending)
+project_home: artifacts (delorenj/artifacts, board ARTIF; tracking ticket ARTIF-1)
 delegations:
   - owner_project: candystore
     request: artifact.catalog read model over published and deleted facts, with contract and live probe
-    ticket_ref: pending
+    ticket_ref: CANDYS-112
   - owner_project: holocene
-    request: gallery lists from the catalog once it agrees with storage for 7 days; declare holocene-auto as transport
-    ticket_ref: pending
+    request: gallery lists from the catalog once it agrees with storage for 7 days
+    ticket_ref: HOLOC-157
   - owner_project: bloodbank
     request: artifact.write and artifact.identity contracts and probes; the writer inventory catches undeclared writers; private-input refusal
-    ticket_ref: pending (deferred DW-43, DW-54)
+    ticket_ref: BB-121, BB-122, BB-123 (deferred DW-43, DW-54)
   - owner_project: skillex
     request: Dev Journal published through publish.py; retire web-artifacts-builder and html-artifact-delivery; gzip type
-    ticket_ref: SKRILL-54, SKRILL-60, SKRILL-53; the rest pending
+    ticket_ref: SKRILL-84, SKRILL-85, SKRILL-54, SKRILL-60
   - owner_project: candybar
     request: Candybar evaluations published through publish.py
-    ticket_ref: pending
+    ticket_ref: CAND-66
+  - owner_project: infra
+    request: memory report published through publish.py; the 06:30 copy job retired
+    ticket_ref: INFR-283
   - owner_project: monitoring
     request: Redis liveness alert
-    ticket_ref: BB-92 (to move)
+    ticket_ref: MONI-12
+  - owner_project: 33god
+    request: ship board's next update published normally
+    ticket_ref: 33GOD-234
 depends_on: [I-16]
 related_initiatives: [I-9]
 ```

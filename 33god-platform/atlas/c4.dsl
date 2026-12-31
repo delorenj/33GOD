@@ -57,6 +57,8 @@ workspace "33GOD" "One map of every component (I-12)" {
         }
         c_artifact_vault_projector = container "artifact-vault-projector" "Writes captured agent artifacts into the operator's notes vault, organized by project and date." "python" {
         }
+        c_artifacts = container "Artifacts" "The map of the whole artifact system, naming each part, its owner, its contract and what is still open." "markdown" {
+        }
         c_hermes_fleet = container "Hermes Fleet" "The set of AI agents (project managers, directors, specialists) that do the platform's work." "python, hermes-agent" {
           c_agents_registry = component "Agents registry" "A file listing every agent, its role and where it works." "yaml"
           c_hermes_bloodbank_plugin = component "Hermes Bloodbank platform plugin" "Lets the gateway receive work orders from the bus and start agent turns." "python, nats"

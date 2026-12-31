@@ -47,6 +47,9 @@ schema = 1
 "dispatch"         = { owner = "krebs", state = "owned", interface = "krebs tick: Plane lane -> bloodbank.cmd.agent.invocation.start", note = "WIP/capacity, sequencing, routing to PMs; the one dispatcher. The DeLoNET Director scheduler was retired 2026-12-03 (I-15); no second dispatcher" }
 "crank.ledger"     = { owner = "crank", state = "owned", interface = "crank history|goals|flags|periods|stats [--json] (pj crank wraps them); crank period open|close", note = "Postgres db crank: project on/off periods, goals, fires, red flags; prompt text stays in Candystore, rows hold its event ids (2026-12-29)" }
 "crank.binding"    = { owner = "crank", state = "owned", interface = "crank attach|detach|reap|reclock|sessions|fire [--json] (pj crank wraps them); Candybar rows tagged crank-session", note = "keyed by agent session (cli + session id + pid/start); pane is location only; ends with the session (2026-11-18, PJAN-214)" }
+"artifact.write"   = { owner = "bloodbank", state = "owned", interface = "bloodbank.cmd.project.artifact.create|delete; client publish.py", note = "the artifact service is the only storage writer; allowed exceptions in delorenj/artifacts docs/exceptions.md. Contract and probe: BB-121 (I-21)" }
+"artifact.identity" = { owner = "bloodbank", state = "owned", interface = "artifact_id (the place) and manifest_sha256 (the bytes) on bloodbank.project.artifact.published", note = "contract and probe: BB-121 (I-21)" }
+"artifact.catalog" = { owner = "candystore", state = "approved", provisional = "holocene: apps/api/src/artifacts.ts (lists storage)", note = "one list from the published and deleted facts, CANDYS-112; Holocene switches in HOLOC-157 (I-21)" }
 "operator.seat"    = { owner = "earshot", state = "owned", interface = "earshot seat --json; GET 127.0.0.1:8687/seat; statekit lib earshot_seat_fenced (earshot:seat*); bloodbank.audio.earshot.routed", note = "the operator's one activeSeat (mode/machine); anything that speaks to Jarad routes through `earshot say --seat auto`, never its own device pick (I-17, 2026-12-18)" }
 "notification.sound" = { owner = "earshot", state = "approved" }
 "visual.evidence"  = { owner = "open-capture", state = "owned", interface = "open-capture assess-pr --json; oc-evidence --publish --json", note = "headless capture of a user-visible change for a ticket handback (Krebs spec 2.10.0, skill krebs/skills/ticket-capture); publishing stays with the artifacts skill (33GOD-182)" }
@@ -66,6 +69,18 @@ today = ["crank (submodule: session bindings, policy, engine, crank agent prompt
 requires = ["agent.state", "agent.session", "pane.topology", "pane.input", "project.identity", "agent.job", "clock"]
 platforms = ["linux"]
 initiatives = ["I-8", "I-9"]
+
+[feature.artifacts]
+summary = "Every artifact goes in through one command and comes out on one list: writer, client, sinks, gallery, checks (I-16, I-21)"
+repo = "delorenj/artifacts"   # thin hub: map, contracts, exceptions, cross-owner checks; services stay in bloodbank
+status = "formal"
+today = ["artifacts (submodule: who owns what, allowed direct writers, cross-owner checks; no service code)",
+         "bloodbank services/artifact-service, artifact-sidecar, artifact-vault-projector, schemas, ops/live parity and live gate",
+         "skillex all-skills/artifacts (publish.py, video.py), artifact-service, delonet-daily-report",
+         "holocene apps/api/src/artifacts.ts (gallery, lists storage) and reviews", "~/docker MinIO users and policies",
+         "monitoring artifact-parity rules", "candybar artifact-parity, artifact-live-gate"]
+requires = ["artifact.write", "artifact.identity", "artifact.catalog", "project.identity", "agent.hooks", "clock"]
+initiatives = ["I-9", "I-16", "I-21"]
 
 # --- Candidates: assess cross-repo maintenance cost before promotion ------------
 
@@ -186,14 +201,3 @@ today = ["candybar src/candybar/project.py (.candybars/*.candybar.toml, .candyba
          "forever-ago .emma.toml (design: docs/EMMA-DESIGN.md)"]
 requires = ["project.identity"]
 initiatives = ["I-9"]
-
-[candidate.artifacts]
-summary = "Every artifact goes in through one command and comes out on one list: writer, client, sinks, gallery, checks (I-16, I-21)"
-repo = "delorenj/artifacts"                # proposed thin hub, not created; services stay in bloodbank
-status = "scattered"
-today = ["bloodbank services/artifact-service, artifact-sidecar, artifact-vault-projector, schemas, ops/live parity and live gate",
-         "skillex all-skills/artifacts (publish.py, video.py), artifact-service, delonet-daily-report",
-         "holocene apps/api/src/artifacts.ts (gallery, lists storage) and reviews", "~/docker MinIO users and policies",
-         "monitoring artifact-parity rules", "candybar artifact-parity, artifact-live-gate"]
-requires = ["project.identity", "agent.hooks", "clock"]
-initiatives = ["I-9", "I-16", "I-21"]

@@ -38,3 +38,6 @@
 [submodule "crank"]
 	path = crank
 	url = git@github.com:delorenj/crank.git
+[submodule "artifacts"]
+	path = artifacts
+	url = git@github.com:delorenj/artifacts.git

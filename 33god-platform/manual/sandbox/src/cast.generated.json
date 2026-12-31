@@ -1,7 +1,7 @@
 {
   "format": "33god.factory-cast",
   "version": 1,
-  "digest": "83458d006a77a30d32ab642ec6e6c246f3fb5315fd088a10824b3a299138b2a3",
+  "digest": "907372d28fd43ddb22dfdab3bcf0d689662db41109ec435288a60beb539bc18f",
   "components": {
     "aai-gateway": {
       "name": "AutomaticAI LLM gateway",
@@ -96,6 +96,16 @@
       "aliases": [
         "vault-projector"
       ]
+    },
+    "artifacts": {
+      "name": "Artifacts",
+      "summary": "The map of the whole artifact system, naming each part, its owner, its contract and what is still open.",
+      "domain": "G3",
+      "first_party": true,
+      "status": "partial",
+      "station": null,
+      "near": "archive",
+      "aliases": []
     },
     "asm": {
       "name": "Agent State Machine",

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "a8e25d4d92a9b47667ee3f8d5652382bc90b976990ecd8acf39b6b0665a682d7",
+  "registry_digest": "1258b4493ad21001da557027e28342f60d1092899eef93a04e5df784f7334d89",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -273,6 +273,23 @@
         "python"
       ],
       "runtime": "systemd user unit bloodbank-artifact-vault-projector.service",
+      "public_card": {}
+    },
+    {
+      "id": "artifacts",
+      "name": "Artifacts",
+      "kind": "feature",
+      "first_party": true,
+      "domain": "G3",
+      "level": "container",
+      "parent": "",
+      "status": "partial",
+      "summary": "The map of the whole artifact system, naming each part, its owner, its contract and what is still open.",
+      "role_in_system": "Keeps one door in and one list out. It lists every part and owner, the few allowed direct writers, and the checks that span owners.",
+      "tech": [
+        "markdown"
+      ],
+      "runtime": "Nothing runs from this repo. The service, sidecar and vault projector run from bloodbank, the clients from skillex, the gallery from Holocene",
       "public_card": {}
     },
     {
@@ -3852,8 +3869,8 @@
     }
   ],
   "counts": {
-    "components": 104,
-    "first_party": 84,
+    "components": 105,
+    "first_party": 85,
     "external": 20,
     "live": 91,
     "edges": 312

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "a8e25d4d92a9b47667ee3f8d5652382bc90b976990ecd8acf39b6b0665a682d7",
+  "registry_digest": "1258b4493ad21001da557027e28342f60d1092899eef93a04e5df784f7334d89",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -242,6 +242,21 @@
       "summary": "Writes captured agent artifacts into the operator's notes vault, organized by project and date.",
       "tech": [
         "python"
+      ],
+      "public_card": {}
+    },
+    {
+      "id": "artifacts",
+      "name": "Artifacts",
+      "kind": "feature",
+      "first_party": true,
+      "domain": "G3",
+      "level": "container",
+      "parent": "",
+      "status": "partial",
+      "summary": "The map of the whole artifact system, naming each part, its owner, its contract and what is still open.",
+      "tech": [
+        "markdown"
       ],
       "public_card": {}
     },

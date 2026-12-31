@@ -1,0 +1,34 @@
+# Atlas record (I-12) for I-21, the artifacts hub. `partial` until every check in artifacts/docs/acceptance.md passes.
+id: artifacts
+name: Artifacts
+role: feature
+repo: ../artifacts
+description: The map of the whole artifact system, naming each part, its owner, its contract and what is still open.
+changelog:
+  topics:
+  - g3
+  - feature
+kind: feature
+first_party: true
+domain: G3
+c4:
+  level: container
+  parent: ''
+status: partial
+summary: The map of the whole artifact system, naming each part, its owner, its contract and what is still open.
+role_in_system: Keeps one door in and one list out. It lists every part and owner, the few allowed direct writers, and
+  the checks that span owners.
+tech:
+- markdown
+runtime: Nothing runs from this repo. The service, sidecar and vault projector run from bloodbank, the clients from
+  skillex, the gallery from Holocene
+relations: []
+evidence:
+- artifacts/README.md
+- artifacts/docs/exceptions.md
+- artifacts/docs/acceptance.md
+confidence: high
+notes: Board ARTIF. Plan at _bmad-output/planning-artifacts/artifacts-hub/PLAN.md. Moving the services here is a separate,
+  later decision.
+factory:
+  near: archive

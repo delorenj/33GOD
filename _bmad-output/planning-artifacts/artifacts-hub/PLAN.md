@@ -2,7 +2,7 @@
 
 Neighbouring level (`belsky-doctrine`): every producer and every reader of artifacts in 33GOD, not only the bloodbank service that stores them.
 
-Status: proposed, 2026-12-31. Initiative [I-21](../initiatives.md). The repo, its board and the new tickets below do not exist yet. Rows marked done were done on 2026-12-31.
+Status: approved 2026-12-31; wave 1 done the same day except A7 and A12 to A15, which are on their owners' boards. Initiative [I-21](../initiatives.md). Hub: [delorenj/artifacts](https://github.com/delorenj/artifacts), board ARTIF.
 
 ## 1. Outcome
 
@@ -19,11 +19,11 @@ When this is finished:
 
 | # | Decision | Why |
 |---|---|---|
-| D1 | The hub is `delorenj/artifacts`, private, mounted at `33GOD/artifacts` | Named for the feature, not for one service in it. The name is free on GitHub. |
+| D1 | The hub is `delorenj/artifacts`, private, mounted at `33GOD/artifacts` | Named for the feature, not for one service in it. |
 | D2 | The hub starts thin: map, contracts index, cross-owner acceptance checks, BMAD, a Plane board. No code moves in | I-9 rule F1: a hub binds parts and leaves them with their owners. Crank started from a repo of the same shape. |
 | D3 | The three services stay in bloodbank until the go-live gate has passed. Moving them is a separate decision (section 6) | A miss during the 7-day soak resets it. All three import `services/agent-hooks/core` and the schemas. |
 | D4 | Three shared building blocks get one owner each (section 3) | I-9: one owner per atom. |
-| D5 | `feature.toml` waits for `pj feature check` | Nothing reads it yet. Crank is listed as `formal` on the same interim terms, although the catalog's definition asks for the file. |
+| D5 | `feature.toml` waits for `pj feature check` | Nothing reads it yet. Like crank, this feature is listed as `formal` without it for now. |
 | D6 | No new service, store, scheduler or publisher | Everything needed exists; the gap is ownership and one read model. |
 
 ## 3. Owners
@@ -32,7 +32,7 @@ When this is finished:
 |---|---|---|---|
 | `artifact.write` | bloodbank, `services/artifact-service` | `bloodbank.cmd.project.artifact.create` and `.delete`; client `publish.py` | owned |
 | `artifact.identity` | bloodbank contract | `artifact_id` for the location, `manifest_sha256` for the bytes, on the published fact | owned |
-| `artifact.catalog` | Candystore, a read model over the published and deleted facts | to build. Today readers use the generic `/events` API or query Postgres directly | proposed; provisional provider is Holocene `apps/api/src/artifacts.ts`, which lists storage |
+| `artifact.catalog` | Candystore, a read model over the published and deleted facts | to build. Today readers use the generic `/events` API or query Postgres directly | approved, CANDYS-112; provisional provider is Holocene `apps/api/src/artifacts.ts`, which lists storage |
 
 Each owner writes its atom's contract and a live probe in its own repo (`contracts/atoms/`, as the I-9 design asks) and links it from its Atlas record. An atom is not `owned` until its probe passes; the first two are listed as owned because their code already runs.
 
@@ -57,8 +57,12 @@ Holocene review revisions keep their own hash. A revision is a preserved review 
 | Daily report skipped "malformed" artifacts (INFR-231) | They were private and shared artifacts, which carry no link by contract. The count of such facts equals the skip count on all nine archived reports checked. Now counted as "links withheld by design" (skills `8c9468e`) |
 | Daily report merged artifacts that share a name | Now keyed by `artifact_id`. This had happened six times, counted by calendar day, since the facts began |
 | HOLOC-129 live check | Works in the signed-in gallery; controls and links also pass at phone width in a headless copy. The preserved-revision check is left with the Holocene PM |
-| Hub token in a public repo (DW-36) | Rotated, 451 hub pages rewritten, old links answer 404. Git history not rewritten: 190 main commits, 9 branches and 26 commits pinned by 33GOD would change, and the leaked value opens nothing |
+| Hub token in a public repo (DW-36) | Rotated, 451 hub pages rewritten, old links answer 404. Git history stays as it is, by Jarad's decision: the leaked value opens nothing |
 | Three old refusal records | Deleted |
+| Interactive artifacts (A11): HOLOC-129, SKRILL-75, 33GOD-192 | All closed. The example works signed in, and its preserved copy matches what was published |
+| Voice files in `holocene-auto` (A5) | Listed as an exception: messages, not artifacts |
+| SKRILL-53 (A10) | Closed. The service already sends the event; a bus outage now gives `pending` |
+| BB-53 (A18) | The artifact line is ticked off on the ticket. The rest is not artifact work |
 | Parity after the rotation | All six legs at zero, 13:43 UTC |
 
 ### Open
@@ -66,23 +70,19 @@ Holocene review revisions keep their own hash. A revision is a preserved review 
 | # | Item | Owner | Ticket | Done when | Wave |
 |---|---|---|---|---|---|
 | A1 | Go-live gate: 7 clean days on six legs | bloodbank | I-16 | Atlas record says `live`. Earliest run is 2027-01-07 09:40 EST. A3 does not hold it back: I-16 covers `projects`, `share`, the private bucket and R2, never `daily-reports` | 0 |
-| A2 | Separate lists. The gallery and hub pages list storage. The daily report, vault projector, parity check, incident tool and pushback tool read facts, some straight from Postgres | Candystore, then Holocene | new | Section 5 | 2, 3 |
-| A3 | Dev Journal, memory report, token report and Candybar evaluations are written with `mc cp` to a separate `daily-reports` bucket, outside the door. A 06:30 job mirrors a folder there too | skillex, Candybar | new, one each | Each human-readable report is published with `publish.py` and appears in the gallery. The JSON feeds under `token-cost/` stay as a declared exception | 2 |
-| A4 | Ship board writes straight to `projects` with a key limited to its own prefix. Last write 2026-12-05 | 33god-platform | new | Listed as an exception. Its next update publishes normally and the old address points to the new one | 2 |
-| A5 | Holocene voice files go to `holocene-auto` | Holocene | new | Listed as an exception: message transport, not artifacts | 1 |
-| A6 | The writer inventory only finds the credential names it already knows | bloodbank | new | It also reports any tracked `mc cp`, `put_object` or S3 PUT that is not on the exceptions list. A planted one fails it | 2 |
-| A7 | `web-artifacts-builder` still teaches claude.ai artifacts; `html-artifact-delivery` is superseded. Both remain in the catalog, neither is installed globally | skillex | new | Both retired through `skillex`, with no live references | 1 |
+| A2 | Separate lists. The gallery and hub pages list storage. The daily report, vault projector, parity check, incident tool and pushback tool read facts, some straight from Postgres | Candystore, then Holocene | CANDYS-112, HOLOC-157 | Section 5 | 2, 3 |
+| A3 | Dev Journal, memory report, token report and Candybar evaluations are written with `mc cp` to a separate `daily-reports` bucket, outside the door. A 06:30 infra script copies a folder there too | skillex, Candybar, infra | SKRILL-84, CAND-66, INFR-283 | Each human-readable report is published with `publish.py` and appears in the gallery. The JSON feeds under `token-cost/` stay as a declared exception | 2 |
+| A4 | Ship board writes straight to `projects` with a key limited to its own prefix. Last write 2026-12-05 | 33god-platform | 33GOD-234 | Listed as an exception (done). Its next update publishes normally and the old address points to the new one | 2 |
+| A6 | The writer inventory only finds the credential names it already knows | bloodbank | BB-122 | It also reports any tracked `mc cp`, `put_object` or S3 PUT that is not on the exceptions list. A planted one fails it | 2 |
+| A7 | `web-artifacts-builder` still teaches claude.ai artifacts; `html-artifact-delivery` is superseded. Both remain in the catalog, neither is installed globally | skillex | SKRILL-85 | Both removed from the catalog, with no live references. Skillex has no retire command, so the ticket records the steps | 1 |
 | A8 | `.json.gz` files are served as plain JSON. Confirmed still true | skillex | SKRILL-54 | Served as `application/gzip` | 2 |
-| A9 | A file marked private can still be published | bloodbank (content rules live only in the service) | SKRILL-60, plus a bloodbank ticket | Refused before any write, with a clear message | 2, after A1 |
-| A10 | SKRILL-53 asks for a publish event that the service now sends | skillex | SKRILL-53 | Its remaining criteria are checked against I-16, the changed failure behaviour is noted on the ticket (a bus outage now gives `pending`, not a finished upload with a failed event), then it closes | 1 |
-| A11 | Interactive artifacts: authoring path and preserved revision | skillex, Holocene | SKRILL-75, HOLOC-129, 33GOD-192 | All three closed | 1 |
+| A9 | A file marked private can still be published | bloodbank (content rules live only in the service) | BB-123, SKRILL-60 | Refused before any write, with a clear message | 2, after A1 |
 | A12 | Dev Journal recovery | skillex | SKRILL-74 | Already in progress. A3 lands after it, since both change delivery | 1 |
-| A13 | Redis on 6379 was down 18 hours and nobody was told. Prometheus has no Redis series. The artifact services do not use it; it came out of the same work | monitoring | BB-92 (DW-59); see INFR-232 | A `redis_up` alert reaches the operator in a test with a throwaway Redis | 1 |
-| A14 | `px` says a relation was replaced but the old one stays | pilot | PX-63, 49, 66, 67, 68: same symptom, one cause not established | Reproduced once, then fixed; true duplicates closed. Then HOLOC-129 can be linked to SKRILL-75 | 1 |
+| A13 | Redis on 6379 was down 18 hours and nobody was told. Prometheus has no Redis series. The artifact services do not use it; it came out of the same work | monitoring | MONI-12; incident BB-92 (DW-59), see INFR-232 | A `redis_up` alert reaches the operator in a test with a throwaway Redis | 1 |
+| A14 | `px` says a relation was replaced but the old one stays | pilot | PX-63, 49, 66, 67, 68: same symptom, one cause not established | Reproduced once, then fixed; true duplicates closed | 1 |
 | A15 | tiny-chungus may still hold an old storage key | bloodbank | DW-43 | Its `mc` config is read and cleaned when it is next online | 1 |
 | A16 | Dead entries in the writer inventory | bloodbank | DW-54 | Pruned | after A1 |
 | A17 | Nine shared-artifact facts from before 2026-12-04 use an old id formula | none | DW-1 | Accepted as they are. The catalog must read them without failing | 2 |
-| A18 | BB-53 is open and waiting for input, though its artifact part has shipped | bloodbank | BB-53 | The artifact line is ticked off; the rest is not artifact work | 1 |
 
 ## 5. One list (A2)
 
@@ -113,7 +113,7 @@ What a move costs: three services (about 25,000 tracked lines without their test
 | Wave | Work | Can start |
 |---|---|---|
 | 0 | Leave the artifact services' code alone while they soak. Reads, docs and other repos are fine | now |
-| 1 | Create the hub: repo, `pj` registration, board, BMAD, submodule, Atlas record, hub sub-skill, exceptions list. File the new tickets on their owners' boards, including one per atom contract, and record their refs in I-21. Do A5, A7, A10 to A15 and A18 | on approval |
+| 1 | Create the hub: repo, `pj` registration, board, BMAD, submodule, Atlas record, hub sub-skill, exceptions list. File the new tickets on their owners' boards, including one per atom contract, and record their refs in I-21. Do A5, A7, A10 to A15 and A18. Contracts and probes for the first two atoms: BB-121 | started 2026-12-31 |
 | 2 | A3, A4, A6, A8 and A9; catalog build and comparison | A3 after SKRILL-74; A9 after A1; the rest after wave 1 |
 | 3 | Readers switch to the catalog | after 7 days of agreement |
 | 4 | Decide on section 6 | when its three conditions hold |
