@@ -20,9 +20,6 @@ dead-lettered every report (reason=malformed).
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
 import uuid
 from datetime import datetime, timezone
 
@@ -72,29 +69,14 @@ def annotation_event_id(source_event_id: str) -> str:
 
 
 def _attribution(source_event: dict, cwd: str | None) -> dict[str, str]:
-    """Copy source attribution; for legacy events use the shared resolver if mounted.
+    """Copy the source's frozen attribution; legacy source has no reliable one.
 
-    The container's cwd is never evidence about the source agent. An explicit
-    service fallback keeps annotation available when the optional mount is absent.
+    Do not consult mutable registry state: redelivery uses a deterministic event
+    ID, so re-resolution would assign different attribution to the same fact.
     """
     value, kind = source_event.get("project"), source_event.get("project_kind")
     if isinstance(value, str) and value and kind in {"project", "domain", "agent", "directory", "service"}:
         return {"project": value, "project_kind": kind}
-    hooks = os.environ.get("BLOODBANK_ATTRIBUTION_HOOKS")
-    if hooks:
-        try:
-            result = subprocess.run(
-                ["python3", "-m", "core.attribution"],
-                input=json.dumps({"cwd": cwd, "service": SERVICE_NAME}),
-                text=True, capture_output=True, timeout=1, check=True,
-                env={**os.environ, "PYTHONPATH": hooks},
-            )
-            pair = json.loads(result.stdout)
-            value, kind = pair.get("project"), pair.get("project_kind")
-            if isinstance(value, str) and value and kind in {"project", "domain", "agent", "directory", "service"}:
-                return {"project": value, "project_kind": kind}
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
     return {"project": SERVICE_NAME, "project_kind": "service"}
 
 
