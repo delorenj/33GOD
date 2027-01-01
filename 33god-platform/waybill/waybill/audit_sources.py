@@ -924,34 +924,50 @@ def adapter_transcripts(ctx: Ctx, claude_root: Path = CLAUDE_PROJECTS, codex_roo
 
 # ---------------------------------------------------------------- 6. Hermes state.db vs the desks' events
 
-def read_hermes(root: Path, since: float, until: float) -> dict:
-    dbs = sorted(root.glob("*/state.db")) if root.is_dir() else []
+# the chat apps whose incoming messages the gateway plugin publishes as messaging.<app>.received (BB-50)
+HERMES_CHATS = ("google_chat", "slack", "teams", "telegram", "whatsapp")
+
+
+def read_hermes(root: Path, since: float, until: float, default_db: Path | None = None) -> dict:
+    """What Hermes itself recorded. Tool calls and chat messages are counted by their ids, not by rows: compacting a
+    session copies its rows, and a session's own tool_call_count starts again at zero."""
+    dbs = [(p.parent.name, p) for p in sorted(root.glob("*/state.db"))] if root.is_dir() else []
+    if default_db is not None and default_db.is_file():
+        dbs.append(("default", default_db))
     if not dbs:
         raise Skip("no Hermes profile state.db on this machine")
     s, u = since / 1000.0, until / 1000.0
     sess: list[tuple[str, str]] = []
-    tools = tg = 0
+    tools: set[tuple[str, str]] = set()
+    chats: set[str] = set()
     errors = 0
-    for p in dbs:
+    for profile, p in dbs:
         try:
             con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
             try:
                 sess += [(str(a), str(b or "unknown")) for a, b in con.execute(
                     "select id, source from sessions where started_at >= ? and started_at < ? and coalesce(message_count, 0) > 0", (s, u))]
-                for (tc,) in con.execute("select tool_calls from messages where timestamp >= ? and timestamp < ?"
-                                         " and tool_calls is not null and tool_calls not in ('', '[]', 'null')", (s, u)):
+                for mid, sid, tc in con.execute("select rowid, session_id, tool_calls from messages where timestamp >= ? and timestamp < ?"
+                                                " and tool_calls is not null and tool_calls not in ('', '[]', 'null')", (s, u)):
                     try:
                         v = json.loads(tc)
-                        tools += len(v) if isinstance(v, list) else 1
                     except (ValueError, TypeError):
-                        tools += 1
-                tg += con.execute("select count(*) from messages m join sessions x on x.id = m.session_id where x.source = 'telegram'"
-                                  " and m.role = 'user' and m.timestamp >= ? and m.timestamp < ?", (s, u)).fetchone()[0]
+                        v = None
+                    for i, c in enumerate(v if isinstance(v, list) else [v]):
+                        cid = (c.get("id") or c.get("call_id")) if isinstance(c, dict) else None
+                        tools.add((str(sid), str(cid or f"row-{mid}-{i}")))
+                marks = ", ".join("?" * len(HERMES_CHATS))
+                for chat, mid in con.execute(
+                        "select distinct x.chat_id, m.platform_message_id from messages m join sessions x on x.id = m.session_id"
+                        f" where x.source in ({marks}) and m.role = 'user' and m.platform_message_id is not null"
+                        " and m.timestamp >= ? and m.timestamp < ?", (*HERMES_CHATS, s, u)):
+                    if mid and not str(mid).startswith("["):       # '["completion", ...]': the gateway's own wake-up, nobody wrote it
+                        chats.add(f"{profile}:{chat}:{mid}")
             finally:
                 con.close()
         except sqlite3.Error:
             errors += 1
-    return {"profiles": len(dbs), "errors": errors, "sessions": sess, "tools": tools, "tg": tg}
+    return {"profiles": len(dbs), "errors": errors, "sessions": sess, "tools": tools, "chats": chats}
 
 
 HERMES_PRODUCERS = "(producer like 'hermes-agent:%' or producer = 'hermes')"
@@ -961,16 +977,16 @@ def read_hermes_archive(ctx: Ctx) -> dict:
     lo, hi = q(M.iso(ctx.since - HOUR)), q(M.iso(ctx.until + HOUR))
     s, u = q(M.iso(ctx.since)), q(M.iso(ctx.until))
     key = "coalesce(data->>'session_id', data->'payload'->>'session_id')"
+    near = f"time >= {lo}::timestamptz and time < {hi}::timestamptz and {HERMES_PRODUCERS}"
+    chat_types = ", ".join(q(f"bloodbank.messaging.{c}.received") for c in HERMES_CHATS)
     return ctx.archive.json(
         "select json_build_object("
-        f"'sessions', (select coalesce(json_agg(distinct k), '[]'::json) from (select {key} k from events where time >= {lo}::timestamptz"
-        f" and time < {hi}::timestamptz and {HERMES_PRODUCERS}) x where k is not null),"
-        f" 'started', (select coalesce(json_agg(distinct k), '[]'::json) from (select {key} k from events where type = 'bloodbank.agent.session.started'"
-        f" and time >= {lo}::timestamptz and time < {hi}::timestamptz and {HERMES_PRODUCERS}) x where k is not null),"
-        f" 'tools', (select count(*) from events where type = 'bloodbank.agent.tool.requested' and time >= {s}::timestamptz"
-        f" and time < {u}::timestamptz and {HERMES_PRODUCERS}),"
-        f" 'tg', (select count(*) from events where type = 'bloodbank.messaging.telegram.received' and time >= {s}::timestamptz"
-        f" and time < {u}::timestamptz),"
+        f"'sessions', (select coalesce(json_agg(distinct k), '[]'::json) from (select {key} k from events where {near}) x where k is not null),"
+        f" 'started', (select coalesce(json_agg(distinct k), '[]'::json) from (select {key} k from events"
+        f" where type = 'bloodbank.agent.session.started' and {near}) x where k is not null),"
+        f" 'tools', (select coalesce(json_agg(json_build_array(k, c)), '[]'::json) from (select distinct {key} k, data->>'tool_call_id' c"
+        f" from events where type = 'bloodbank.agent.tool.requested' and {near}) x where k is not null and c is not null),"
+        f" 'chats', (select coalesce(json_agg(distinct data->>'message_id'), '[]'::json) from events where type in ({chat_types}) and {near}),"
         f" 'turns', (select count(*) from events where type = 'bloodbank.conversation.turn.started' and time >= {s}::timestamptz"
         f" and time < {u}::timestamptz and {HERMES_PRODUCERS}));") or {}
 
@@ -984,27 +1000,28 @@ def classify_hermes(st: dict, ar: dict, public: bool = True) -> list[Row]:
         by_src[src][0] += 1
         by_src[src][1] += a in started
     srcs = ", ".join(f"{k} {v[1]}/{v[0]}" for k, v in sorted(by_src.items(), key=lambda kv: -kv[1][0]))
-    tools, arch_t = int(st["tools"]), int(ar.get("tools") or 0)
-    over = arch_t - tools
-    tv = "partial" if tools and arch_t > tools * 1.05 else verdict(tools, arch_t, tolerance=0.05)
+    tools, arch_t = set(st["tools"]), {(str(a), str(b)) for a, b in ar.get("tools") or []}
+    chats, arch_c = set(st["chats"]), set(ar.get("chats") or [])
     note = f"{st['profiles']} profile(s)" + (f", {st['errors']} unreadable" if st["errors"] else "")
-    msg = "inbound chat messages" if public else "Telegram user messages"
+    msg = "inbound chat messages" if public else "chat messages people sent a desk"
     return [
         Row("hermes", "Hermes sessions with messages -> any desk event", "hermes-fleet", len(ids), len(ids & anyev),
             verdict(len(ids), len(ids & anyev)), f"{note}; sessions started in the window", tickets=["BB-50"]),
         Row("hermes", "Hermes sessions -> session.started", "hermes-fleet", len(ids), len(ids & started),
             verdict(len(ids), len(ids & started)), f"by source (started/sessions): {srcs or 'none'}", tickets=["BB-50"]),
-        Row("hermes", "Hermes tool calls -> tool.requested", "hermes-fleet", tools, arch_t, tv,
-            f"assistant tool calls in state.db vs tool.requested from the desks: "
-            + (f"over-count +{over} ({over * 100 // max(1, tools)}%)" if over > 0 else f"{-over} short"), tickets=["BB-50"]),
-        Row("hermes", f"Hermes {msg} -> inbound message events", "hermes-fleet", int(st["tg"]), int(ar.get("tg") or 0),
-            verdict(int(st["tg"]), int(ar.get("tg") or 0)), f"{int(ar.get('turns') or 0)} desk turn.started events in the window",
+        Row("hermes", "Hermes tool calls -> tool.requested", "hermes-fleet", len(tools), len(tools & arch_t),
+            verdict(len(tools), len(tools & arch_t), tolerance=0.01),
+            f"matched by session and call id; {len(tools - arch_t)} call(s) in state.db have no event (up to 1% is accepted)",
+            tickets=["BB-50"]),
+        Row("hermes", f"Hermes {msg} -> inbound message events", "hermes-fleet", len(chats), len(chats & arch_c),
+            verdict(len(chats), len(chats & arch_c)),
+            f"matched by message id ({', '.join(HERMES_CHATS)}); {int(ar.get('turns') or 0)} desk turn.started events in the window",
             tickets=["BB-50"]),
     ]
 
 
 def adapter_hermes(ctx: Ctx, root: Path = HERMES_PROFILES) -> list[Row]:
-    return classify_hermes(read_hermes(root, ctx.since, ctx.until), read_hermes_archive(ctx), ctx.public)
+    return classify_hermes(read_hermes(root, ctx.since, ctx.until, root.parent / "state.db"), read_hermes_archive(ctx), ctx.public)
 
 
 # ---------------------------------------------------------------- 7. systemd --user timers, failures, crash loops

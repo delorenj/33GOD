@@ -351,6 +351,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_heartbeat_tick -> c_bb_nats "publishes-to" "bloodbank.evt.system.heartbeat.received via Dapr"
     c_hermes_bloodbank_plugin -> c_bb_nats "consumes-from" "bloodbank.cmd.agent.invocation.start / .invoke"
     c_hermes_bloodbank_plugin -> c_bb_nats "publishes-to" "bloodbank.evt.agent.invocation.* / conversation.turn.* lifecycle"
+    c_hermes_bloodbank_plugin -> c_bb_nats "publishes-to" "bloodbank.evt.messaging.{google_chat,slack,teams,telegram,whatsapp}.received (each chat message a person sends a bot; BB-50)"
     c_hermes_bloodbank_plugin -> c_agents_registry "reads" "extra.fleet_registry ~/.hermes/agents-registry.yaml"
     c_hermes_dashboard -> c_hermes_gw "reads" "per-profile gateway_state.json runtime status"
     c_hermes_fleet -> c_agents_registry "reads" "~/.hermes/agents-registry.yaml"

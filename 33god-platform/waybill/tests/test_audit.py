@@ -356,12 +356,13 @@ class TestTranscripts(unittest.TestCase):
 
 
 def hermes_db(path, sessions, messages):
+    """sessions: (id, source, started_at, message_count, chat_id); messages: (session_id, role, timestamp, tool_calls, platform_message_id)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
-    con.executescript("create table sessions (id text, source text, started_at real, message_count integer, tool_call_count integer);"
-                      "create table messages (session_id text, role text, timestamp real, tool_calls text);")
-    con.executemany("insert into sessions values (?, ?, ?, ?, 0)", sessions)
-    con.executemany("insert into messages values (?, ?, ?, ?)", messages)
+    con.executescript("create table sessions (id text, source text, started_at real, message_count integer, chat_id text);"
+                      "create table messages (session_id text, role text, timestamp real, tool_calls text, platform_message_id text);")
+    con.executemany("insert into sessions values (?, ?, ?, ?, ?)", sessions)
+    con.executemany("insert into messages values (?, ?, ?, ?, ?)", messages)
     con.commit()
     con.close()
 
@@ -369,23 +370,44 @@ def hermes_db(path, sessions, messages):
 class TestHermes(unittest.TestCase):
     def test_sessions_tools_and_inbound_messages(self):
         t = (SINCE + HOUR) / 1000.0
+        calls = lambda *ids: json.dumps([{"id": i} for i in ids])  # noqa: E731
         with tempfile.TemporaryDirectory() as d:
-            hermes_db(Path(d) / "desk-a" / "state.db", [("s1", "telegram", t, 4), ("s2", "cron", t, 2), ("s3", "cron", t, 0)],
-                      [("s1", "user", t, None), ("s1", "assistant", t, json.dumps([{"id": 1}, {"id": 2}])),
-                       ("s2", "assistant", t, json.dumps([{"id": 3}])), ("s2", "assistant", t - 10 * 86400, json.dumps([{"id": 4}]))])
-            st = A.read_hermes(Path(d), SINCE, UNTIL)
-        self.assertEqual((sorted(st["sessions"]), st["tools"], st["tg"]), ([("s1", "telegram"), ("s2", "cron")], 3, 1))
-        rows = {r.thing: r for r in A.classify_hermes(st, {"sessions": ["s1", "s2"], "started": ["s2"], "tools": 4, "tg": 0, "turns": 2})}
+            root = Path(d) / "profiles"
+            hermes_db(root / "desk-a" / "state.db",
+                      [("s1", "telegram", t, 4, "77"), ("s2", "cron", t, 2, None), ("s3", "cron", t, 0, None)],
+                      [("s1", "user", t, None, "501"), ("s1", "assistant", t, calls("c1", "c2"), None),
+                       ("s1", "user", t + 9, None, "501"), ("s1", "assistant", t + 9, calls("c1", "c2"), None),     # compaction copied both rows
+                       ("s1", "user", t + 10, None, "502"), ("s1", "user", t + 11, None, None),
+                       ("s1", "user", t + 12, None, '["completion", "deleg_1"]'),                       # nobody wrote this one
+                       ("s2", "user", t, None, "900"), ("s2", "assistant", t, calls("c1"), None),      # a cron turn; ids repeat across sessions
+                       ("s2", "assistant", t - 10 * 86400, calls("c4"), None)])
+            hermes_db(Path(d) / "state.db", [("s9", "oneshot", t, 1, None)], [("s9", "assistant", t, calls("c9"), None)])
+            st = A.read_hermes(root, SINCE, UNTIL, Path(d) / "state.db")
+        self.assertEqual(sorted(st["sessions"]), [("s1", "telegram"), ("s2", "cron"), ("s9", "oneshot")])
+        self.assertEqual(st["tools"], {("s1", "c1"), ("s1", "c2"), ("s2", "c1"), ("s9", "c9")})
+        self.assertEqual(st["chats"], {"desk-a:77:501", "desk-a:77:502"})
+        self.assertEqual(st["profiles"], 2)
+        ar = {"sessions": ["s1", "s2", "s9"], "started": ["s2", "s9"], "turns": 2, "chats": ["desk-a:77:501", "desk-b:1:1"],
+              "tools": [["s1", "c1"], ["s1", "c2"], ["s2", "c1"], ["review", "x1"], ["review", "x2"]]}
+        rows = {r.thing: r for r in A.classify_hermes(st, ar)}
         self.assertEqual(rows["Hermes sessions with messages -> any desk event"].verdict, "covered")
         ss = rows["Hermes sessions -> session.started"]
-        self.assertEqual((ss.expected, ss.archived, ss.verdict), (2, 1, "partial"))
+        self.assertEqual((ss.expected, ss.archived, ss.verdict), (3, 2, "partial"))
         self.assertIn("telegram 0/1", ss.evidence)
+        # calls of a session that keeps no transcript never make up for one that is missing
         tools = rows["Hermes tool calls -> tool.requested"]
-        self.assertEqual(tools.verdict, "partial")           # 4 published for 3 real calls: an over-count
-        self.assertIn("over-count +1", tools.evidence)
-        self.assertEqual(rows["Hermes inbound chat messages -> inbound message events"].verdict, "silent")
+        self.assertEqual((tools.expected, tools.archived, tools.verdict), (4, 3, "partial"))
+        chats = rows["Hermes inbound chat messages -> inbound message events"]
+        self.assertEqual((chats.expected, chats.archived, chats.verdict), (2, 1, "partial"))
         self.assertTrue(all(r.tickets == ["BB-50"] for r in rows.values()))
-        self.assertFalse(any("Telegram" in r.thing for r in rows.values()))
+
+    def test_one_tool_call_in_a_hundred_may_be_missing(self):
+        calls = {("s", str(i)) for i in range(200)}
+        tools = lambda n: next(r for r in A.classify_hermes(  # noqa: E731
+            {"sessions": [], "tools": calls, "chats": set(), "profiles": 1, "errors": 0},
+            {"tools": [list(c) for c in sorted(calls)[n:]]}) if "tool calls" in r.thing)
+        self.assertEqual([tools(n).verdict for n in (0, 2, 3)], ["covered", "covered", "partial"])
+        self.assertIn("2 call(s) in state.db have no event", tools(2).evidence)
 
     def test_no_profiles_is_a_skip(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(A.Skip):
