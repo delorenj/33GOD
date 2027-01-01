@@ -120,6 +120,7 @@ function holderOf(event) {
  * the turn: an outage, never an agent failure), and `outageIds` lists every invocation/command id on record
  * that ended that way (the attempt caps do not count them). A verdict that is live only because of
  * recent activity (rules 3 and 4) also carries busyUntil (ms): when that quiet window ends (for `krebs status`).
+ * An idle verdict whose newest turn an operator stopped carries cancelled {invocationId, at (ms), by}.
  */
 export function turnState({ correlated = [], mentions = [], sent = [], key, nowMs }) {
   const invocations = new Map(); // invocation id -> {queued, started, ended, detached, reason, sender}
@@ -146,7 +147,7 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     const data = asObject(e.data);
     const id = data.invocation_id || data.command_id || e.id;
     if (e.type === QUEUED || e.type === STARTED || ENDED.has(e.type) || e.type === DETACHED) {
-      const inv = invocations.get(id) ?? { queued: null, started: null, ended: null, detached: null, reason: null, sender: null, cancelledBy: null };
+      const inv = invocations.get(id) ?? { queued: null, started: null, ended: null, detached: null, reason: null, sender: null, cancelled: null };
       inv.reason ??= asObject(data.context).reason ?? null;
       inv.sender ??= data.command_service ?? asObject(data.context).dispatcher ?? null;
       if (e.type === QUEUED) inv.queued = Math.max(inv.queued ?? 0, t);
@@ -163,7 +164,8 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
       }
       // Record the cancelled_by operator when we see a failed turn with error_code=cancelled_by_operator
       if (e.type === "bloodbank.agent.invocation.failed" && cancelledOperatorEvent(data)) {
-        inv.cancelledBy = asObject(data.context).cancelled_by || null;
+        const by = data.cancelled_by; // the cancel command's actor: {type, agent_id, ...} or null
+        inv.cancelled = { invocationId: id, at: t, by: (typeof by === "string" ? by : asObject(by).agent_id) || null };
       }
       invocations.set(id, inv);
     }
@@ -222,13 +224,10 @@ export function turnState({ correlated = [], mentions = [], sent = [], key, nowM
     : invocations.size
       ? "its only turn on record never ended and is past the open-turn limit"
       : "no agent turn on it in the last 7 days";
-  // For cancelled_by_operator, we want the fact itself to influence park decision, so return live=false (idle)
-  // but with additional context indicating it was cancelled (this is used by orphan sweep)
-  const cancelledBy = Array.from(invocations.values())
-    .filter((inv) => inv.cancelledBy)
-    .map((inv) => ({ invocationId: inv.started ?? inv.queued ?? inv.ended, cancelledBy: inv.cancelledBy }))
-    .sort((a, b) => (b.invocationId ?? 0) - (a.invocationId ?? 0))[0];
-  return { live: false, why, lastEnd: end, ...outage, cancelledBy };
+  // An operator's stop counts only while it is the newest turn on the ticket: a later turn supersedes it.
+  const begun = (inv) => inv.started ?? inv.queued ?? inv.ended ?? 0;
+  const newest = [...invocations.values()].reduce((a, b) => (a && begun(a) >= begun(b) ? a : b), null);
+  return { live: false, why, lastEnd: end, ...outage, ...(newest?.cancelled ? { cancelled: newest.cancelled } : {}) };
 }
 
 /** Candystore's read API (GET /events), with a per-request timeout. */

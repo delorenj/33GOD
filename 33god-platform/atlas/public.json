@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "8724d03601fff7e9695b28fe5ac8cc9f4c36f84734d46e1c691f2d4bf70a1c7d",
+  "registry_digest": "ff32822206f203b524f6ec66835c56d831c2427fd7620d6bcb04288a5731188b",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2772,6 +2772,11 @@
       "from": "krebs",
       "to": "bb-nats",
       "kind": "consumes-from"
+    },
+    {
+      "from": "krebs",
+      "to": "bb-nats",
+      "kind": "publishes-to"
     },
     {
       "from": "krebs",

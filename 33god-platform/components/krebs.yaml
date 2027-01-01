@@ -44,6 +44,10 @@ relations:
   kind: publishes-to
   via: bloodbank.cmd.agent.invocation.start
   evidence: krebs/tick/run.mjs
+- to: bb-nats
+  kind: publishes-to
+  via: bloodbank.evt.krebs.tick.completed, bloodbank.evt.krebs.decision.recorded
+  evidence: krebs/tick/events.mjs
 - to: plane
   kind: reads
   via: Plane REST

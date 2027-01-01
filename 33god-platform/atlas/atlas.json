@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "8724d03601fff7e9695b28fe5ac8cc9f4c36f84734d46e1c691f2d4bf70a1c7d",
+  "registry_digest": "ff32822206f203b524f6ec66835c56d831c2427fd7620d6bcb04288a5731188b",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -3203,6 +3203,12 @@
     },
     {
       "from": "krebs",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "bloodbank.evt.krebs.tick.completed, bloodbank.evt.krebs.decision.recorded"
+    },
+    {
+      "from": "krebs",
       "to": "plane",
       "kind": "reads",
       "via": "Plane REST"
@@ -3891,6 +3897,6 @@
     "first_party": 85,
     "external": 20,
     "live": 91,
-    "edges": 315
+    "edges": 316
   }
 }

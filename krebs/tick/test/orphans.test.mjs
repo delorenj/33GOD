@@ -567,3 +567,44 @@ test("turnState: a turn that failed after it ran still holds the quiet window", 
   ];
   assert.equal(turnState({ key: "X-1", nowMs: NOW_MS, correlated }).live, true);
 });
+
+// 33GOD-157, with the payload the gateway really publishes (CANDYS-128, 2027-01-01).
+const stopped = (id, at, by = { cli: null, type: "agent", model: null, agent_id: "candystore-pm", provider: null }) => [
+  { id: `${id}-s`, type: "bloodbank.agent.invocation.started", time: minsAgo(at + 8), data: { invocation_id: id } },
+  { id: `${id}-f`, type: "bloodbank.agent.invocation.failed", time: minsAgo(at), data: { invocation_id: id, command_id: id, error_code: "cancelled_by_operator", cancelled_by: by, turn_stopped: true } },
+];
+
+test("turnState: an operator's stop counts only while it is the newest turn", () => {
+  const state = (correlated) => turnState({ correlated, key: "OTH-1", nowMs: NOW_MS });
+  assert.deepEqual(state(stopped("inv-1", 60)).cancelled, { invocationId: "inv-1", at: NOW_MS - 60 * 60000, by: "candystore-pm" });
+  assert.equal(state(stopped("inv-1", 60, null)).cancelled.by, null, "nobody named is still a stop");
+  const later = [
+    { id: "n-s", type: "bloodbank.agent.invocation.started", time: minsAgo(50), data: { invocation_id: "inv-2" } },
+    { id: "n-c", type: "bloodbank.agent.invocation.completed", time: minsAgo(45), data: { invocation_id: "inv-2" } },
+  ];
+  assert.equal(state([...stopped("inv-1", 60), ...later]).cancelled, undefined, "a later turn supersedes the stop");
+});
+
+test("a turn an operator stopped is held in Todo with needs-input, once, and never re-sent", async () => {
+  const liveness = probe({ "OTH-1": turnState({ correlated: stopped("inv-1", 60), key: "OTH-1", nowMs: NOW_MS }) });
+  const { plane, publish, journal, run } = setup({ issues: [issue({ seq: 1, state: "ip", labels: ["agent:working", "lifecycle:triaged"], updated: OLD })], liveness });
+  const report = await run();
+  assert.equal(report.ok, true, JSON.stringify(report.scopes[0].errors));
+  assert.equal(stateOf(plane, OTHER, "i-1"), "s-todo");
+  assert.deepEqual([...labelsOf(plane, OTHER, "i-1")].sort(), [labelId("lifecycle:needs-input"), labelId("lifecycle:triaged")].sort());
+  assert.equal(publish.sent.length, 0, "the stopped work is not sent again");
+  const comment = plane.calls.find((c) => c.method === "comment").html;
+  assert.match(comment, /^<p>Jarad: candystore-pm stopped the agent turn on this ticket at 2026-11-14 14:00 UTC\./);
+  const line = journal.read().find((e) => e.action === "orphan.park");
+  assert.deepEqual([line.ok, line.invocation_id, line.stopped_by, line.to], [true, "inv-1", "candystore-pm", "Todo"]);
+  assert.equal(journal.read().find((e) => e.action === "tick").paused, 1);
+
+  // The operator removes the label: the ticket goes out again, and the same stop never holds it twice.
+  const row = plane.boards[OTHER].issues.get("i-1");
+  Object.assign(row, { labels: [labelId("lifecycle:triaged")], updated_at: OLD });
+  await run();
+  assert.equal(publish.sent.length, 1);
+  Object.assign(row, { labels: [labelId("lifecycle:triaged")], state: "s-ip", updated_at: OLD });
+  const again = await run();
+  assert.equal(again.scopes[0].orphans[0].result, "released", "an ordinary orphan from here on");
+});

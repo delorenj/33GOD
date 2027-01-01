@@ -411,6 +411,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_jev_clairic_exporter -> c_onepassword "calls" "op run --env-file jev-clairic-exporter.env.op"
     c_krebs -> c_bb_nats "consumes-from" "durable krebs-watch on ticket edits and finished agent turns"
     c_krebs -> c_bb_nats "publishes-to" "bloodbank.cmd.agent.invocation.start"
+    c_krebs -> c_bb_nats "publishes-to" "bloodbank.evt.krebs.tick.completed, bloodbank.evt.krebs.decision.recorded"
     c_krebs -> c_plane "reads" "Plane REST"
     c_krebs -> c_agents_registry "reads" "loadHermesRegistry(~/.hermes/agents-registry.yaml)"
     c_krebs -> c_pilot "calls" "import pilot/src/plane.js Plane + config.js homeBinding"

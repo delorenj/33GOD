@@ -694,10 +694,15 @@ class TestMoreSources(unittest.TestCase):
         self.assertEqual(rows["Plane issues created -> repo.task.created"].verdict, "covered")
         self.assertEqual(rows["Plane issues deleted -> repo.task.deleted"].verdict, "silent")
 
-    def test_krebs_ticks_with_no_events_are_silent(self):
-        rows = A.classify_krebs([{"action": "tick", "ok": True, "dispatched": 2}, {"action": "tick", "ok": True},
-                                 {"action": "repair"}], Counter())
-        self.assertEqual([(r.expected, r.verdict) for r in rows], [(2, "silent"), (3, "silent")])
+    def test_krebs_owes_one_event_per_tick_and_per_decision(self):
+        entries = [{"action": a, "ok": ok} for a, ok in (
+            ("dispatch.intent", True), ("dispatch.write", True), ("dispatch.publish", True),   # one dispatch, three lines
+            ("dispatch.write", False), ("repair", True), ("triage.end", True), ("attention.publish", True),
+            ("tick.scope_error", None))] + [{"action": "tick", "ok": True, "dispatched": 1, "repaired": 1}, {"action": "tick", "ok": True}]
+        silent = A.classify_krebs(entries, Counter())
+        self.assertEqual([(r.expected, r.verdict) for r in silent], [(2, "silent"), (3, "silent")])
+        told = A.classify_krebs(entries, Counter({"bloodbank.krebs.tick.completed": 2, "bloodbank.krebs.decision.recorded": 3}))
+        self.assertEqual([r.verdict for r in told], ["covered", "covered"])
 
     def test_opencode_sessions_come_from_both_tables_and_an_unprompted_fork_is_not_one(self):
         with tempfile.TemporaryDirectory() as tmp:

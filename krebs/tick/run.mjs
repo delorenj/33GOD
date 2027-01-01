@@ -107,6 +107,16 @@ function failComment(why, count) {
   );
 }
 
+/** Starts with "Jarad:" so the PM's launch pass leaves the hold for the owner. */
+function stopComment({ by, at }) {
+  const who = String(by || "an operator").replace(/[<>&]/g, "");
+  return (
+    `<p>Jarad: ${who} stopped the agent turn on this ticket at ${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC. ` +
+    `Krebs put it in Todo with <code>lifecycle:needs-input</code>, so the same work is not sent again. ` +
+    `Remove <code>lifecycle:needs-input</code> to resume.</p>`
+  );
+}
+
 /** The event ntfy-router pushes to the operator's phone, unthrottled (also sent by `px attention`). */
 export const ATTENTION_TYPE = "bloodbank.lifecycle.attention.requested";
 const PLANE_WEB = "https://plane.delo.sh";
@@ -456,6 +466,8 @@ export async function runTick({
         return livenessSeen.get(req.ticketId);
       }
     : null;
+  /** Turns an operator stopped whose ticket was already held for it; the label coming off means "go on". */
+  const parkedStops = new Set(journalEntries.filter((e) => e.action === "orphan.park" && e.ok && e.invocation_id).map((e) => e.invocation_id));
   const releasedBefore = releaseCounts(journalEntries, started.getTime() - ORPHAN_LOOP_WINDOW_MS);
   // Board turns Krebs sent per TICKET in the look-back window (not per version: the pickup chip rewrites the version every turn).
   const turnSends = boardTurnSends(journalEntries, started.getTime() - TURN_WINDOW_MS);
@@ -683,7 +695,7 @@ export async function runTick({
       const drop = (why) => {
         entry.result = dryRun ? "would drop" : "dropped";
         entry.why = why;
-        record({ action: "dispatch.dropped", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, key: p.key, why });
+        record({ action: "dispatch.dropped", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, board_id: board, ticket_id: p.ticketId, key: p.key, why });
       };
       const ticket = snap.byId.get(p.ticketId);
       const age = started.getTime() - Date.parse(p.since);
@@ -700,12 +712,12 @@ export async function runTick({
           const res = await publish(p.command);
           entry.result = "republished";
           entry.subject = res?.subject ?? null;
-          record({ action: "dispatch.publish", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, key: p.key, ok: true, republish: true, subject: res?.subject ?? null });
+          record({ action: "dispatch.publish", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, board_id: board, ticket_id: p.ticketId, key: p.key, ok: true, republish: true, subject: res?.subject ?? null });
         } catch (err) {
           entry.result = "republish failed";
           entry.error = message(err);
           out.errors.push(`${p.key}: republish failed: ${entry.error}`);
-          record({ action: "dispatch.publish", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, key: p.key, ok: false, republish: true, error: entry.error });
+          record({ action: "dispatch.publish", dispatch_id: p.dispatchId, command_id: p.commandId, agent_id: scope.agentId, board_id: board, ticket_id: p.ticketId, key: p.key, ok: false, republish: true, error: entry.error });
         }
       }
       out.republishes.push(entry);
@@ -816,37 +828,37 @@ export async function runTick({
           }
 
           // kind === "release"
-          // Check for cancelled_by_operator: park instead of release
-          const usePark = kind === "release" && v.cancelledBy;
-          if (usePark) {
-            // AC2: Park on cancelled_by_operator - add needs-input, remove working if present
-            entry.action = `+${LABEL.needsInput}${hasWorking ? ` -${LABEL.working}` : ""}`;
-            if (dryRun) {
-              entry.result = "planned";
-            } else {
+          // An operator stopped its newest turn: hold it in Todo for their answer, once per stopped turn.
+          // Releasing it would send the same work again and undo the stop.
+          if (v.cancelled && !parkedStops.has(v.cancelled.invocationId)) {
+            const needsInputId = snap.labelIdOf.get(LABEL.needsInput);
+            entry.action = `${todoId ? `-> ${todoName} ` : ""}+${LABEL.needsInput}${hasWorking ? ` -${LABEL.working}` : ""}`;
+            if (!needsInputId) {
+              entry.result = "skipped";
+              out.warnings.push(`${t.key}: an operator stopped its turn, but the board has no ${LABEL.needsInput} label to hold it with`);
+              continue;
+            }
+            if (dryRun) entry.result = "planned";
+            else {
+              const stop = { invocation_id: v.cancelled.invocationId, ...(v.cancelled.by ? { stopped_by: v.cancelled.by } : {}) };
               try {
-                await plane.editIssue(t.id, { addLabels: [snaps.labelIdOf.get(LABEL.needsInput) ?? "needs-input"], removeLabels: hasWorking && workingId ? [workingId] : [] }, ws, board);
-                entry.result = "pooled";
-                // AC2: Post a comment with who stopped it, when, and how to resume
-                try {
-                  const when = new Date(v.cancelledBy.invocationId).toISOString();
-                  const operator = v.cancelledBy.cancelledBy || "an operator";
-                  const whoWhen = operator === "an operator" ? "" : `${operator} stopped it`;
-                  const parkCommentText = `<p><strong>Krebs</strong> ${whoWhen ? `- by ${operator}` : ""} stopped this turn at ${new Date(when).toISOString()}Z. The ticket is now in <code>Todo</code> with <code>lifecycle:needs-input</code> so this does not repeat. Remove <code>lifecycle:needs-input</code> to resume: that clears the park for a fresh turn.</p>`;
-                  await plane.comment(t.id, parkCommentText, ws, board);
-                } catch (commentErr) {
-                  out.warnings.push(`${t.key}: parked, but the park comment failed: ${message(commentErr)}`);
-                }
-                record2("orphan.park", true, { reason: "cancelled_by_operator", cancelledBy: v.cancelledBy.cancelledBy });
+                await plane.editIssue(t.id, { addLabels: [needsInputId], removeLabels: hasWorking && workingId ? [workingId] : [], ...(todoId ? { fields: { state: todoId } } : {}) }, ws, board);
+                entry.result = "parked";
+                record2("orphan.park", true, { ...stop, ...(todoId ? { to: todoName } : {}) });
               } catch (err) {
                 entry.result = "failed";
                 entry.error = message(err);
-                out.errors.push(`${t.key}: parking an operator-stopped orphan failed: ${entry.error}`);
-                record2("orphan.park", false, { error: entry.error });
+                out.errors.push(`${t.key}: holding an operator-stopped ticket failed: ${entry.error}`);
+                record2("orphan.park", false, { ...stop, error: entry.error });
                 continue;
               }
+              try {
+                await plane.comment(t.id, stopComment(v.cancelled), ws, board);
+              } catch (err) {
+                out.warnings.push(`${t.key}: held, but the comment failed: ${message(err)}`);
+              }
             }
-            replace(t, { labels: [...t.labels.filter((l) => l !== LABEL.working), LABEL.needsInput].sort() });
+            replace(t, { ...(todoId ? { lane: "todo", stateId: todoId, stateName: todoName } : {}), labels: [...t.labels.filter((l) => l !== LABEL.working), LABEL.needsInput].sort() });
             continue;
           }
           // The latest ended turn failed because the model provider could not serve it: an outage, not an
@@ -1272,26 +1284,26 @@ export async function runTick({
       record({ action: "dispatch.intent", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, command });
       try {
         await plane.editIssue(ticket.id, { addLabels: [workingId], fields }, ws, board);
-        record({ action: "dispatch.write", dispatch_id: dispatchId, command_id: commandId, key: ticket.key, ok: true });
+        record({ action: "dispatch.write", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key, ok: true });
       } catch (err) {
         entry.result = "write failed";
         entry.error = message(err);
         out.errors.push(`${ticket.key}: dispatch write failed: ${entry.error}`);
         // A refusal is final; any other failure may have applied, so the next
         // tick checks the ticket live and publishes if the write is there.
-        record({ action: "dispatch.write", dispatch_id: dispatchId, command_id: commandId, key: ticket.key, ok: false, definitive: definitiveFailure(err), error: entry.error });
+        record({ action: "dispatch.write", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key, ok: false, definitive: definitiveFailure(err), error: entry.error });
         continue;
       }
       try {
         const res = await publish(command);
         entry.result = "dispatched";
         entry.subject = res?.subject ?? null;
-        record({ action: "dispatch.publish", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, key: ticket.key, ok: true, subject: res?.subject ?? null });
+        record({ action: "dispatch.publish", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key, ok: true, subject: res?.subject ?? null });
       } catch (err) {
         entry.result = "publish failed";
         entry.error = message(err);
         out.errors.push(`${ticket.key}: written but publish failed (republished next tick): ${entry.error}`);
-        record({ action: "dispatch.publish", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, key: ticket.key, ok: false, error: entry.error });
+        record({ action: "dispatch.publish", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key, ok: false, error: entry.error });
       }
     }
   }
@@ -1545,6 +1557,7 @@ export async function runTick({
   report.ok = report.errors.length === 0 && report.scopes.every((s) => s.errors.length === 0);
   // The finished plan, for read-only callers (`krebs status`). It changes nothing in the report.
   if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, tickets: i.tickets(), triageEpics: epics })));
+  const count = (pick, ...results) => report.scopes.reduce((n, s) => n + pick(s).filter((x) => results.includes(x.result)).length, 0);
   record({
     action: "tick",
     ok: report.ok,
@@ -1552,11 +1565,15 @@ export async function runTick({
     ...(triggerDetail ? { trigger_detail: triggerDetail } : {}),
     ...(boardFilter ? { board: boardFilter } : {}),
     scopes: report.scopes.length,
-    dispatched: report.scopes.reduce((n, s) => n + s.dispatches.filter((d) => d.result === "dispatched").length, 0),
-    repaired: report.scopes.reduce((n, s) => n + s.repairs.filter((r) => r.result === "repaired").length, 0),
-    republished: report.scopes.reduce((n, s) => n + s.republishes.filter((r) => r.result === "republished").length, 0),
-    triaged: report.scopes.reduce((n, s) => n + s.triage.filter((t) => t.result === "published").length, 0),
-    reviews: report.scopes.reduce((n, s) => n + s.reviews.filter((t) => t.result === "published").length, 0),
+    dispatched: count((s) => s.dispatches, "dispatched"),
+    repaired: count((s) => s.repairs, "repaired"),
+    republished: count((s) => s.republishes, "republished"),
+    released: count((s) => s.orphans, "released"),
+    held: count((s) => s.orphans, "held") + count((s) => s.parks, "parked"),
+    paused: count((s) => s.orphans, "parked"),
+    woken: count((s) => s.wakes, "woken"),
+    triaged: count((s) => s.triage, "published"),
+    reviews: count((s) => s.reviews, "published"),
     busy: report.scopes.filter((s) => s.boardTurnBusy).length,
     errors: report.scopes.reduce((n, s) => n + s.errors.length, 0),
   });

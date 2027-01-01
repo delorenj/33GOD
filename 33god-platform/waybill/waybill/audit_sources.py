@@ -1586,25 +1586,25 @@ def adapter_plane(ctx: Ctx) -> list[Row]:
 
 # ---------------------------------------------------------------- 15. Krebs tick journal vs krebs.* events
 
-KREBS_TICKETS = ["BB-54"]
+# The journal lines that stand for one decision each: the same mapping as krebs/tick/events.mjs `decisionOf`.
+KREBS_DECISIONS = {"dispatch.publish", "dispatch.dropped", "repair", "orphan.release", "orphan.unstick", "orphan.fail",
+                   "orphan.park", "loop.park", "hold.wake", "triage.publish", "review.publish"}
 
 
 def classify_krebs(entries: list[dict], types: Counter) -> list[Row]:
     ticks = [e for e in entries if e.get("action") == "tick"]
-    acted = sum(int(e.get(k) or 0) for e in ticks for k in ("dispatched", "repaired", "republished", "triaged", "reviews"))
-    other = Counter(str(e.get("action")) for e in entries if e.get("action") != "tick")
+    made = Counter(str(e["action"]) for e in entries if e.get("action") in KREBS_DECISIONS
+                   or (e.get("action") == "dispatch.write" and not e.get("ok")))  # a refused write ends a dispatch before its send
     kt = {t: n for t, n in types.items() if t.startswith("bloodbank.krebs.")}
     tick_ev = sum(n for t, n in kt.items() if ".tick." in t)
     dec_ev = sum(n for t, n in kt.items() if ".tick." not in t)
-    decisions = acted + sum(other.values())
+    decisions = sum(made.values())
     return [Row("krebs", "Krebs ticks -> krebs.tick.*", "krebs", len(ticks), tick_ev, verdict(len(ticks), tick_ev),
-                f"{len(ticks)} tick(s) in the tick journal ({sum(1 for e in ticks if not e.get('ok'))} not ok); {tick_ev} tick event(s)",
-                tickets=KREBS_TICKETS),
+                f"{len(ticks)} tick(s) in the tick journal ({sum(1 for e in ticks if not e.get('ok'))} not ok); {tick_ev} tick event(s)"),
             Row("krebs", "Krebs decisions (dispatch, repair, orphan release, triage, review) -> krebs.* events", "krebs",
                 decisions, dec_ev, verdict(decisions, dec_ev),
-                f"{acted} action(s) the ticks report plus {fmt_counts(other, 4) if other else 'no'} journal decision(s);"
-                f" {dec_ev} other krebs.* event(s): {fmt_counts({short(t): n for t, n in kt.items() if '.tick.' not in t}, 3)}",
-                tickets=KREBS_TICKETS)]
+                f"{fmt_counts(made, 6) if made else 'no decisions'} in the tick journal;"
+                f" {dec_ev} other krebs.* event(s): {fmt_counts({short(t): n for t, n in kt.items() if '.tick.' not in t}, 3)}")]
 
 
 def adapter_krebs(ctx: Ctx, path: Path = KREBS_JOURNAL) -> list[Row]:

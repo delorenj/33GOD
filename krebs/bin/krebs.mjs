@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { loadBloodbank, loadDurable, loadPlane, natsUrl, realPublisher } from "../tick/deps.mjs";
 import { scopesFromRegistry } from "../tick/registry.mjs";
 import { boardCoverage, formatCoverage, registryCoverage, repoCoverage, withPlaneState } from "../tick/coverage.mjs";
+import { JournalEvents } from "../tick/events.mjs";
 import { runTick } from "../tick/run.mjs";
 import { Journal, TURN_WINDOW_MS, boardTurnSends, defaultJournalPath, lastBoardTurns, sentCommands, stateDir } from "../tick/journal.mjs";
 import { activityWindows, quietWindows } from "../tick/quiet.mjs";
@@ -176,7 +177,10 @@ async function tick(flags) {
   // Section 4 of krebs-i19-authority/3: every tick first publishes the lineage outbox (no new clock).
   if (!dryRun) await publishIfPresent();
   let quiet = [];
+  // BB-54: the run's journal lines become krebs.tick.completed and krebs.decision.recorded events.
+  const events = dryRun ? null : new JournalEvents({ journalPath, fleet: bb.fleet, nats: bb.nats, publish: realPublisher(bb.nats) });
   try {
+    events?.begin();
     const client = candystoreClient({ base: candystoreUrl() });
     const report = await runTick({
       registry,
@@ -209,6 +213,7 @@ async function tick(flags) {
     });
     report.registry = registryPath;
     report.journal = journalPath;
+    if (events) report.events = await events.flush();
     // ... and those skipped only for recent agent activity, whose 30-minute window ends with no event either.
     report.quiet = [...quiet, ...activityWindows(report.scopes, Date.now())].sort((a, b) => a.eligibleAt - b.eligibleAt);
     return { code: report.ok ? 0 : 1, report };
