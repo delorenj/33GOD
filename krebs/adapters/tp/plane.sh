@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Plane ticket-provider adapter.
 #
-# Credentials:  PLANE_API_KEY or PLANE_<WORKSPACE>_API_KEY (raw at runtime or
+# Credentials:  PLANE_<WORKSPACE>_API_KEY, else PLANE_API_KEY (raw at runtime or
 #               an op:// reference resolved immediately before use)
 # Endpoint:     PLANE_BASE       (default https://plane.delo.sh)
 # Board binding (repo-root .project.json `ticket_provider:`):
@@ -255,14 +255,22 @@ MAX_PAGES="$(validated_uint PLANE_MAX_PAGES "${PLANE_MAX_PAGES:-1000}" 1 1000)"
 CONNECT_TIMEOUT="$(validated_uint PLANE_CONNECT_TIMEOUT "${PLANE_CONNECT_TIMEOUT:-10}" 1 300)"
 MAX_TIME="$(validated_uint PLANE_MAX_TIME "${PLANE_MAX_TIME:-60}" 1 3600)"
 
-if [ -z "${PLANE_API_KEY:-}" ]; then
-  KEY="$(workspace_key "$WS")"
-  PLANE_API_KEY="$(printenv "$KEY" 2>/dev/null || true)"
-  if [ -z "${PLANE_API_KEY:-}" ] && [ -f "$FLEET_ENV" ]; then
-    PLANE_API_KEY="$(dotenv_value "$FLEET_ENV" "$KEY")"
-  fi
-fi
-PLANE_API_KEY="$(resolve_secret_value "${PLANE_API_KEY:-}")"
+# The general key as the caller gave it, kept before PLANE_API_KEY becomes this board's.
+GENERAL_KEY="${PLANE_API_KEY:-}"
+
+# select_key WORKSPACE: that workspace's own key (environment, then the fleet file),
+# else the general key (same two places). Hermes sets PLANE_API_KEY for every agent,
+# so a general key must never hide the workspace one (33GOD-236). Same order as
+# pjangler's resolvePlaneApiKey.
+select_key() {
+  scoped="$(workspace_key "$1")"
+  found="$(printenv "$scoped" 2>/dev/null || true)"
+  if [ -z "$found" ] && [ -f "$FLEET_ENV" ]; then found="$(dotenv_value "$FLEET_ENV" "$scoped")"; fi
+  [ -n "$found" ] || found="$GENERAL_KEY"
+  if [ -z "$found" ] && [ -f "$FLEET_ENV" ]; then found="$(dotenv_value "$FLEET_ENV" PLANE_API_KEY)"; fi
+  printf '%s' "$found"
+}
+PLANE_API_KEY="$(resolve_secret_value "$(select_key "$WS")")"
 export PLANE_API_KEY
 
 # api METHOD PATH [JSON_BODY] — call Plane REST, print response body.
@@ -915,14 +923,8 @@ else:
     # query the wrong workspace. Emits Plane's own identifier, never a guess.
     DWS="${1:?usage: describe_board <workspace> <board_id>}"
     DBID="${2:?usage: describe_board <workspace> <board_id>}"
-    DKEYVAR="$(workspace_key "$DWS")"
-    DKEY="$(printenv "$DKEYVAR" 2>/dev/null || true)"
-    if [ -z "$DKEY" ] && [ -f "$FLEET_ENV" ]; then
-      DKEY="$(dotenv_value "$FLEET_ENV" "$DKEYVAR")"
-    fi
-    [ -n "$DKEY" ] || DKEY="${PLANE_API_KEY:-}"
-    DKEY="$(resolve_secret_value "$DKEY")"
-    [ -n "$DKEY" ] || die "no Plane API key for workspace '$DWS' (looked for $DKEYVAR)"
+    DKEY="$(resolve_secret_value "$(select_key "$DWS")")"
+    [ -n "$DKEY" ] || die "no Plane API key for workspace '$DWS' (looked for $(workspace_key "$DWS"))"
     DETAIL="$(curl -fsS --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" "$BASE/api/v1/workspaces/$DWS/projects/$DBID/" \
       -H "X-API-Key: $DKEY" -H "User-Agent: curl/8.0")" \
       || die "describe_board failed for $DWS/$DBID"

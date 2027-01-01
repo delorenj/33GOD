@@ -61,6 +61,8 @@ Provider credentials and board identifiers come from:
 1. `.project.json` `ticket_provider` block (only `plane` or `trello` is supported;
    an old `linear` binding remains readable but must fail before adapter/network use)
 2. Environment variables (provider-specific)
+   For Plane: the board's own `PLANE_<WORKSPACE>_API_KEY` (environment, then
+   `~/.hermes/fleet.env`), else the general `PLANE_API_KEY` (same two places)
 3. Optional per-repo lane maps (e.g., `.momo/config.json` for Trello non-standard boards)
 
 ## Agent & Orchestrator Usage Notes
