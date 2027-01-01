@@ -52,6 +52,7 @@ const JOURNAL_ACTIONS = new Set([
   "orphan.release",
   "orphan.unstick",
   "orphan.fail",
+  "attention.publish",
   "repair",
 ]);
 
@@ -651,6 +652,9 @@ export function recentActivity(entries, { agentId, nowMs, limit = RECENT_LIMIT, 
         break;
       case "orphan.fail":
         detail = `held with agent:failed after repeated releases: ${e.why}`;
+        break;
+      case "attention.publish":
+        detail = e.ok === false ? `operator alert NOT delivered: ${e.error}` : "operator alerted that this ticket is stuck";
         break;
       case "repair":
         detail = `repaired -${(e.removed ?? []).join(" -")}: ${e.why}`;

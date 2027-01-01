@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 import { loadBloodbank } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
-import { LOOP_PARK_TICK_CAP, REVIEW_MAX_ATTEMPTS, REVIEW_RETRY_MS, TRIAGE_MAX_ATTEMPTS, TRIAGE_RETRY_MS, runTick } from "../run.mjs";
+import { ATTENTION_TYPE, LOOP_PARK_TICK_CAP, REVIEW_MAX_ATTEMPTS, REVIEW_RETRY_MS, TRIAGE_MAX_ATTEMPTS, TRIAGE_RETRY_MS, runTick } from "../run.mjs";
 import { MemoryJournal, boardTurnSends } from "../journal.mjs";
 import { activitiesOf, episodeStartMs } from "../episode.mjs";
 import { judgeBoardTurn, parkComment } from "../turns.mjs";
@@ -33,6 +33,10 @@ const label = (name, { add = true, ms }) => ({ created_at: at(ms), verb: "update
 const state = (from, to, ms) => ({ created_at: at(ms), verb: "updated", field: "state", old_value: from, new_value: to });
 const chip = (ms) => [label("agent:working", { add: true, ms }), label("agent:working", { add: false, ms: ms + 5 * MIN })];
 
+/** The agent turns published; the operator alert a park sends (PJAN-22) is not a turn. */
+const turnsOf = (env) => env.publish.sent.filter((c) => c.type !== ATTENTION_TYPE);
+const alertsOf = (env) => env.publish.sent.filter((c) => c.type === ATTENTION_TYPE);
+
 /**
  * Replay the 33GOD-33 pattern: a handed-back ticket whose every review turn ends with no verdict and
  * leaves only the pickup chip behind (agent:working added, then removed five minutes later), so
@@ -46,10 +50,10 @@ async function replayReviewLoop({ hours, journal = new MemoryJournal() }) {
   const sent = [];
   for (let m = 0; m <= hours * 60; m += 10) {
     const nowMs = NOW.getTime() + m * MIN;
-    const before = env.publish.sent.length;
+    const before = turnsOf(env).length;
     const report = await env.run(nowMs);
     assert.equal(report.ok, true, JSON.stringify(report.scopes[0].errors));
-    if (env.publish.sent.length > before) {
+    if (turnsOf(env).length > before) {
       sent.push(nowMs);
       // the turn: the chip's two writes, which is all the turn changes on the ticket
       env.plane.activity["i-33"].push(...chip(nowMs));
@@ -60,7 +64,7 @@ async function replayReviewLoop({ hours, journal = new MemoryJournal() }) {
 }
 
 test("33GOD-33 replay: review turns that only leave the chip behind stop at REVIEW_MAX_ATTEMPTS and the ticket is parked, once, with a comment", async () => {
-  const { sent, plane, journal, row } = await replayReviewLoop({ hours: 48 });
+  const { sent, plane, journal, row, publish } = await replayReviewLoop({ hours: 48 });
   assert.equal(sent.length, REVIEW_MAX_ATTEMPTS, `exactly ${REVIEW_MAX_ATTEMPTS} turns in 48 hours, not one per 40 minutes`);
   for (let i = 1; i < sent.length; i++) assert.ok(sent[i] - sent[i - 1] >= REVIEW_RETRY_MS, "at least REVIEW_RETRY_MS apart");
   const parked = row();
@@ -73,6 +77,8 @@ test("33GOD-33 replay: review turns that only leave the chip behind stop at REVI
   const parks = journal.read().filter((e) => e.action === "loop.park");
   assert.deepEqual(parks.map((e) => [e.stage, e.attempts, e.ok]), [["review", 3, true]]);
   assert.equal(journal.read().filter((e) => e.action === "review.publish").length, 3);
+  const alerts = alertsOf({ publish });
+  assert.deepEqual(alerts.map((c) => [c.data.ticket_ref, c.data.phase, c.data.reason]), [["OTH-33", "review", "review_turns_used_up"]], "the operator is told once, not every tick");
 });
 
 test("a person clearing agent:failed starts a fresh episode: REVIEW_MAX_ATTEMPTS more turns, not an instant re-park", async () => {
@@ -83,9 +89,9 @@ test("a person clearing agent:failed starts a fresh episode: REVIEW_MAX_ATTEMPTS
   row.labels = row.labels.filter((l) => l !== labelId("agent:failed"));
   row.updated_at = at(clearedAt);
   first.plane.activity["i-33"].push(label("agent:failed", { add: false, ms: clearedAt }));
-  const publishedBefore = first.publish.sent.length;
+  const publishedBefore = turnsOf(first).length;
   await first.run(clearedAt + 40 * MIN);
-  assert.equal(first.publish.sent.length, publishedBefore + 1, "a new episode: the PM is asked again");
+  assert.equal(turnsOf(first).length, publishedBefore + 1, "a new episode: the PM is asked again");
   assert.equal(first.plane.calls.filter((c) => c.method === "comment").length, 1, "and the ticket was not re-parked");
 });
 
@@ -109,7 +115,7 @@ test("unreadable activity log: no send, no park, a warning (a loop is what is be
   assert.deepEqual(s.reviews, []);
   assert.deepEqual(s.parks, []);
   assert.ok(s.warnings.some((w) => /review not sent, activity log unreadable/.test(w)));
-  assert.equal(env.publish.sent.length, 0);
+  assert.equal(turnsOf(env).length, 0);
   assert.equal(env.plane.writes().length, 0);
 });
 
@@ -127,10 +133,10 @@ test("HEYMA-39 replay: triage turns that only leave the chip behind stop at TRIA
   const sent = [];
   for (let m = 0; m <= 12 * 60; m += 10) {
     const nowMs = NOW.getTime() + m * MIN;
-    const before = env.publish.sent.length;
+    const before = turnsOf(env).length;
     const report = await env.run(nowMs);
     assert.equal(report.ok, true, JSON.stringify(report.scopes[0].errors));
-    if (env.publish.sent.length > before) {
+    if (turnsOf(env).length > before) {
       sent.push(nowMs);
       env.plane.activity["i-39"].push(...chip(nowMs));
       env.plane.boards[OTHER].issues.get("i-39").updated_at = at(nowMs + 2 * MIN);
@@ -213,7 +219,7 @@ test("the park write is capped per tick, skips a held ticket and a ticket that c
   assert.equal(results.filter((r) => r === "parked").length, LOOP_PARK_TICK_CAP);
   assert.equal(results.filter((r) => r === "capped").length, 2);
   assert.equal(env.plane.writes().length, LOOP_PARK_TICK_CAP);
-  assert.equal(env.publish.sent.length, 0, "a parked ticket is never also sent a turn");
+  assert.equal(turnsOf(env).length, 0, "a parked ticket is never also sent a turn");
 });
 
 test("parkComment says who asked what, how many times, and how to resume", () => {

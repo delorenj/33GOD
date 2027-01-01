@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 import { loadBloodbank } from "../deps.mjs";
 import { scopesFromRegistry } from "../registry.mjs";
-import { ORPHAN_RELEASE_LIMIT, runTick } from "../run.mjs";
+import { ATTENTION_TYPE, ORPHAN_RELEASE_LIMIT, runTick } from "../run.mjs";
 import { MemoryJournal } from "../journal.mjs";
 import { laneModel } from "../lifecycle.mjs";
 import { normalizeTicket, orphanKind } from "../select.mjs";
@@ -170,15 +170,58 @@ test("loop guard: a ticket already released twice this week is held with agent:f
   const journal = new MemoryJournal(
     Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(600 + i * 60), action: "orphan.release", ok: true, ticket_id: "i-7", key: "OTH-7" })),
   );
-  const { plane, run } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["agent:working", "lifecycle:triaged"], updated: OLD })] });
+  const { plane, run, publish } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["agent:working", "lifecycle:triaged"], updated: OLD })] });
   const report = await run();
   const s = report.scopes[0];
   assert.equal(s.orphans[0].result, "held");
+  // Fail loud (PJAN-22): one operator alert that names the ticket, why, what was tried and where to look.
+  const alerts = publish.sent.filter((c) => c.type === ATTENTION_TYPE);
+  assert.equal(alerts.length, 1);
+  const { data } = alerts[0];
+  assert.deepEqual([data.ticket_ref, data.board, data.reason, data.phase, data.asked_by], ["OTH-7", "OTH", "turns_without_handback", "In Progress", "krebs"]);
+  assert.equal(data.url, "https://plane.delo.sh/33god/browse/OTH-7/");
+  assert.match(data.question, /last turn completed 2\.0 h ago/);
+  assert.match(data.attempted, /released to Todo 2 times/);
+  assert.match(data.evidence, /tick:/);
+  assert.equal(data.urgency, "normal");
+  nats.validateEnvelope(ATTENTION_TYPE, nats.buildEnvelope(alerts[0]).envelope);
+  const logged = journal.read().filter((e) => e.action === "attention.publish");
+  assert.deepEqual(logged.map((e) => [e.key, e.ok]), [["OTH-7", true]]);
   assert.equal(stateOf(plane, OTHER, "i-7"), "s-ip", "stays In Progress");
   assert.ok(labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")));
   assert.ok(!labelsOf(plane, OTHER, "i-7").includes(labelId("agent:working")));
   assert.deepEqual(s.occupied, [], "a held ticket holds no slot");
   assert.match(plane.calls.find((c) => c.method === "comment").html, /agent:failed/);
+});
+
+test("fail loud: an alert that cannot be delivered is reported as failed, and the rest of the board still moves", async () => {
+  const journal = new MemoryJournal(
+    Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(600 + i * 60), action: "orphan.release", ok: true, ticket_id: "i-7", key: "OTH-7" })),
+  );
+  const { plane, run } = setup({
+    journal,
+    liveness: probe(),
+    issues: [
+      issue({ seq: 7, state: "ip", labels: ["agent:working", "lifecycle:triaged"], updated: OLD }),
+      issue({ seq: 8, state: "todo", labels: ["lifecycle:triaged"], updated: OLD }),
+    ],
+  });
+  const publish = fakePublisher({ fail: (c) => c.type === ATTENTION_TYPE });
+  const report = await run({ publish });
+  assert.ok(labelsOf(plane, OTHER, "i-7").includes(labelId("agent:failed")), "still held");
+  assert.ok(report.scopes[0].warnings.some((w) => /OTH-7: held, but the operator alert was not delivered: nats: connection refused/.test(w)));
+  assert.deepEqual(journal.read().filter((e) => e.action === "attention.publish").map((e) => e.ok), [false]);
+  assert.equal(stateOf(plane, OTHER, "i-8"), "s-ip", "the unrelated ticket was dispatched in the same tick");
+  assert.ok(publish.sent.some((c) => c.type !== ATTENTION_TYPE && c.data.context.ticket_key === "OTH-8"));
+});
+
+test("fail loud: a dry run announces nothing", async () => {
+  const journal = new MemoryJournal(
+    Array.from({ length: ORPHAN_RELEASE_LIMIT }, (_, i) => ({ ts: minsAgo(600 + i * 60), action: "orphan.release", ok: true, ticket_id: "i-7", key: "OTH-7" })),
+  );
+  const { run, publish } = setup({ journal, liveness: probe(), issues: [issue({ seq: 7, state: "ip", labels: ["agent:working"], updated: OLD })] });
+  await run({ dryRun: true });
+  assert.deepEqual(publish.sent, []);
 });
 
 test("loop guard: a person clearing agent:failed starts a fresh episode, not an instant re-hold (MOBI-54)", async () => {

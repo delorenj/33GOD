@@ -107,6 +107,45 @@ function failComment(why, count) {
   );
 }
 
+/** The event ntfy-router pushes to the operator's phone, unthrottled (also sent by `px attention`). */
+export const ATTENTION_TYPE = "bloodbank.lifecycle.attention.requested";
+const PLANE_WEB = "https://plane.delo.sh";
+
+/**
+ * Krebs put `agent:failed` on a ticket, so automation has stopped working it: one event that says
+ * which ticket, where in the flow, why, what was already tried and where the evidence is. The id is
+ * stable per ticket version, so the same hold is never announced twice.
+ */
+export function parkAlert({ fleet, nats }, { scope, ticket, reason, phase, attempted, text, evidence, observedAt }) {
+  const id = nats.deterministicUuid(`krebs:attention:${scope.boardId}:${ticket.id}:${ticket.updatedAt ?? ""}:${reason}`);
+  return {
+    type: ATTENTION_TYPE,
+    kind: "event",
+    data: {
+      ticket_ref: ticket.key,
+      board: ticket.key.replace(/-\d+$/u, ""),
+      question: text.slice(0, 1000),
+      asked_of: "operator",
+      asked_by: "krebs",
+      urgency: "normal", // tell, do not summon: nothing waits for an answer
+      url: `${PLANE_WEB}/${scope.workspace}/browse/${ticket.key}/`,
+      repo: scope.repo ?? null,
+      phase,
+      reason,
+      attempted,
+      evidence,
+    },
+    eventId: id,
+    correlationId: fleet.ticketCorrelationId(scope.boardId, ticket.id),
+    causationId: null,
+    observedAt,
+    source: KREBS_SOURCE,
+    producer: "krebs",
+    service: "krebs-tick",
+    actor: { ...KREBS_ACTOR },
+  };
+}
+
 export const COMMAND_TYPE = "bloodbank.agent.invocation.start";
 export const INVOCATION_REASON = "ticket-delegation";
 /** The operation fleetCommandId hashes in; the n8n Fleet node's delegation operation. */
@@ -383,6 +422,23 @@ export async function runTick({
   const ts = () => now().toISOString();
   const record = (entry) => {
     if (!dryRun) journal.append({ ts: ts(), tick: tickId, ...entry });
+  };
+  /**
+   * Tell the operator about a ticket Krebs just held. The label and the comment are the record; this is
+   * the push. A failed publish is journaled and warned as failed, and never stops the tick.
+   */
+  const announcePark = async ({ scope, out, ticket, ...alert }) => {
+    const base = { action: "attention.publish", agent_id: scope.agentId, board_id: scope.boardId, workspace: scope.workspace, key: ticket.key, ticket_id: ticket.id, reason: alert.reason };
+    let eventId = null;
+    try {
+      const event = parkAlert({ fleet, nats }, { scope, ticket, ...alert, evidence: `krebs tick journal, ${tickId}`, observedAt: ts() });
+      eventId = event.eventId;
+      const res = await publish(event);
+      record({ ...base, event_id: eventId, ok: true, subject: res?.subject ?? null });
+    } catch (err) {
+      out.warnings.push(`${ticket.key}: held, but the operator alert was not delivered: ${message(err)}`);
+      record({ ...base, event_id: eventId, ok: false, error: message(err) });
+    }
   };
   const journalEntries = journal.read();
   const pending = pendingPublishes(journalEntries);
@@ -823,6 +879,18 @@ export async function runTick({
               } catch (err) {
                 out.warnings.push(`${t.key}: held, but the comment failed: ${message(err)}`);
               }
+              await announcePark({
+                scope,
+                out,
+                ticket: t,
+                reason: "turns_without_handback",
+                phase: t.stateName ?? "In Progress",
+                attempted: `released to Todo ${priorReleases} times in 7 days`,
+                text:
+                  `Agent turns keep ending on this ticket without a handback (latest: ${v.why}). Krebs put it back in line ` +
+                  `${priorReleases} times and has now stopped. The rest of the board keeps moving. Look at the last turn, ` +
+                  `fix what stops it, then remove agent:failed.`,
+              });
             }
             replace(t, { labels: [...t.labels.filter((l) => l !== LABEL.working), LABEL.failed].sort() });
             continue;
@@ -1311,6 +1379,17 @@ export async function runTick({
     } catch (err) {
       out.warnings.push(`${t.key}: parked, but the comment failed: ${message(err)}`);
     }
+    await announcePark({
+      scope,
+      out,
+      ticket: t,
+      reason: `${kind}_turns_used_up`,
+      phase: kind,
+      attempted: `${attempts} ${kind} turns sent`,
+      text:
+        `${attempts} ${kind} turns were sent for this ticket and none finished it${stop ? ` (${stop.code})` : ""}. Krebs has ` +
+        `stopped asking. The rest of the board keeps moving. Look at the last turn, then remove agent:failed for a fresh start.`,
+    });
   }
 
   /** One review turn: live re-read, guard, liveness, then the publish. */
