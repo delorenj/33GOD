@@ -260,6 +260,7 @@ workspace "33GOD" "One map of every component (I-12)" {
     c_bloodbank -> c_bb_catalog "hosts" "compose service eventcatalog :3073 on big-chungus (default :3000)"
     c_bloodbank -> c_candystore "hosts" "compose profile candystore, SUBSCRIBE_TOPIC bloodbank.evt.>"
     c_candybar -> c_krebs "schedules" "krebs-tick.candybar.toml */10"
+    c_candybar -> c_op_token_guard "schedules" "op-token-guard 15 12 * * * (migration ledger)"
     c_candybar -> c_n8n "schedules" "n8n runner webhook"
     c_candybar -> c_hermes_gw "schedules" "hermes runner"
     c_candybar -> c_bb_nats "publishes-to" "bloodbank.evt.cron.tick.fired (heartbeat, JetStream)"

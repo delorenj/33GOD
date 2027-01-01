@@ -40,6 +40,10 @@ relations:
   kind: schedules
   via: krebs-tick.candybar.toml */10
   evidence: krebs/.candybars/krebs-tick.candybar.toml
+- to: op-token-guard
+  kind: schedules
+  via: op-token-guard 15 12 * * * (migration ledger)
+  evidence: candybar/deploy/migration/ledger.yaml
 - to: n8n
   kind: schedules
   via: n8n runner webhook

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "9407b8f8114380370c1437908624d3c222adbf432393a6bc0556610956ac9881",
+  "registry_digest": "2fc9024ff44768dd1853f2bd1c9be4ecf1007b1a548bd62b8ca6e6d716dbdad4",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1527,7 +1527,7 @@
       "tech": [
         "DeLoSecrets"
       ],
-      "runtime": "Also a local 1Password Connect pair (1pass-op-connect-api-1, 1pass-op-connect-sync-1, v1.8.2) in docker compose project 1pass, plus op-token-guard timer and a Redis read cache (op-cache)",
+      "runtime": "Also a local 1Password Connect pair (1pass-op-connect-api-1, 1pass-op-connect-sync-1, v1.8.2) in docker compose project 1pass, plus the op-token-guard job and a Redis read cache (op-cache)",
       "public_card": {}
     },
     {
@@ -1545,7 +1545,7 @@
         "systemd",
         "shell"
       ],
-      "runtime": "native op-token-guard.timer daily 00:01",
+      "runtime": "Candybar job op-token-guard, 15 12 * * * America/New_York (systemd runner)",
       "public_card": {}
     },
     {
@@ -2294,6 +2294,12 @@
       "to": "krebs",
       "kind": "schedules",
       "via": "krebs-tick.candybar.toml */10"
+    },
+    {
+      "from": "candybar",
+      "to": "op-token-guard",
+      "kind": "schedules",
+      "via": "op-token-guard 15 12 * * * (migration ledger)"
     },
     {
       "from": "candybar",
@@ -3921,6 +3927,6 @@
     "first_party": 85,
     "external": 20,
     "live": 91,
-    "edges": 320
+    "edges": 321
   }
 }

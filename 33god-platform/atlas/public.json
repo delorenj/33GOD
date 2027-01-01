@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "9407b8f8114380370c1437908624d3c222adbf432393a6bc0556610956ac9881",
+  "registry_digest": "2fc9024ff44768dd1853f2bd1c9be4ecf1007b1a548bd62b8ca6e6d716dbdad4",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2021,6 +2021,11 @@
     {
       "from": "candybar",
       "to": "krebs",
+      "kind": "schedules"
+    },
+    {
+      "from": "candybar",
+      "to": "op-token-guard",
       "kind": "schedules"
     },
     {
