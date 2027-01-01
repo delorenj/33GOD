@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "5157b7a3eadf7d64392942df448113df5e5e8ea9a562402e48a7e5fa08b5a7c3",
+  "registry_digest": "8f3544b1921fffbb3d563c2d495e39091de014916765153ba0f10f62c3103845",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2023,7 +2023,7 @@
       "from": "aai-llm-observability",
       "to": "bb-nats",
       "kind": "consumes-from",
-      "via": "JetStream BLOODBANK_EVENTS durable, bloodbank.evt.llm.>"
+      "via": "durable aai-llm-observability-pull-v1 on bloodbank.evt.llm.>"
     },
     {
       "from": "aai-llm-observability",
@@ -2149,7 +2149,7 @@
       "from": "artifact-sidecar",
       "to": "bb-nats",
       "kind": "consumes-from",
-      "via": "NATS subscription"
+      "via": "durables bloodbank-artifact-sidecar (tool and turn completions), bloodbank-artifact-sidecar-activity (project.activity.recorded) and bloodbank-artifact-sidecar-published (project.artifact.published)"
     },
     {
       "from": "artifact-sidecar",
@@ -2173,7 +2173,7 @@
       "from": "artifact-vault-projector",
       "to": "bb-nats",
       "kind": "consumes-from",
-      "via": "two durables, one on bloodbank.evt.project.artifact.published (the live input since story 4.1) and one on bloodbank.evt.project.artifact.created (history only since story 5.2)"
+      "via": "durable bloodbank-artifact-vault-published on bloodbank.evt.project.artifact.published (the live input since story 4.1) and bloodbank-artifact-vault-projector on bloodbank.evt.project.artifact.created (history only since story 5.2)"
     },
     {
       "from": "artifact-vault-projector",
@@ -2437,7 +2437,7 @@
       "from": "candystore",
       "to": "bb-dapr",
       "kind": "consumes-from",
-      "via": "candystore-daprd subscription bloodbank.evt.>"
+      "via": "durable candystore-events on bloodbank.evt.> (candystore-daprd subscription)"
     },
     {
       "from": "candystore",
@@ -3192,6 +3192,12 @@
     {
       "from": "krebs",
       "to": "bb-nats",
+      "kind": "consumes-from",
+      "via": "durable krebs-watch on ticket edits and finished agent turns"
+    },
+    {
+      "from": "krebs",
+      "to": "bb-nats",
       "kind": "publishes-to",
       "via": "bloodbank.cmd.agent.invocation.start"
     },
@@ -3260,6 +3266,12 @@
       "to": "bb-nats",
       "kind": "consumes-from",
       "via": "durable milkshake-mercury-hook on bloodbank.cmd.billing.transaction.receive"
+    },
+    {
+      "from": "milkshake",
+      "to": "bb-nats",
+      "kind": "consumes-from",
+      "via": "durable milkshake-vendor-bills on bloodbank.evt.watch.target.detected"
     },
     {
       "from": "milkshake",
@@ -3415,7 +3427,7 @@
       "from": "n8n-nodes-bb",
       "to": "bb-nats",
       "kind": "consumes-from",
-      "via": "BloodbankTrigger durable consumer on BLOODBANK_EVENTS"
+      "via": "durables n8n-* on BLOODBANK_EVENTS, one per active BloodbankTrigger (n8n-<workflow id>-<node id>)"
     },
     {
       "from": "n8n-nodes-bb",
@@ -3506,6 +3518,12 @@
       "to": "bb-cli",
       "kind": "calls",
       "via": "spawnSync bb call (stdin envelope)"
+    },
+    {
+      "from": "pilot",
+      "to": "bb-nats",
+      "kind": "consumes-from",
+      "via": "durable pilot-harvest-enrichment (events) and pilot-harvest-worker (commands), px harvest worker"
     },
     {
       "from": "pilot",
@@ -3873,6 +3891,6 @@
     "first_party": 85,
     "external": 20,
     "live": 91,
-    "edges": 312
+    "edges": 315
   }
 }

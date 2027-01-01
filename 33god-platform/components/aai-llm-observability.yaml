@@ -27,7 +27,7 @@ relations:
   evidence: monitoring/aai-llm-observability/main.py
 - to: bb-nats
   kind: consumes-from
-  via: JetStream BLOODBANK_EVENTS durable, bloodbank.evt.llm.>
+  via: durable aai-llm-observability-pull-v1 on bloodbank.evt.llm.>
   evidence: monitoring/aai-llm-observability/main.py:1417
   anchor: subscription = await js.pull_subscribe(
 - to: bb-nats

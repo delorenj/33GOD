@@ -38,6 +38,11 @@ relations:
   via: durable milkshake-mercury-hook on bloodbank.cmd.billing.transaction.receive
   evidence: ~/code/Milkshake/src/milkshake/consumer/nats_bus.py:34
   anchor: 'HOOK_DURABLE: Final = "milkshake-mercury-hook"'
+- to: bb-nats
+  kind: consumes-from
+  via: durable milkshake-vendor-bills on bloodbank.evt.watch.target.detected
+  evidence: ~/code/Milkshake/src/milkshake/consumer/nats_bus.py:38
+  anchor: 'BILLS_DURABLE: Final = "milkshake-vendor-bills"'
 - to: client-portal
   kind: calls
   via: POST MILKSHAKE_FARM_URL /api/milkshake-snapshot (ms farm push)

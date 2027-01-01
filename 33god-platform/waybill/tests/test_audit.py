@@ -707,6 +707,18 @@ class TestMoreSources(unittest.TestCase):
         self.assertEqual([r.verdict for r in got[1:]], ["partial"])
         self.assertIn("enricher-events", got[1].thing)
 
+    def test_a_durable_no_component_record_names_is_reported(self):
+        def c(name, durable=True):
+            return {"name": name, "config": {"durable_name": name} if durable else {}}
+        records = {"krebs": "via: durable krebs-watch on ticket edits", "n8n": "via: durables n8n-* on BLOODBANK_EVENTS"}
+        owned = [c("krebs-watch"), c("n8n-wf-node"), c("cdjrpjKe", durable=False)]
+        row = A.classify_consumers(owned, records=records)[-1]
+        self.assertEqual((row.expected, row.archived, row.verdict, row.detail["unowned"]), (2, 2, "covered", []))
+        # a longer or shorter name than the record's is a different consumer
+        row = A.classify_consumers([*owned, c("smoke-check"), c("krebs-watch-2"), c("krebs")], records=records)[-1]
+        self.assertEqual((row.verdict, row.detail["unowned"]), ("partial", ["krebs", "krebs-watch-2", "smoke-check"]))
+        self.assertEqual(len(A.classify_consumers(owned)), 1)   # no records given: nothing to check against
+
     def test_the_cast_pass_counts_an_unmeasured_component_as_silent(self):
         reg = A.Registry.from_records({
             "talker": {"name": "Talker", "first_party": True, "producers": ["talker"]},

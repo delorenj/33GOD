@@ -1616,11 +1616,21 @@ def adapter_krebs(ctx: Ctx, path: Path = KREBS_JOURNAL) -> list[Row]:
 
 # ---------------------------------------------------------------- 16. JetStream consumers: is anyone falling behind?
 
-CONSUMER_TICKETS = {"enricher-events": ["BB-58"], "smoke-check": ["BB-58"]}
+CONSUMER_TICKETS: dict[str, list[str]] = {}
 BACKLOG = 10
+COMPONENTS_DIR = M._REGISTRY_DIR
 
 
-def classify_consumers(consumers: list[dict], stream: str = EVENTS_STREAM) -> list[Row]:
+def unowned_durables(consumers: list[dict], records: dict[str, str]) -> list[str]:
+    """Durables no component record names, as a whole word or through a `prefix-*` pattern. Ephemeral consumers
+    have no durable name and go away by themselves. `records` is {component id: the record's text}."""
+    words = {w for text in records.values() for w in re.findall(r"[\w-]+\*?", text)}
+    globs = tuple(w[:-1] for w in words if w.endswith("-*"))
+    names = sorted({str((c.get("config") or {}).get("durable_name") or "") for c in consumers} - {""})
+    return [n for n in names if n not in words and not (globs and n.startswith(globs))]
+
+
+def classify_consumers(consumers: list[dict], stream: str = EVENTS_STREAM, records: dict[str, str] | None = None) -> list[Row]:
     rows = []
     lag = []
     for c in sorted(consumers, key=lambda x: str(x.get("name"))):
@@ -1636,6 +1646,14 @@ def classify_consumers(consumers: list[dict], stream: str = EVENTS_STREAM) -> li
         rows.append(Row("consumers", f"consumer {name} backlog -> drained", "bloodbank", pend + ackp, 0, "partial",
                         f"{pend} pending, {ackp} awaiting ack; last delivery {last[:19] or 'never'}; filter "
                         + ", ".join(consumer_filters([c])), tickets=CONSUMER_TICKETS.get(name, ["BB-59"])))
+    if records is not None:
+        durables = sum(1 for c in consumers if (c.get("config") or {}).get("durable_name"))
+        lost = unowned_durables(consumers, records)
+        rows.append(Row("consumers", f"{stream} durables -> an owner in components/*.yaml", "bloodbank", durables, durables - len(lost),
+                        verdict(durables, durables - len(lost)),
+                        "every durable is named in a component record" if not lost else
+                        f"no component record names {', '.join(lost)}; name it in its reader's record, or delete the consumer",
+                        detail={"unowned": lost}))
     return rows
 
 
@@ -1648,7 +1666,8 @@ def adapter_consumers(ctx: Ctx, bus_factory: Callable[[], "NatsBus"] | None = No
             return await bus.consumers(EVENTS_STREAM)
         finally:
             await bus.close()
-    return classify_consumers(asyncio.run(read()))
+    records = {p.stem: p.read_text(encoding="utf-8") for p in COMPONENTS_DIR.glob("*.yaml")}
+    return classify_consumers(asyncio.run(read()), records=records)
 
 
 # ---------------------------------------------------------------- 17. the cast: every drawn component either measured or speaking

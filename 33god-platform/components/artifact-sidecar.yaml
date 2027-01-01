@@ -29,7 +29,7 @@ runtime: systemd user unit bloodbank-artifact-sidecar.service (python3.14 bloodb
 relations:
 - to: bb-nats
   kind: consumes-from
-  via: NATS subscription
+  via: durables bloodbank-artifact-sidecar (tool and turn completions), bloodbank-artifact-sidecar-activity (project.activity.recorded) and bloodbank-artifact-sidecar-published (project.artifact.published)
   evidence: bloodbank/services/artifact-sidecar/main.py
 - to: bb-nats
   kind: publishes-to

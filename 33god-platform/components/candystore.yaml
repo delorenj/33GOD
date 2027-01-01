@@ -44,7 +44,7 @@ runtime: docker container (API :8683) with Postgres :5434
 relations:
 - to: bb-dapr
   kind: consumes-from
-  via: candystore-daprd subscription bloodbank.evt.>
+  via: durable candystore-events on bloodbank.evt.> (candystore-daprd subscription)
   evidence: bloodbank/compose/docker-compose.yml
 - to: postgres
   kind: stores-in

@@ -24,7 +24,7 @@ runtime: loaded inside n8n
 relations:
 - to: bb-nats
   kind: consumes-from
-  via: BloodbankTrigger durable consumer on BLOODBANK_EVENTS
+  via: durables n8n-* on BLOODBANK_EVENTS, one per active BloodbankTrigger (n8n-<workflow id>-<node id>)
   evidence: bloodbank/integrations/n8n-nodes-bloodbank/src/nodes/BloodbankTrigger/BloodbankTrigger.node.ts:530
   anchor: const subscription = await consumeDurable(backend, {
 - to: pjangler

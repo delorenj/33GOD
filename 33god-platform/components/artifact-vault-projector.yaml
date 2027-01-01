@@ -28,7 +28,7 @@ relations:
   evidence: bloodbank/services/artifact-sidecar/README.md:5-7
 - to: bb-nats
   kind: consumes-from
-  via: two durables, one on bloodbank.evt.project.artifact.published (the live input since story 4.1) and one on bloodbank.evt.project.artifact.created (history only since story 5.2)
+  via: durable bloodbank-artifact-vault-published on bloodbank.evt.project.artifact.published (the live input since story 4.1) and bloodbank-artifact-vault-projector on bloodbank.evt.project.artifact.created (history only since story 5.2)
   evidence: bloodbank/services/artifact-vault-projector/main.py:2476
   anchor: return await self._js.pull_subscribe(subject, durable=durable, stream=EVENTS_STREAM, config=config)
 - to: artifact-sidecar

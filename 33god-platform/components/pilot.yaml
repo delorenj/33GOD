@@ -68,6 +68,11 @@ relations:
   evidence: pilot/src/lifecycle.js:73
   anchor: const result = spawnSync('bb', ['call'], {input:JSON.stringify(envelope), encoding:'utf8', timeout:40000, maxBuffer:1048576});
 - to: bb-nats
+  kind: consumes-from
+  via: durable pilot-harvest-enrichment (events) and pilot-harvest-worker (commands), px harvest worker
+  evidence: pilot/src/commands/harvest-worker.js:34
+  anchor: 'events: { stream: "BLOODBANK_EVENTS", durable: "pilot-harvest-enrichment" },'
+- to: bb-nats
   kind: publishes-to
   via: command bloodbank.cmd.lifecycle.task.invoke (request/reply)
   evidence: pilot/src/lifecycle.js:67

@@ -36,6 +36,11 @@ tech:
 runtime: Candybar job krebs-tick every 10 minutes
 relations:
 - to: bb-nats
+  kind: consumes-from
+  via: durable krebs-watch on ticket edits and finished agent turns
+  evidence: krebs/bin/krebs.mjs:388
+  anchor: const sub = await durable.consumeDurable(
+- to: bb-nats
   kind: publishes-to
   via: bloodbank.cmd.agent.invocation.start
   evidence: krebs/tick/run.mjs

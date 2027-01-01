@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "5157b7a3eadf7d64392942df448113df5e5e8ea9a562402e48a7e5fa08b5a7c3",
+  "registry_digest": "8f3544b1921fffbb3d563c2d495e39091de014916765153ba0f10f62c3103845",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2771,6 +2771,11 @@
     {
       "from": "krebs",
       "to": "bb-nats",
+      "kind": "consumes-from"
+    },
+    {
+      "from": "krebs",
+      "to": "bb-nats",
       "kind": "publishes-to"
     },
     {
@@ -2822,6 +2827,11 @@
       "from": "milkshake",
       "to": "bb-nats",
       "kind": "publishes-to"
+    },
+    {
+      "from": "milkshake",
+      "to": "bb-nats",
+      "kind": "consumes-from"
     },
     {
       "from": "milkshake",
@@ -3032,6 +3042,11 @@
       "from": "pilot",
       "to": "bb-cli",
       "kind": "calls"
+    },
+    {
+      "from": "pilot",
+      "to": "bb-nats",
+      "kind": "consumes-from"
     },
     {
       "from": "pilot",

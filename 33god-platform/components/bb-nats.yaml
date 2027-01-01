@@ -28,7 +28,10 @@ evidence:
 - bloodbank/compose/docker-compose.yml
 - curl :8222/jsz (streams BLOODBANK_EVENTS 7d, BLOODBANK_COMMANDS workqueue 1d)
 confidence: high
-notes: GIB_EVENTS stream belongs to an excluded game.
+notes: |-
+  GIB_EVENTS stream belongs to an excluded game.
+  Every durable on BLOODBANK_EVENTS is named in the record of the component that reads it; `waybill audit` lists any that
+  is not. Durables whose owner has no record here: tolt-cohort-restrictions-v1 (tolt/tools/cohort-restriction-consumer.py).
 factory:
   station: belt
   aliases: [nats]
