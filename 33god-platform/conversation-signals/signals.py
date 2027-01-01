@@ -160,7 +160,15 @@ def detected_envelope(*, start: dict[str, Any], completed: dict[str, Any],
             'producer': 'conversation-signals', 'service': 'conversation-signals',
             'domain': 'conversation', 'schemaref': event_type + '.v1', 'kind': 'event',
             'actor': {'type': 'service', 'agent_id': 'bloodbank.service.conversation-signals'},
-            'ordering_key': 'conversation_signal:' + thread, 'data': data}
+            'ordering_key': 'conversation_signal:' + thread, **source_project(completed), 'data': data}
+
+
+def source_project(event: dict[str, Any]) -> dict[str, str]:
+    """The project the turn itself names (BB-131): copied, both fields or neither, never resolved again."""
+    project, kind = event.get('project'), event.get('project_kind')
+    if isinstance(project, str) and project and isinstance(kind, str) and kind:
+        return {'project': project, 'project_kind': kind}
+    return {}
 
 
 def event_identity(event: dict[str, Any]) -> tuple[str, str, str]:

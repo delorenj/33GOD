@@ -89,6 +89,19 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(one, s.signal_id(end["id"], bucket, excerpt, "model"))
         self.assertNotEqual(one, s.signal_id(end["id"], {**bucket, "version": "2"}, excerpt, "model"))
 
+    def test_a_signal_names_the_project_its_turn_names(self):
+        start, end = pair()
+        bucket = s.load_buckets(ROOT / "buckets")["pushback"]
+        both = {"project": "bb", "project_kind": "project"}
+        for given, expected in ((both, both), ({}, {}), ({"project": "bb"}, {}),
+                                ({"project": None, "project_kind": None}, {})):
+            with self.subTest(given=given):
+                event = s.detected_envelope(
+                    start=start, completed={**end, **given}, excerpt=s.excerpt_for(start, end), bucket=bucket,
+                    model="model", score=1.0, project_id=None, context_complete=True, gaps=[],
+                    detected_at="2027-01-01T12:00:00Z")
+                self.assertEqual({key: event[key] for key in both if key in event}, expected)
+
     def test_ledger_duplicate_conflict_and_mode(self):
         with tempfile.TemporaryDirectory() as td:
             ledger = s.Ledger(Path(td) / "state.db")
