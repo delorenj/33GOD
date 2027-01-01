@@ -865,24 +865,33 @@ def correlations_with_events(ctx: Ctx, corrs: Iterable[str]) -> set[str]:
         f" where e.correlationid = c and e.time >= {lo}::timestamptz and e.time < {hi}::timestamptz);") or [])
 
 
-OPENCODE_TICKETS = ["BB-57"]
-HEADLESS_TICKETS = ["BB-56"]
-
-
 def opencode_sessions(db: Path, since: float, until: float) -> list[dict] | None:
-    """opencode's own session table (opencode.db, mode=ro): {sid, t, kind top|subagent}. None when there is none."""
+    """opencode's own session tables (opencode.db, mode=ro): {sid, t, kind top|subagent}. None when there is none.
+
+    opencode 2 writes `session_v2` / `session_message` and left the v1 `session` table where it was, so reading only
+    `session` counts no session at all and looks covered. A v2 session that never got a message of its own (a fork
+    nobody prompted: it only holds the copied ones, older than itself) did no work and is not counted."""
     if not db.exists():
         return None
+    window = (int(since), int(until))
+    got: dict[str, tuple] = {}
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
         try:
-            got = con.execute("select id, time_created, parent_id from session where time_created >= ? and time_created < ?",
-                              (int(since), int(until))).fetchall()
+            tables = {n for (n,) in con.execute("select name from sqlite_master where type = 'table'")}
+            if not tables & {"session", "session_v2"}:
+                return None
+            for table in sorted(tables & {"session", "session_v2"}):
+                ran = (" and exists (select 1 from session_message m where m.session_id = s.id and m.time_created >= s.time_created)"
+                       if table == "session_v2" and "session_message" in tables else "")
+                for row in con.execute(f"select id, time_created, parent_id from {table} s"  # noqa: S608 - fixed names
+                                       f" where time_created >= ? and time_created < ?{ran}", window):
+                    got[str(row[0])] = row
         finally:
             con.close()
     except sqlite3.Error:
         return None
-    return [{"sid": str(i), "t": float(t), "kind": "subagent" if parent else "top"} for i, t, parent in got]
+    return [{"sid": i, "t": float(t), "kind": "subagent" if parent else "top"} for i, (_, t, parent) in got.items()]
 
 
 def adapter_transcripts(ctx: Ctx, claude_root: Path = CLAUDE_PROJECTS, codex_root: Path = CODEX_SESSIONS,
@@ -904,10 +913,10 @@ def adapter_transcripts(ctx: Ctx, claude_root: Path = CLAUDE_PROJECTS, codex_roo
                                                 ctx.since - HOUR, ctx.until + HOUR, extra=" and producer = 'opencode'")
         anyoc = correlations_with_events(ctx, [CS.correlation_id("opencode", s["sid"]) for s in oc if s["sid"] not in oc_started])
         extra.append(classify_sessions("opencode sessions -> session.started", "opencode", oc, oc_started, anyoc,
-                                       OPENCODE_TICKETS, f" ({fmt_counts(Counter(s['kind'] for s in oc))})"))
+                                       [], f" ({fmt_counts(Counter(s['kind'] for s in oc))})"))
     return extra + [classify_sessions("Claude Code interactive sessions -> session.started", "claude-code", inter, started, anyev, []),
             classify_sessions("Claude Code headless sessions (-p, SDK) -> session.started", "claude-code", head, started, anyev,
-                              HEADLESS_TICKETS, f" ({fmt_counts(Counter(s['entrypoint'] for s in head))})"),
+                              [], f" ({fmt_counts(Counter(s['entrypoint'] for s in head))})"),
             classify_sessions("Codex sessions -> session.started", "codex", cx, started, anyev, [],
                               f" ({fmt_counts(Counter(s['originator'] for s in cx))})")]
 

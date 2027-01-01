@@ -699,6 +699,24 @@ class TestMoreSources(unittest.TestCase):
                                  {"action": "repair"}], Counter())
         self.assertEqual([(r.expected, r.verdict) for r in rows], [(2, "silent"), (3, "silent")])
 
+    def test_opencode_sessions_come_from_both_tables_and_an_unprompted_fork_is_not_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "opencode.db"
+            self.assertIsNone(A.opencode_sessions(db, 0, 1000))
+            con = sqlite3.connect(db)
+            con.executescript("""
+                create table session (id text, time_created int, parent_id text);
+                insert into session values ('v1', 100, null), ('v1-before', 5, null);
+                create table session_v2 (id text, time_created int, parent_id text);
+                insert into session_v2 values ('top', 200, null), ('sub', 210, 'top'), ('fork', 300, null), ('fork-used', 310, null);
+                create table session_message (session_id text, time_created int);
+                insert into session_message values ('top', 200), ('sub', 211), ('fork', 200), ('fork-used', 200), ('fork-used', 400);
+            """)
+            con.commit()
+            con.close()
+            got = {s["sid"]: s["kind"] for s in A.opencode_sessions(db, 50, 1000)}
+        self.assertEqual(got, {"v1": "top", "top": "top", "sub": "subagent", "fork-used": "top"})
+
     def test_a_consumer_with_a_backlog_is_its_own_partial_row(self):
         got = A.classify_consumers([{"name": "ok-one", "num_pending": 0, "num_ack_pending": 0},
                                     {"name": "enricher-events", "num_pending": 4000, "num_ack_pending": 3,
