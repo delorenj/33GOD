@@ -192,7 +192,7 @@ kept only as `attrs.causationid`).
 
 - `bb-hook` timing and fail-open exits leave no trace on the client side.
 - hook-hub stores no handler stdout or stderr. Injected text survives only in the CLI transcript or rollout.
-- A publisher `sent` is a core-NATS PONG, not a JetStream ack. Events that were never stored are flagged.
+- A publisher `stored` is a JetStream ack; `sent` is only a core-NATS PONG. Events that were never stored are flagged.
 - The consumer inventory is a snapshot taken at capture time. Consumers created or removed since are not reflected.
   Observed consumer outcomes are marked `observed`; the rest are `inferred` from the inventory.
 - ASM Redis streams expire after 900 s. After that, edge times fall back to `transitions.log` (1 s resolution, no reason).

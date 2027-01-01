@@ -391,7 +391,7 @@ def collect(ctx: Ctx) -> Fragment:
             p = pub_by_id.get(eid, {})
             et = p.get("event_type") or ""
             if et.startswith("deckard."):
-                continue  # attention events never reach JetStream, so Candystore never sees them
+                continue  # an alert from before BB-47 never reached JetStream, so Candystore never saw it
             frag.gaps.append(Gap("candystore", f"{short_type(et)} {eid} was published but is not in Candystore",
                                  "candystore-events never archived it (or its correlationid is not the session)",
                                  "warn", Ids.publish(eid)))

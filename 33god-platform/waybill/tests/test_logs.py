@@ -86,9 +86,10 @@ class MatchTests(unittest.TestCase):
     def test_expected_skips_attention_and_unsent(self):
         pubs = [{"event_id": "a", "event_type": "bloodbank.agent.session.started", "publish_status": "sent", "t_start": 10.0, "t_end": 20.0},
                 {"event_id": "b", "event_type": "deckard.v1.agent.attention", "publish_status": "sent", "t_start": 10.0, "t_end": 20.0},
-                {"event_id": "c", "event_type": "bloodbank.agent.tool.requested", "publish_status": "failed", "t_start": 10.0, "t_end": 20.0}]
+                {"event_id": "c", "event_type": "bloodbank.agent.tool.requested", "publish_status": "failed", "t_start": 10.0, "t_end": 20.0},
+                {"event_id": "d", "event_type": "bloodbank.agent.attention.raised", "publish_status": "stored", "t_start": 10.0, "t_end": 20.0}]
         got = logs._expected(pubs, [])
-        self.assertEqual([e["event_id"] for e in got], ["a"])
+        self.assertEqual([e["event_id"] for e in got], ["a", "d"])
         self.assertEqual(got[0]["t_hi"], 20.0 + logs.MATCH_AFTER_MS)
 
 

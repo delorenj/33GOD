@@ -764,7 +764,7 @@ def _publish_chain(acc: _Acc) -> None:
         if pid not in acc.spans:
             hid = attrs.get("handler_id") or refs.get("handler_id") or s["id"].split(":")[-1]
             pstat = attrs.get("publish_status") or refs.get("publish_status")
-            ok = pstat in (None, "", "sent", "ok", "published", "acked")
+            ok = pstat in (None, "", "sent", "stored", "ok", "published", "acked")
             comp = "agent-hooks" if hid == "bloodbank-publisher" else (s.get("component") or "hook-hub")
             acc.add_span({
                 "id": pid, "kind": "publish", "component": comp, "name": _short_type(etype) or "event",

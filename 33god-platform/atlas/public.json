@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "ff32822206f203b524f6ec66835c56d831c2427fd7620d6bcb04288a5731188b",
+  "registry_digest": "ca28ffbf9a51eed0e73c25e1b241ce0822d46a5c4342e5224a26bdb253d3870e",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1832,6 +1832,11 @@
       "from": "agent-hooks",
       "to": "asm",
       "kind": "calls"
+    },
+    {
+      "from": "agent-hooks",
+      "to": "bb-nats",
+      "kind": "publishes-to"
     },
     {
       "from": "agent-hooks",

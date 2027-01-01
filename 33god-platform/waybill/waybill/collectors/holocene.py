@@ -181,8 +181,8 @@ def build(frag: Fragment, ctx: Ctx, rows: list[dict], status: dict, pubs: list[d
         eid = p["event_id"]
         et = p.get("event_type") or ""
         if eid in seen or et.startswith("deckard."):
-            continue   # attention events go to core-only deckard.evt.attention by design
-        if p.get("publish_status") not in ("sent", None):
+            continue   # an alert from before BB-47 went to core-only deckard.evt.attention
+        if p.get("publish_status") not in (*hookhub.PUBLISHED, None):
             continue   # the publisher itself said it did not send
         t_pub = p.get("t_end") or p.get("t_start")
         if t_pub is None or now < t_pub + STORE_GRACE_MS:
@@ -192,6 +192,12 @@ def build(frag: Fragment, ctx: Ctx, rows: list[dict], status: dict, pubs: list[d
                 "holocene", f"{short_type(et)} {eid}: Holocene had not caught up",
                 f"Holocene's newest row is {iso(max_collected)}, earlier than the publish + 10 s, so storage is unproven",
                 "info", Ids.publish(eid)))
+            continue
+        if p.get("publish_status") == "stored":
+            frag.gaps.append(Gap(
+                "holocene", f"{short_type(et)} {eid}: stored on the stream but not collected by Holocene",
+                "agent-hooks has the JetStream ack for it, and Holocene's ordered consumer did not collect it within 10 s",
+                "warn", Ids.publish(eid)))
             continue
         frag.gaps.append(Gap(
             "bb-nats", f"{short_type(et)} {eid} published but not seen on the stream",

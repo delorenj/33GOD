@@ -215,7 +215,7 @@ def _expected(pubs: list[dict], extra: list[dict]) -> list[dict]:
     out = []
     for p in pubs:
         et = p.get("event_type") or ""
-        if not et.startswith("bloodbank.") or p.get("publish_status") not in ("sent", None):
+        if not et.startswith("bloodbank.") or p.get("publish_status") not in (*hookhub.PUBLISHED, None):
             continue
         t0 = p.get("t_start") or p.get("t_end")
         t1 = p.get("t_end") or t0

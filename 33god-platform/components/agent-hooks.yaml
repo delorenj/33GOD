@@ -32,13 +32,18 @@ relations:
 - to: asm
   kind: calls
   via: core.asm.record() on every hook
-  evidence: bloodbank/services/agent-hooks/core/publisher.py:231
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:284
   anchor: asm.record(adapter.name, ce_type, alert_kind, payload, log=adapter.log,
 - to: bb-nats
   kind: publishes-to
-  via: deckard.evt.attention
-  evidence: bloodbank/services/agent-hooks/core/publisher.py:506
+  via: deckard.evt.attention (Deckard's own copy of an alert, core NATS)
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:567
   anchor: nats_publish(
+- to: bb-nats
+  kind: publishes-to
+  via: bloodbank.agent.attention.raised (every alert, stored, same id as Deckard's copy)
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:583
+  anchor: ack = publish_stored(envelope["subject"], json.dumps(envelope).encode("utf-8"),
 - to: redis
   kind: writes
   via: SET holocene:tooling:stat:* hook health snapshot

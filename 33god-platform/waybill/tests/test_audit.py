@@ -260,26 +260,31 @@ class TestHookHub(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "receipts.sqlite3"
             at = A.iso_z(SINCE + HOUR)
-            e1, e2, dk = uid(), uid(), uid()
+            e1, e2, dk, at1, at2 = uid(), uid(), uid(), uid(), uid()
             receipts_db(p, [
                 ("old", A.iso_z(SINCE - 3 * HOUR), []),
                 ("inv-1", at, [("bloodbank-publisher", "succeeded", None, e1, "bloodbank.agent.tool.requested", "sent")]),
                 ("inv-2", at, [("bloodbank-publisher", "succeeded", None, e2, "bloodbank.agent.tool.completed", "sent"),
                                ("bloodbank-publisher", "succeeded", None, dk, "deckard.v1.agent.attention", "sent")]),
-                ("inv-3", at, [("bloodbank-publisher", "skipped", "missing_pane_context", None, None, "skipped")]),
+                ("inv-3", at, [("bloodbank-publisher", "succeeded", None, at1, "bloodbank.agent.attention.raised", "stored")]),
+                ("inv-4", at, [("bloodbank-publisher", "succeeded", None, at2, "bloodbank.agent.attention.raised", "stored")]),
+                ("inv-5", at, [("bloodbank-publisher", "skipped", "internal_side_agent", None, None, "skipped")]),
             ])
             rec = A.read_receipts(p, SINCE, UNTIL)
-            self.assertEqual(sorted(rec["inv"]), ["inv-1", "inv-2", "inv-3"])
-            rows = {r.thing: r for r in A.classify_hookhub(rec, {"inv-1", "inv-2"}, {e1})}
+            self.assertEqual(sorted(rec["inv"]), ["inv-1", "inv-2", "inv-3", "inv-4", "inv-5"])
+            rows = {r.thing: r for r in A.classify_hookhub(rec, {"inv-1", "inv-2"}, {e1, at1})}
+            fixed = {r.thing: r for r in A.classify_hookhub({**rec, "pubs": [(at1, "bloodbank.agent.attention.raised")]}, set(), {at1})}
         hu = rows["hook invocations -> agent.hook.updated"]
-        self.assertEqual((hu.expected, hu.archived, hu.verdict), (3, 2, "partial"))
+        self.assertEqual((hu.expected, hu.archived, hu.verdict), (5, 2, "partial"))
         pub = rows["hook publishes (bloodbank.*) -> Candystore ids"]
         self.assertEqual((pub.expected, pub.archived, pub.verdict), (2, 1, "lost-in-transit"))
         self.assertIn(e2, pub.evidence)
-        self.assertEqual(rows["Deckard attention sends -> Candystore"].tickets, ["BB-47"])
-        self.assertEqual(rows["Deckard attention sends -> Candystore"].verdict, "lost-in-transit")
-        pane = rows["publisher skips (missing_pane_context)"]
-        self.assertEqual((pane.expected, pane.verdict, pane.tickets), (1, "partial", ["BB-52"]))
+        self.assertIn("internal_side_agent", pub.evidence)
+        alert = rows["attention alerts -> agent.attention.raised"]
+        self.assertEqual((alert.expected, alert.archived, alert.verdict), (3, 1, "lost-in-transit"))
+        self.assertIn("1 of them sent before alerts were stored", alert.evidence)
+        self.assertIn(at2, alert.evidence)
+        self.assertEqual(fixed["attention alerts -> agent.attention.raised"].verdict, "covered")
 
     def test_window_before_retention_is_a_skip_and_a_missing_db_too(self):
         with tempfile.TemporaryDirectory() as d:
@@ -596,8 +601,7 @@ class TestMerge(unittest.TestCase):
                                      tickets=["CAND-55", "BB-51"]),
                                A.Row("systemd", "native timer candybar-watchdog.timer runs -> any event", "candybar-watchdog", 2, 0,
                                      "silent", "x", exempt="AD-22")],
-            hookhub=lambda c: [A.Row("hookhub", "Deckard attention sends -> Candystore", "deckard", 3, 0, "lost-in-transit", "x",
-                                     tickets=["BB-47"])],
+            hookhub=lambda c: [A.Row("hookhub", "attention alerts -> agent.attention.raised", "agent-hooks", 3, 0, "lost-in-transit", "x")],
             git=raise_(A.Skip("no repos")),
             declared=lambda c: [A.Row("declared", "schema-declared event types -> ever archived", "event-contract", 4, 2,
                                       "declared-never-seen", "x")],
@@ -626,7 +630,7 @@ class TestMerge(unittest.TestCase):
         self.assertIn("silent: native timer asm-sweep.timer runs -> any event [CAND-55, BB-51]", titles)
         sev = {f["title"].split(":", 1)[1].split(" [")[0].strip(): f["severity"] for f in wb["findings"]
                if (f["evidence"] or [""])[0].startswith("audit:")}
-        self.assertEqual(sev["Deckard attention sends -> Candystore"], "broken")
+        self.assertEqual(sev["attention alerts -> agent.attention.raised"], "broken")
         self.assertEqual(sev["native timer candybar-watchdog.timer runs -> any event"], "info")     # exempt
         gaps = [g["what"] for g in wb["gaps"]]
         self.assertIn("native timer asm-sweep.timer runs -> any event: silent", gaps)

@@ -38,6 +38,7 @@ from typing import Any, Callable, Iterable
 
 from . import model as M
 from .collectors import candystore as CS
+from .collectors import hookhub as HH
 from .registry import FIRST_PARTY_ROOT, PRIVATE_TYPES, Registry
 
 VERDICTS = ("covered", "partial", "silent", "lost-in-transit", "declared-never-seen")
@@ -713,7 +714,7 @@ def read_receipts(path: Path, since: float, until: float) -> dict:
         inv = [r[0] for r in con.execute("select invocation_id from invocations where received_at >= ? and received_at < ?", (lo, hi))]
         pubs = con.execute("select e.event_id, e.event_type from executions e join invocations i using (invocation_id)"
                            " where i.received_at >= ? and i.received_at < ? and e.handler_id = 'bloodbank-publisher'"
-                           " and e.publish_status = 'sent' and e.event_id is not null", (lo, hi)).fetchall()
+                           " and e.publish_status in ('sent', 'stored') and e.event_id is not null", (lo, hi)).fetchall()
         skips = dict(con.execute("select coalesce(e.reason, ''), count(*) from executions e join invocations i using (invocation_id)"
                                  " where i.received_at >= ? and i.received_at < ? and e.handler_id = 'bloodbank-publisher'"
                                  " and e.status = 'skipped' group by 1", (lo, hi)).fetchall())
@@ -725,25 +726,25 @@ def read_receipts(path: Path, since: float, until: float) -> dict:
 def classify_hookhub(rec: dict, mirrors: set[str], archived: set[str]) -> list[Row]:
     inv = set(rec["inv"])
     clip = f"; receipts kept since {rec['start'][:16]}Z, window clipped to {rec['lo'][:16]}Z" if rec.get("clipped") else ""
-    bb = {i for i, t in rec["pubs"] if not str(t or "").startswith("deckard.")}
-    dk = {i for i, t in rec["pubs"] if str(t or "").startswith("deckard.")}
+    # A `deckard.*` receipt is an alert from before BB-47, when it went to Deckard on core NATS and nowhere else.
+    old = {i for i, t in rec["pubs"] if str(t or "").startswith("deckard.")}
+    alerts = old | {i for i, t in rec["pubs"] if t == HH.ATTENTION_RAISED}
+    bb = {i for i, _ in rec["pubs"]} - alerts
     skips = dict(rec.get("skips") or {})
-    pane = int(skips.pop("missing_pane_context", 0))
     rows = [Row("hookhub", "hook invocations -> agent.hook.updated", "hook-hub", len(inv), len(inv & mirrors),
                 verdict(len(inv), len(inv & mirrors)), f"{len(inv)} receipts in the window{clip}"),
             Row("hookhub", "hook publishes (bloodbank.*) -> Candystore ids", "agent-hooks", len(bb), len(bb & archived),
                 verdict(len(bb), len(bb & archived), lost=True),
-                f"publisher receipts marked sent; {len(bb - archived)} id(s) not archived"
+                f"publisher receipts marked sent or stored; {len(bb - archived)} id(s) not archived"
                 + (f": {sample(bb - archived)}" if bb - archived else "")
                 + (f"; other skips {sorted(skips.items())}" if skips else ""))]
-    if dk:
-        rows.append(Row("hookhub", "Deckard attention sends -> Candystore", "deckard", len(dk), len(dk & archived),
-                        verdict(len(dk), len(dk & archived), lost=True),
-                        "sent on core NATS as deckard.v1.* only; no JetStream copy, so nothing can archive them",
-                        tickets=["BB-47"]))
-    if pane:
-        rows.append(Row("hookhub", "publisher skips (missing_pane_context)", "agent-hooks", pane, 0, "partial",
-                        "the hook ran and was mirrored, but its agent event was never published", tickets=["BB-52"]))
+    if alerts:
+        lost = alerts - archived
+        rows.append(Row("hookhub", "attention alerts -> agent.attention.raised", "agent-hooks", len(alerts),
+                        len(alerts & archived), verdict(len(alerts), len(alerts & archived), lost=True),
+                        f"publisher receipts for an alert; {len(lost)} id(s) not archived"
+                        + (f", {len(lost & old)} of them sent before alerts were stored" if lost & old else "")
+                        + (f": {sample(lost - old)}" if lost - old else "")))
     return rows
 
 

@@ -73,6 +73,11 @@ def phase_for(role: str | None, native: str | None) -> str:
     return ROLE_PHASE.get(role, "async_after")
 
 
+# A publisher receipt that says the event left: `stored` is a JetStream ack, `sent` only a core-NATS PONG.
+PUBLISHED = ("sent", "stored")
+ATTENTION_RAISED = "bloodbank.agent.attention.raised"
+
+
 def status_for(exec_status: str | None) -> str:
     return EXEC_STATUS.get(exec_status or "", "unknown")
 
@@ -87,7 +92,7 @@ def short_type(event_type: str | None) -> str:
 
 
 def subject_for(event_type: str | None) -> str | None:
-    """Bus subject the publisher uses for an event type (attention goes to core-only deckard.evt.attention)."""
+    """Bus subject the publisher uses for an event type. `deckard.*` is an alert from before BB-47 (core NATS only)."""
     if not event_type:
         return None
     if event_type.startswith("deckard."):
@@ -528,7 +533,7 @@ def _publish_span(frag: Fragment, e: dict, handler_span: str, phase: str, t0: fl
     ps = e.get("publish_status")
     subject = subject_for(et)
     attention = bool(et and et.startswith("deckard."))
-    if ps == "sent":
+    if ps in PUBLISHED:
         status = "ok"
     elif ps == "skipped":
         status = "skipped"
@@ -538,7 +543,11 @@ def _publish_span(frag: Fragment, e: dict, handler_span: str, phase: str, t0: fl
         status = "unknown"
     if attention:
         summary = (f"agent-hooks put {short_type(et)} on core NATS {subject} (publish_status={ps or 'none'}); "
-                   f"attention events are never stored in JetStream")
+                   f"alerts from before BB-47 were never stored in JetStream")
+    elif ps == "stored":
+        summary = f"agent-hooks published {short_type(et)} and JetStream stored it"
+        if et == ATTENTION_RAISED:
+            summary += "; Deckard gets its own copy on deckard.evt.attention under the same id when the hook has a pane"
     elif ps == "sent":
         summary = (f"agent-hooks published {short_type(et)} with a core-NATS PUB; 'sent' only means the PONG came "
                    f"back, not a JetStream ack")
@@ -549,8 +558,9 @@ def _publish_span(frag: Fragment, e: dict, handler_span: str, phase: str, t0: fl
         phase=phase, t0=t0 if t0 is not None else 0.0, t1=t1, status=status, sync=False, parent=handler_span,
         refs={"event_id": eid, "invocation_id": e["invocation_id"]},
         attrs={"publish_status": ps, "event_type": et, "subject": subject,
-               "transport": "core-nats" + (" (no JetStream)" if attention else " PUB + PONG"),
-               "jetstream_ack": False},
+               "transport": "jetstream" if ps == "stored" else
+                            "core-nats" + (" (no JetStream)" if attention else " PUB + PONG"),
+               "jetstream_ack": ps == "stored"},
         evidence=[NAME]))
     frag.links.append(Link(handler_span, Ids.publish(eid), "calls"))
     frag.links.append(Link(Ids.publish(eid), Ids.evt(eid), "publishes"))

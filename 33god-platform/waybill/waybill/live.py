@@ -2,7 +2,8 @@
 
 Taps (all read-only):
   * core NATS subscription (nats-py, plain SUB, never a JetStream consumer) on bloodbank.evt.> and
-    deckard.evt.attention; attention events are never stored anywhere else.
+    deckard.evt.attention (Deckard's own copy of an alert; the stored copy is
+    bloodbank.agent.attention.raised under the same id).
   * `redis-cli --json PSUBSCRIBE nlp:events asm:*` (nanoleaf painter states, ASM transitions pub/sub).
   * every 2 s: XRANGE/HGETALL/TTL of the session's ASM stream/hash and the hindsight capture buffer
     file, because both expire (900 s TTL) or are deleted after delivery.
@@ -391,7 +392,7 @@ def nats_fragment(tap: NatsTap | None, sid: str, cli: str, invs: set[str], t0: f
                         phase="async_after", t0=m["received_ms"], t1=None, status="ok", sync=False,
                         refs={"event_id": env.get("id")} if env.get("id") else {},
                         attrs={"subject": m["subject"], "received_ms": m["received_ms"], "stored": False},
-                        payload=frag.artifact(env, note="core-NATS only: deckard attention is never stored"),
+                        payload=frag.artifact(env, note="Deckard's own copy on core NATS; the stored copy is bloodbank.agent.attention.raised under the same id"),
                         evidence=["live-nats"])
             frag.spans.append(sp)
             continue

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "ff32822206f203b524f6ec66835c56d831c2427fd7620d6bcb04288a5731188b",
+  "registry_digest": "ca28ffbf9a51eed0e73c25e1b241ce0822d46a5c4342e5224a26bdb253d3870e",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2071,7 +2071,13 @@
       "from": "agent-hooks",
       "to": "bb-nats",
       "kind": "publishes-to",
-      "via": "deckard.evt.attention"
+      "via": "deckard.evt.attention (Deckard's own copy of an alert, core NATS)"
+    },
+    {
+      "from": "agent-hooks",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "bloodbank.agent.attention.raised (every alert, stored, same id as Deckard's copy)"
     },
     {
       "from": "agent-hooks",
@@ -3897,6 +3903,6 @@
     "first_party": 85,
     "external": 20,
     "live": 91,
-    "edges": 316
+    "edges": 317
   }
 }
