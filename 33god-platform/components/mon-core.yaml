@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: metrics storage and dashboards'
 summary: Dashboards and metric storage for the platform.
 role_in_system: Without it health is invisible.
 tech:

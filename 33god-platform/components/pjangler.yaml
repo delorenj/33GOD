@@ -38,6 +38,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'on demand: crank.binding.* when a project binding changes'
 summary: Keeps the list of projects and their metadata consistent.
 role_in_system: Without it repos drift from the registry and tooling can't find them.
 tech:

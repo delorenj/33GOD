@@ -15,6 +15,7 @@ c4:
   level: component
   parent: candybar
 status: live
+events: 'on demand: cron.steward_task.* when a schedule changes hands or needs care'
 summary: Host-side role that keeps Candybar's registrations and units in order.
 role_in_system: Steward contract role; with candybar-unit-holder it keeps started units loaded for accounting (AD-18).
 tech:

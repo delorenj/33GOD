@@ -1625,7 +1625,6 @@ def adapter_krebs(ctx: Ctx, path: Path = KREBS_JOURNAL) -> list[Row]:
 
 # ---------------------------------------------------------------- 16. JetStream consumers: is anyone falling behind?
 
-CONSUMER_TICKETS: dict[str, list[str]] = {}
 BACKLOG = 10
 COMPONENTS_DIR = M._REGISTRY_DIR
 
@@ -1654,7 +1653,7 @@ def classify_consumers(consumers: list[dict], stream: str = EVENTS_STREAM, recor
         last = ((c.get("delivered") or {}).get("last_active")) or ""
         rows.append(Row("consumers", f"consumer {name} backlog -> drained", "bloodbank", pend + ackp, 0, "partial",
                         f"{pend} pending, {ackp} awaiting ack; last delivery {last[:19] or 'never'}; filter "
-                        + ", ".join(consumer_filters([c])), tickets=CONSUMER_TICKETS.get(name, ["BB-59"])))
+                        + ", ".join(consumer_filters([c]))))
     if records is not None:
         durables = sum(1 for c in consumers if (c.get("config") or {}).get("durable_name"))
         lost = unowned_durables(consumers, records)
@@ -1675,50 +1674,83 @@ def adapter_consumers(ctx: Ctx, bus_factory: Callable[[], "NatsBus"] | None = No
             return await bus.consumers(EVENTS_STREAM)
         finally:
             await bus.close()
-    records = {p.stem: p.read_text(encoding="utf-8") for p in COMPONENTS_DIR.glob("*.yaml")}
-    return classify_consumers(asyncio.run(read()), records=records)
+    return classify_consumers(asyncio.run(read()), records=component_texts())
 
 
 # ---------------------------------------------------------------- 17. the cast: every drawn component either measured or speaking
 
-CAST_TICKETS = {"vox": ["VOXXY-3"]}
+NOT_RUNNING = ("retired", "planned", "built-not-running")
 
 
-def classify_cast(reg: Registry, comp_ev: Counter, measured: set[str]) -> list[Row]:
+def component_texts() -> dict[str, str]:
+    """{component id: its record's text}; read as text, so the audit needs no yaml package."""
+    return {p.stem: p.read_text(encoding="utf-8") for p in sorted(COMPONENTS_DIR.glob("*.yaml"))}
+
+
+def quiet_answers(records: dict[str, str]) -> dict[str, str]:
+    """{component id: why it may be quiet}: the record's own one-line `events:` answer (atlas.py checks its form), or a
+    status that says it is not running."""
+    out = {}
+    for cid, text in records.items():
+        said = re.search(r"^events: *(['\"]?)(.+?)\1 *$", text, re.M)
+        status = re.search(r"^status: *(\S+)", text, re.M)
+        if said:
+            out[cid] = said[2]
+        elif status and status[1] in NOT_RUNNING:
+            out[cid] = f"none: {status[1]}"
+    return out
+
+
+def classify_cast(reg: Registry, comp_ev: Counter, measured: set[str], answers: dict[str, str] | None = None) -> list[Row]:
     """Every first-party registry component is accounted for: some adapter row measures it, or the window holds
-    events from it, or it is silent. A component that declares a producer surface and said nothing gets its own
+    events from it, or its record answers why it is quiet (`events:`), or it is silent. An `owed <TICKET>` answer is a
+    silent row that names its ticket. A component that declares a producer surface and said nothing gets its own
     silent row; one that declares none and nothing measures is unmeasured, which counts as silent too (one row)."""
+    answers = answers or {}
     rows: list[Row] = []
     first = sorted(cid for cid, c in reg.components.items() if c.get("first_party"))
     rec = reg.records
     sources = {r.get("id") for r in reg.sources}
     speaking = [c for c in first if comp_ev.get(c, 0)]
     quiet, unmeasured = [], []
+    answered: dict[str, str] = {}
+    owed: dict[str, tuple[str, str]] = {}
     for c in first:
         if comp_ev.get(c, 0) or c in measured:
             continue
+        if c in answers:
+            answer, _, reason = answers[c].partition(": ")
+            if answer.startswith("owed "):
+                owed[c] = (answer[5:], reason)
+            else:
+                answered[c] = answers[c]
+            continue
         (quiet if rec.get(c, {}).get("producers") or c in sources else unmeasured).append(c)
     rows.append(Row("cast", "first-party cast components -> measured or speaking", "event-contract", len(first),
-                    len(first) - len(quiet) - len(unmeasured), "covered" if not quiet and not unmeasured else "partial",
+                    len(first) - len(quiet) - len(unmeasured) - len(owed),
+                    "covered" if not quiet and not unmeasured and not owed else "partial",
                     f"{len(speaking)} published in the window, {len([c for c in first if c in measured and not comp_ev.get(c, 0)])}"
-                    f" more are measured by another row, {len(quiet)} declared emitter(s) said nothing, {len(unmeasured)} unmeasured",
-                    detail={"quiet": quiet, "unmeasured": unmeasured}))
+                    f" more are measured by another row, {len(answered)} say in their record why they are quiet, {len(owed)} owe"
+                    f" events on a ticket, {len(quiet)} declared emitter(s) said nothing, {len(unmeasured)} unmeasured",
+                    detail={"quiet": quiet, "unmeasured": unmeasured, "answered": answered, "owed": sorted(owed)}))
+    for c, (ticket, reason) in sorted(owed.items()):
+        rows.append(Row("cast", f"{c} -> any event", c, None, 0, "silent", f"{reg.name_of(c)}: {reason}", tickets=[ticket]))
     for c in quiet:
         rows.append(Row("cast", f"{c} (declares a producer) -> any event", c, None, 0, "silent",
                         f"{reg.name_of(c)} declares {', '.join((rec.get(c, {}).get('producers') or ['a source rule'])[:3])}"
-                        " but published nothing in the window, and no other row measures it",
-                        tickets=CAST_TICKETS.get(c, ["BB-59"])))
+                        " but published nothing in the window, no other row measures it, and its record does not say why"))
     if unmeasured:
         rows.append(Row("cast", "unmeasured cast components -> any event", "event-contract", len(unmeasured), 0, "silent",
                         f"{len(unmeasured)} first-party component(s) published nothing, declare no producer and no adapter"
-                        f" measures them: {sample(unmeasured, 8)}; each needs a ground-truth row, a producer, or an approved exception",
+                        f" measures them: {sample(unmeasured, 8)}; each needs a producer, a ground-truth row, or an `events:` line in its"
+                        " component record that says why it is quiet",
                         detail={"components": unmeasured}))
     return rows
 
 
 def adapter_cast(ctx: Ctx) -> list[Row]:
     """The per-component pass. Which components other rows measure is applied after every adapter ran (audit.run)."""
-    return classify_cast(ctx.registry, ctx.components, set())
+    return classify_cast(ctx.registry, ctx.components, set(), quiet_answers(component_texts()))
 
 
 # ---------------------------------------------------------------- the table of adapters

@@ -77,6 +77,8 @@ SCRUB = re.compile(r"(?i)([a-z0-9-]+\.(?:delo\.sh|ts\.net|automaticai\.io|intern
                    r"\bbig-chungus\b|\bdelorenj\b|\bjarad\b|\b[\w-]+\.(?:py|ya?ml|json|toml|env|sh|mjs|ts)\b|"
                    r"\b(?:bloodbank|candybar)\.(?:evt|cmd|rpy)\.)")
 SURFACE_KINDS = ("repo", "systemd", "container", "producer", "source")
+# A component that is quiet on the bus says why, on one line: `events: '<answer>: <reason>'`. `waybill audit` reads it.
+EVENTS_ANSWER = re.compile(r"(none|on demand|through (?P<through>[\w-]+)|owed [A-Z0-9]+-\d+): \S.*")
 LIVE_KINDS = {"systemd", "container", "producer"}
 # Resolver globs: `*` and `?` only, so Python's fnmatch and the player's matcher (src/waybill/resolve.ts) agree.
 RESOLVE_GLOB = re.compile(r"^[^\[\]\s]+$")
@@ -106,6 +108,7 @@ def record(component: dict[str, Any]) -> dict[str, Any]:
         "evidence": component.get("evidence") or [],
         "notes": component.get("notes", ""),
         "surfaces": component.get("surfaces") or [],
+        "events": component.get("events") or "",
         "factory": component.get("factory") or {},
         "_path": component.get("_path"),
     }
@@ -379,6 +382,13 @@ def validate(cfg: dict[str, Any], records: list[dict[str, Any]]) -> list[str]:
         for surface in r["surfaces"]:
             if not isinstance(surface, str) or surface.split(":", 1)[0] not in SURFACE_KINDS or ":" not in surface:
                 errors.append(f"{where}: surface {surface!r} must be <{'|'.join(SURFACE_KINDS)}>:<name or glob>")
+        if r["events"]:
+            answer = EVENTS_ANSWER.fullmatch(str(r["events"]))
+            if not answer:
+                errors.append(f"{where}: events {r['events']!r} must be one line: none, on demand, through <component id> "
+                              "or owed <TICKET>, then a colon and the reason")
+            elif answer["through"] and answer["through"] not in ids:
+                errors.append(f"{where}: events: through unknown id {answer['through']!r}")
     for p in cfg.get("people", []):
         for target in p.get("uses", []):
             if target not in ids:

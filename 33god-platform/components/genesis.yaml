@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'on demand: genesis.alert.* and genesis.approval.*, when a client conversation needs the operator'
 summary: The agent clients talk to about their projects.
 role_in_system: Client-facing front door.
 tech:

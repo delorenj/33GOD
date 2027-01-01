@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: partial
+events: 'none: a template; projects made from it publish for themselves'
 summary: Shared scaffolding every project starts from.
 role_in_system: Keeps new repos consistent.
 tech: []

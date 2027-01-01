@@ -15,6 +15,7 @@ c4:
   level: component
   parent: hermes-fleet
 status: live
+events: 'none: it only displays'
 summary: A web dashboard for the whole Hermes agent runtime.
 role_in_system: Operator window onto the single Hermes install; separate from Holocene.
 tech:

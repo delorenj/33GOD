@@ -34,6 +34,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'on demand: agent.invocation.* for the runs Holocene starts itself; most of its buttons send commands the owner answers'
 summary: The operator's web app showing agents, schedules and events in one place.
 role_in_system: The main human window into the platform.
 tech:

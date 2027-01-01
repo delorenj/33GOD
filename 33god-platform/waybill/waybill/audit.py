@@ -126,7 +126,8 @@ def _post_pass(ctx: A.Ctx, i: str, rows: list[A.Row], sources: list[dict], say, 
     fn, kind, full, public = (adapters or A.ADAPTERS)[i]
     t0 = time.monotonic()
     try:
-        got = A.classify_cast(ctx.registry, ctx.components, {r.component for r in rows}) if i == "cast" else fn(ctx)
+        got = (A.classify_cast(ctx.registry, ctx.components, {r.component for r in rows}, A.quiet_answers(A.component_texts()))
+               if i == "cast" else fn(ctx))
         src = {"id": f"audit:{i}", "kind": kind, "locator": ctx.loc(full, public), "status": "ok" if got else "empty",
                "items": len(got), "ms": 0.0, "error": None}
     except A.Skip as exc:

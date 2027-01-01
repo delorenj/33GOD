@@ -15,6 +15,7 @@ c4:
   level: component
   parent: n8n
 status: live
+events: 'through n8n: reporting.journal.received and reporting.incident.observed carry the producer name n8n'
 summary: An n8n workflow that writes development journal entries from events.
 role_in_system: Feeds the operator's journal; nothing else depends on it.
 tech:

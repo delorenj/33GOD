@@ -15,6 +15,7 @@ c4:
   level: component
   parent: hermes-fleet
 status: live
+events: 'through hermes-gw: it publishes as the desk it serves (hermes-agent:<desk>)'
 summary: Lets the gateway receive work orders from the bus and start agent turns.
 role_in_system: Without it Krebs dispatch commands are never picked up.
 tech:

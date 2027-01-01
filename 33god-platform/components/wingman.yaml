@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'on demand: crank.duty.* and crank.alert.* when Wingman takes or ends a watch'
 summary: Voice relay that types the operator's dictated words into agent sessions.
 role_in_system: Hands-free control of agents.
 tech: []

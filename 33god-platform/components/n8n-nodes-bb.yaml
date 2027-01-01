@@ -15,6 +15,7 @@ c4:
   level: component
   parent: n8n
 status: live
+events: 'through n8n: a library inside n8n; the workflow that uses it is the publisher'
 summary: A custom n8n node that publishes contract-valid events onto Bloodbank.
 role_in_system: How n8n workflows talk to the bus.
 tech:

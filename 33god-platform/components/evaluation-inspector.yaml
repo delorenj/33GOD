@@ -14,6 +14,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'on demand: when an evaluation is written to the journal'
 summary: Serves exact model input, frozen definitions and source state over a Unix socket, and records operator verdicts.
 role_in_system: Holocene relays it to the signed-in operator; Candystore keeps the metadata history.
 tech:

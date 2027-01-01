@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'through artifact-service: since story 5.2 it sends the create command and the service publishes the fact'
 summary: Captures files agents produce and links them to the events that made them.
 role_in_system: Without it artifacts are not attached to event history.
 tech:

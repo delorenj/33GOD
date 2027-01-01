@@ -15,6 +15,7 @@ c4:
   level: component
   parent: heyma
 status: live
+events: 'none: live dictation; the text goes straight back to the app that asked'
 summary: Dictation server that turns speech into text in real time.
 role_in_system: Without it live dictation stops.
 tech:

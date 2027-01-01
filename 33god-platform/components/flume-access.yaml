@@ -15,6 +15,7 @@ c4:
   level: component
   parent: flume
 status: live
+events: 'none: a read-only front door'
 summary: The front door that lets Cloudflare Access-authenticated employees reach agent identity data.
 role_in_system: Origin behind identity.delo.sh; verifies the Cloudflare Access JWT and refuses anything else.
 tech:

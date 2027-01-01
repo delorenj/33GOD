@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: it only writes what the published facts say; the artifact parity check counts what it missed'
 summary: Writes captured agent artifacts into the operator's notes vault, organized by project and date.
 role_in_system: Second half of the artifact pipeline; without it artifacts exist on the bus but never show up in
   the vault.

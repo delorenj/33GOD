@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: the last stop; it turns bus events into phone notices'
 summary: Sends phone notifications for important bus events.
 role_in_system: Without it the operator gets no push alerts.
 tech:

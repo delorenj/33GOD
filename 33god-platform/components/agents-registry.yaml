@@ -15,6 +15,7 @@ c4:
   level: component
   parent: hermes-fleet
 status: live
+events: 'none: a file; a change to it is a commit'
 summary: A file listing every agent, its role and where it works.
 role_in_system: The roster the gateway and tools read; Flume is its only writer.
 tech:

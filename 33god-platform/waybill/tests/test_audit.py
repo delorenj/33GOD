@@ -751,6 +751,24 @@ class TestMoreSources(unittest.TestCase):
         self.assertEqual(by["unmeasured cast components -> any event"].detail["components"], ["ghost"])
         self.assertEqual(len(rows), 3)
 
+    def test_a_record_that_says_why_it_is_quiet_is_accounted_for(self):
+        reg = A.Registry.from_records({c: {"name": c, "first_party": True, "producers": p} for c, p in
+                                       {"talker": ["talker"], "rare": ["rare"], "page": [], "old": [], "voice": [], "ghost": []}.items()})
+        answers = A.quiet_answers({"rare": "id: rare\nevents: 'on demand: when something breaks'\n",
+                                   "page": 'events: "none: it\'s a page"\n', "old": "status: retired\n",
+                                   "voice": "status: live\nevents: 'owed VOX-3: speech publishes nothing yet'\n",
+                                   "ghost": "status: live\nnotes: 'events: none'\n"})
+        self.assertEqual(answers, {"rare": "on demand: when something breaks", "page": "none: it's a page",
+                                   "old": "none: retired", "voice": "owed VOX-3: speech publishes nothing yet"})
+        rows = A.classify_cast(reg, Counter({"talker": 5}), set(), answers)
+        head = rows[0]
+        self.assertEqual((head.expected, head.archived, head.verdict), (6, 4, "partial"))
+        self.assertEqual(sorted(head.detail["answered"]), ["old", "page", "rare"])
+        by = {r.thing: r for r in rows}
+        self.assertEqual((by["voice -> any event"].verdict, by["voice -> any event"].tickets), ("silent", ["VOX-3"]))
+        self.assertEqual(by["unmeasured cast components -> any event"].detail["components"], ["ghost"])
+        self.assertEqual(len(rows), 3)
+
 
 class TestDoneAndPublicBus(unittest.TestCase):
     def test_partial_rows_keep_the_audit_from_being_done(self):

@@ -15,6 +15,7 @@ c4:
   level: component
   parent: holocene
 status: live
+events: 'none: a page in the browser'
 summary: The browser front end of Holocene.
 role_in_system: Operator UI.
 tech:

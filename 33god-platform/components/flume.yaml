@@ -42,6 +42,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: hiring and review change files in Git; the turns it starts publish as the agent that runs them'
 summary: Hires, onboards and reviews agents and keeps the roster.
 role_in_system: The only writer of the agents registry.
 tech:

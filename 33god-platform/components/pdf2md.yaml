@@ -15,6 +15,7 @@ c4:
   level: component
   parent: n8n
 status: live
+events: 'none: it answers the caller directly'
 summary: Converts PDFs to Markdown for n8n workflows.
 role_in_system: Backs the n8n-nodes-pdf-markdown node.
 tech:

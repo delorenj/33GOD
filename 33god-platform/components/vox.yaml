@@ -15,6 +15,7 @@ c4:
   level: component
   parent: heyma
 status: live
+events: 'owed VOXXY-3: speech requests and results publish nothing yet'
 summary: Text-to-speech that reads replies aloud in chosen voices.
 role_in_system: Spoken output for agents and the operator.
 tech:

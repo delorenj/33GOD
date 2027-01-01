@@ -15,6 +15,7 @@ c4:
   level: component
   parent: holocene
 status: live
+events: 'none: it reads and sends commands; whoever does the work publishes the result'
 summary: The backend that gathers fleet, schedule and event data for the web app.
 role_in_system: Without it the web app shows nothing.
 tech:

@@ -15,6 +15,7 @@ c4:
   level: component
   parent: genesis
 status: live
+events: 'none: it runs on Cloudflare with no route to the bus; its model use is counted by the gateway'
 summary: Public web desk on Cloudflare where clients reach Genesis.
 role_in_system: Client entry point.
 tech:

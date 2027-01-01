@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: partial
+events: 'none: a static site'
 summary: 'The public front door: illustrated flagship exhibits and an in-depth component tour.'
 role_in_system: First impression for prospects; preview, not yet indexed.
 tech:

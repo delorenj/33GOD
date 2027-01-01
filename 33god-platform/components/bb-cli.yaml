@@ -15,6 +15,7 @@ c4:
   level: component
   parent: bloodbank
 status: live
+events: 'none: bb emit publishes under the name the caller gives'
 summary: Command-line tool to check the contract, emit, trace and replay bus events.
 role_in_system: Operators and agents use it to learn legal event names and debug flows.
 tech:

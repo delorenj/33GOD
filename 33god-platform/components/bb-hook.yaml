@@ -15,6 +15,7 @@ c4:
   level: component
   parent: hook-hub
 status: live
+events: 'through hook-hub: it hands the hook to the hub, and the hub publishes'
 summary: A tiny command each coding agent runs on every hook to hand the event to hook-hub.
 role_in_system: Entry point of all agent activity reporting.
 tech:

@@ -15,6 +15,7 @@ c4:
   level: component
   parent: candybar
 status: live
+events: 'through candybar: cron.candybar.invoked, completed and failed carry the producer name candybar'
 summary: Runs scheduled commands on the host when the clock fires.
 role_in_system: Without it exec and systemd jobs never execute.
 tech:

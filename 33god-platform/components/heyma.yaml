@@ -29,6 +29,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'through wax: recordings, tasks and transcripts are published by Wax'
 summary: 'The voice system: dictate, transcribe and hear replies.'
 role_in_system: Without it voice input and spoken output stop.
 tech:

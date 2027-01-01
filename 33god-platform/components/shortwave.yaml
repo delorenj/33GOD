@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: it types live dictation into a pane; the agent there publishes the prompt it receives'
 summary: Mirrors phone dictation into the focused terminal pane.
 role_in_system: Hands-free input path from the operator's phone to an agent pane.
 tech:

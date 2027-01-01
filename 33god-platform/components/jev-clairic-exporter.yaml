@@ -15,6 +15,7 @@ c4:
   level: component
   parent: mon-core
 status: live
+events: 'none: its numbers go to Prometheus'
 summary: Publishes Jev and Clairic usage as Prometheus metrics.
 role_in_system: Makes turn-enricher's two extractor calls visible in Grafana.
 tech:

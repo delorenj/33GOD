@@ -12,6 +12,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'none: a static storefront'
 summary: Static storefront for AutomaticAI apps sold outside the app stores.
 role_in_system: Catalog and storefront for AutomaticAI apps.
 tech:

@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: partial
+events: 'none: static pages'
 summary: Picture manuals that explain how the platform works, one page at a time.
 role_in_system: Onboarding path for non-engineers and new builders (I-10).
 tech:

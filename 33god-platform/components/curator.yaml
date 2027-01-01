@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: partial
+events: 'none: it files documents and nothing reads the result off the bus; add an event when something needs to'
 summary: Sorts and files incoming documents and folders automatically.
 role_in_system: Keeps intake folders organized; loss leaves files unsorted.
 tech:

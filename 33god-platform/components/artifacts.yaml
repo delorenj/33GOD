@@ -15,6 +15,7 @@ c4:
   level: container
   parent: ''
 status: partial
+events: 'none: a map of the artifact system; its parts publish'
 summary: The map of the whole artifact system, naming each part, its owner, its contract and what is still open.
 role_in_system: Keeps one door in and one list out. It lists every part and owner, the few allowed direct writers, and
   the checks that span owners.

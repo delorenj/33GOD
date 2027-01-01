@@ -16,6 +16,7 @@ c4:
   level: container
   parent: ''
 status: live
+events: 'through milkshake: it turns a signed request into a billing command, and Milkshake publishes the outcome'
 summary: A signed web entry point that turns invoice requests from the portal and bank webhooks into billing commands
   on the bus.
 role_in_system: Feeds Milkshake billing with work done.

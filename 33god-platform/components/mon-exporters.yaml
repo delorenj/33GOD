@@ -15,6 +15,7 @@ c4:
   level: component
   parent: mon-core
 status: live
+events: 'none: their numbers go to Prometheus'
 summary: Small collectors that expose host and service metrics.
 role_in_system: Feed metrics into monitoring core.
 tech:
