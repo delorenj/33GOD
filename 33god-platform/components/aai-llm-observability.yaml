@@ -38,7 +38,7 @@ relations:
 - to: aai-gateway
   kind: reads
   via: route catalog file ops/routes.json (AAI_LLM_ROUTE_CATALOG)
-  evidence: monitoring/compose.yml:114
+  evidence: monitoring/compose.yml:123
   anchor: '- ${AAI_GATEWAY_OPS_DIR:-/home/delorenj/code/client-portal/gateway/ops}:/catalog:ro'
 evidence:
 - monitoring/aai-llm-observability/main.py

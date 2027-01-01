@@ -34,32 +34,32 @@ relations:
 - to: transcribe
   kind: calls
   via: TRANSCRIBE CLI --no-diarization --ephemeral
-  evidence: holocene/services/inbox-watcher/inbox_watcher.py:2381
+  evidence: holocene/services/inbox-watcher/inbox_watcher.py:2441
   anchor: 'def _transcribe_run(self, tmp: Path, audio: Path, mid: str, key: str, agent: str, audio_s: float | None,'
 - to: vox
   kind: calls
   via: POST VOX_URL /synthesize-url
-  evidence: holocene/services/inbox-watcher/inbox_watcher.py:6467
+  evidence: holocene/services/inbox-watcher/inbox_watcher.py:6588
   anchor: 'def parse_transcript(md: str) -> str:'
 - to: bb-nats
   kind: publishes-to
   via: bb-emit command bloodbank.cmd.agent.invocation.invoke|start
-  evidence: holocene/services/inbox-watcher/inbox_watcher.py:3150
+  evidence: holocene/services/inbox-watcher/inbox_watcher.py:3217
   anchor: brief_id=fu.get("brief_id"), brief_sha256=fu.get("brief_sha256"),
 - to: bb-nats
   kind: publishes-to
   via: bb-emit facts bloodbank.audio.memo.<stage>
-  evidence: holocene/services/inbox-watcher/inbox_watcher.py:1365
+  evidence: holocene/services/inbox-watcher/inbox_watcher.py:1369
   anchor: 'return "interactive", None # unreachable'
 - to: candystore
   kind: reads
   via: GET CANDYSTORE_URL /events?correlationid=<memo_id>
-  evidence: holocene/services/inbox-watcher/memo_common.py:510
+  evidence: holocene/services/inbox-watcher/memo_common.py:518
   anchor: url = f"{CANDYSTORE_URL}/events?correlationid={urllib.parse.quote(correlation_id)}&limit={limit}"
 - to: bb-nats
   kind: calls
   via: HTTP monitor :8222 /jsz?consumers=true
-  evidence: holocene/services/inbox-watcher/memo_common.py:832
+  evidence: holocene/services/inbox-watcher/memo_common.py:840
   anchor: body = http_json(f"{NATS_MONITOR_URL}/jsz?consumers=true&streams=true&config=true", timeout=4)
 - to: agents-registry
   kind: reads

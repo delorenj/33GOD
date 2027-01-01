@@ -25,37 +25,37 @@ relations:
 - to: mon-alerts
   kind: calls
   via: prometheus alerting.alertmanagers alertmanager:9093
-  evidence: monitoring/prometheus/prometheus.yml:18
+  evidence: monitoring/prometheus/prometheus.yml:20
   anchor: '- alertmanager:9093'
 - to: aai-llm-observability
   kind: reads
   via: prometheus scrape aai-llm-observability:9480
-  evidence: monitoring/prometheus/prometheus.yml:29
+  evidence: monitoring/prometheus/prometheus.yml:44
   anchor: '- job_name: ''aai-llm-observability'''
 - to: jev-clairic-exporter
   kind: reads
   via: prometheus scrape host.docker.internal:9491
-  evidence: monitoring/prometheus/prometheus.yml:36
+  evidence: monitoring/prometheus/prometheus.yml:51
   anchor: '- job_name: ''jev-clairic'''
 - to: candybar
   kind: reads
   via: prometheus scrape candybar:8700
-  evidence: monitoring/prometheus/prometheus.yml:77
+  evidence: monitoring/prometheus/prometheus.yml:92
   anchor: '- job_name: ''candybar'''
 - to: candybar-executor
   kind: reads
   via: prometheus scrape host.docker.internal:8701
-  evidence: monitoring/prometheus/prometheus.yml:85
+  evidence: monitoring/prometheus/prometheus.yml:100
   anchor: '- job_name: ''candybar-executor'''
 - to: mon-exporters
   kind: reads
   via: prometheus scrape nats-exporter:7777
-  evidence: monitoring/prometheus/prometheus.yml:60
+  evidence: monitoring/prometheus/prometheus.yml:75
   anchor: '- job_name: ''nats-exporter'''
 - to: mon-exporters
   kind: reads
   via: prometheus scrape node-exporter:9100, cadvisor:8080
-  evidence: monitoring/prometheus/prometheus.yml:45
+  evidence: monitoring/prometheus/prometheus.yml:60
   anchor: '- job_name: ''cadvisor'''
 evidence:
 - monitoring/compose.yml
