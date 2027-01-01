@@ -20,7 +20,7 @@ Candystore requires truthy `id`, `source`, `type`, `time`, `producer`, `service`
 
 ## Event Reads
 
-- `GET /events`
+- `GET /events` (`data=0` is the light list: no event payloads; `data` stays on by default because other repos read it)
 - `GET /events/:id`
 - `GET /events/:id/raw`
 - `GET /events/:id/summary`
