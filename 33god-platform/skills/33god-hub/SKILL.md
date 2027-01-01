@@ -51,7 +51,7 @@ matching one rather than re-deriving its decisions here.
 
 | Load when | Skill |
 |---|---|
-| Resuming project work, switching agent CLIs, or finding recent requests, outcomes, decisions, and unfinished work in the event trail | `candystore-context` |
+| Asking what happened in a project or session (today's turns, tickets, decisions, incidents, spend), resuming work, or switching agent CLIs | `candystore` |
 | Record, query, or report an operator's challenge to a recommendation and the adopted or reassessed decision | [Operator Pushback](references/operator-pushback.md): source-linked decisions, not incidents or quality scores |
 | See what was evaluated live, why a turn was skipped, token use or coverage; check a result; add another automated evaluator | [Evaluations](references/evaluations.md): shared journal, Holocene `/evaluations`, private inspector |
 | Add conversation classification buckets, inspect automatic Pushback candidates, watcher gaps or operator-owned influence review | [Conversation signals](references/conversation-signals.md): configurable multi-label Jev classification, separate from actions and manual decisions |
