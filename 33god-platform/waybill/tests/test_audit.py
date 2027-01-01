@@ -449,6 +449,20 @@ class TestSystemd(unittest.TestCase):
         gw = by["hermes-gateway (re)starts -> any event"]
         self.assertEqual((gw.expected, gw.verdict, gw.tickets), (2, "silent", ["INFR-156"]))
 
+    def test_an_hourly_summary_stands_for_the_runs_it_counts(self):
+        """INFR-155: a guard that runs every minute sends one count an hour, not one event per run."""
+        timers = [{"unit": "infra-doctor.timer", "activates": "infra-doctor.service"}]
+        journal = {"infra-doctor.service": Counter(done=1440)}
+
+        def row(events, runs):
+            return next(r for r in A.classify_systemd(timers, {}, journal, Counter({"infra-doctor.service": events}), REG, Counter(),
+                                                      props=lambda u: {}, unit_n=Counter({"infra-doctor.service": runs}))
+                        if r.thing.startswith("native timer"))
+        self.assertEqual([row(*n).verdict for n in ((23, 1380), (23, 1300), (14, 14), (0, 0))],
+                         ["covered", "partial", "partial", "silent"])
+        self.assertEqual(row(23, 1380).archived, 1380)
+        self.assertIn("23 unit event(s) that stand for 1380 run(s)", row(23, 1380).evidence)
+
 
 class TestGit(unittest.TestCase):
     def test_repos_worktrees_commits_and_pushes(self):

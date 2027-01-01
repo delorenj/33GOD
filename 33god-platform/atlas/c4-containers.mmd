@@ -222,6 +222,7 @@ flowchart LR
   c_infra_doctor -->|calls| c_hermes_fleet
   c_infra_doctor -->|reads| c_candybar
   c_infra_doctor -->|reads| c_hermes_fleet
+  c_infra_doctor -->|publishes-to| c_bloodbank
   c_heyma -->|reads| c_minio
   c_mon_core -->|reads| c_candystore
   c_mon_core -->|calls| c_openrouter

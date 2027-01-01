@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "f34a1f55315780e9cfad445da8999ff137d950460b773d3a6765d477d29645c3",
+  "registry_digest": "9407b8f8114380370c1437908624d3c222adbf432393a6bc0556610956ac9881",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2890,6 +2890,12 @@
       "via": "ntfy-alert to ntfy.delo.sh/infra"
     },
     {
+      "from": "hermes-gateway-watchdog",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "infra-guard-event sends system.probe.* through bb emit"
+    },
+    {
       "from": "hermes-gw",
       "to": "aai-gateway",
       "kind": "routes-llm-via",
@@ -3170,6 +3176,12 @@
       "to": "hermes-gateway-watchdog",
       "kind": "reads",
       "via": "file_age ~/.local/state/hermes-gateway-watchdog/last-run"
+    },
+    {
+      "from": "infra-doctor",
+      "to": "bb-nats",
+      "kind": "publishes-to",
+      "via": "infra-guard-event sends system.probe.* through bb emit"
     },
     {
       "from": "intake",
@@ -3909,6 +3921,6 @@
     "first_party": 85,
     "external": 20,
     "live": 91,
-    "edges": 318
+    "edges": 320
   }
 }

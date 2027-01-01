@@ -1041,7 +1041,9 @@ CRASH_TICKETS = {"curator-serve.service": ["DOCS-2"], "delodocs-inbox-watchdog.s
 # the system events a unit's run, failure or restart may leave (keyed by data.unit / service / name / probe / timer)
 UNIT_EVENT_PREFIXES = ("bloodbank.system.service.", "bloodbank.system.timer.", "bloodbank.system.unit.", "bloodbank.systemd.",
                        "bloodbank.system.probe.")
-# what else counts as a timer's own event (BB-51: the sweep's transitions; INFR-155: probe results)
+# a guard sums up its runs once an hour (INFR-155), so the newest hour of a window is not archived yet
+SUMMARY_LAG_MIN = 65
+# what else counts as a timer's own event (BB-51: the sweep's transitions)
 TIMER_EVENT_TYPES = {"asm-sweep.timer": ("bloodbank.agent.state.",)}
 GATEWAY_UNIT = "hermes-gateway"
 _AD = re.compile(r"\bAD-\d+\b")
@@ -1184,8 +1186,8 @@ def classify_systemd(timers: list[dict], policy: dict[str, dict], journal: dict[
                      reg: Registry, types: Counter, props: Callable[[str], dict] = unit_props,
                      comp_ev: Counter | None = None, unit_n: Counter | None = None, crontab: list[dict] | None = None,
                      minutes: int = 1440) -> list[Row]:
-    """unit_ev: system events per unit; unit_n: the same, summing each event's data.count (a rate-limited restart
-    summary stands for many restarts); comp_ev: window events per resolved component (a timer's job may announce
+    """unit_ev: system events per unit; unit_n: the same, summing each event's data.count (a summary stands for
+    many restarts, or for many runs of a timer's job); comp_ev: window events per resolved component (a timer's job may announce
     itself under its component's own producer)."""
     rows: list[Row] = []
     vendor = 0
@@ -1211,11 +1213,16 @@ def classify_systemd(timers: list[dict], policy: dict[str, dict], journal: dict[
         comp = unit_component(reg, svc)
         own = comp_ev.get(comp, 0) if comp else 0
         extra = sum(n for ty, n in types.items() if ty.startswith(TIMER_EVENT_TYPES.get(unit, ("\0",))))
-        arch = ev(svc) + max(own, extra)      # the sweep's own transitions may also resolve to its component
-        how = [f"{ev(svc)} unit event(s)"] + ([f"{own} from {comp}"] if comp else []) + (
-            [f"{extra} {'/'.join(short(x) + '*' for x in TIMER_EVENT_TYPES[unit])}"] if unit in TIMER_EVENT_TYPES else [])
+        counted, late = by_unit(unit_n, svc), 0.0
+        if counted > ev(svc):                     # it sends a summary that stands for many runs (INFR-155)
+            arch, late = counted, min(1.0, SUMMARY_LAG_MIN / max(minutes, 1))
+            how = [f"{ev(svc)} unit event(s) that stand for {counted} run(s), the last hour's still to come"]
+        else:
+            arch = ev(svc) + max(own, extra)      # the sweep's own transitions may also resolve to its component
+            how = [f"{ev(svc)} unit event(s)"] + ([f"{own} from {comp}"] if comp else []) + (
+                [f"{extra} {'/'.join(short(x) + '*' for x in TIMER_EVENT_TYPES[unit])}"] if unit in TIMER_EVENT_TYPES else [])
         rows.append(Row("systemd", f"native timer {unit} runs -> any event", comp or "candybar", runs, arch,
-                        verdict(runs, arch),
+                        verdict(runs, arch, tolerance=late),
                         f"{runs} run(s) of {svc} in the journal ({j['start_failed']} failed to start); archived {', '.join(how)};"
                         " a second clock outside Candybar" + (f" (approved exception {exempt})" if exempt else ""),
                         tickets=[] if exempt else ["CAND-55", *TIMER_TICKETS.get(unit, [])], exempt=exempt))

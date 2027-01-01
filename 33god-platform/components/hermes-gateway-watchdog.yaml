@@ -30,8 +30,13 @@ relations:
 - to: ntfy
   kind: calls
   via: ntfy-alert to ntfy.delo.sh/infra
-  evidence: ~/.local/bin/hermes-gateway-watchdog:776
+  evidence: ~/.local/bin/hermes-gateway-watchdog:780
   anchor: rc, out = _run([cfg.ntfy_alert, "--title", title, "--priority", priority,
+- to: bb-nats
+  kind: publishes-to
+  via: infra-guard-event sends system.probe.* through bb emit
+  evidence: ~/.local/bin/infra-guard-event:228
+  anchor: 'argv = [str(bb_path()), "emit", "--type", event["type"], "--id", event["id"], "--source", event["monitor"],'
 evidence:
 - systemctl --user list-timers (fires every minute)
 - systemctl --user show hermes-gateway-watchdog

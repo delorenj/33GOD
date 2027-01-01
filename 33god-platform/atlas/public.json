@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "Scrubbed Atlas export for public showcase pages. Generated; do not edit.",
-  "registry_digest": "f34a1f55315780e9cfad445da8999ff137d950460b773d3a6765d477d29645c3",
+  "registry_digest": "9407b8f8114380370c1437908624d3c222adbf432393a6bc0556610956ac9881",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -2519,6 +2519,11 @@
       "kind": "calls"
     },
     {
+      "from": "hermes-gateway-watchdog",
+      "to": "bb-nats",
+      "kind": "publishes-to"
+    },
+    {
       "from": "hermes-gw",
       "to": "aai-gateway",
       "kind": "routes-llm-via"
@@ -2752,6 +2757,11 @@
       "from": "infra-doctor",
       "to": "hermes-gateway-watchdog",
       "kind": "reads"
+    },
+    {
+      "from": "infra-doctor",
+      "to": "bb-nats",
+      "kind": "publishes-to"
     },
     {
       "from": "intake",
