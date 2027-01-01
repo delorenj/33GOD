@@ -24,6 +24,7 @@ Candystore requires truthy `id`, `source`, `type`, `time`, `producer`, `service`
 - `GET /events/:id`
 - `GET /events/:id/raw`
 - `GET /events/:id/summary`
+- `GET /events/stream`: the same filters, live, as server-sent events (`candystore/docs/stream.md`). Not deployed yet.
 
 List filters: comma-separated `type` and `scope`, `domain`, inclusive `from`/`to`, `correlationid`, `producer`, `service`, `cli`, substring `project`, `limit` (1–1000), and nonnegative `offset`.
 
@@ -35,6 +36,7 @@ List filters: comma-separated `type` and `scope`, `domain`, inclusive `from`/`to
 - `GET /summary/daily`
 - `GET /summary/by-cli`
 - `GET /summary/by-project`
+- `GET /summary/timeline`: counts per column for the `/events` filters, with the `window` counted.
 
 ## Limitations
 
