@@ -79,8 +79,13 @@ export async function loadPlane(env = process.env) {
   return { plane, defaultWorkspace: binding.workspace || "33god", base: binding.base };
 }
 
-/** The NATS server a real publish goes to: NATS_URL, else the local default. */
+/**
+ * The NATS server a real publish goes to: NATS_URL, else the local default. Under `node --test` (which sets
+ * NODE_TEST_CONTEXT for every file and the CLIs it starts) an unnamed server is nobody: 4222 here is the real
+ * bus, and a test's tick is not something Krebs did.
+ */
 export function natsUrl(env = process.env) {
+  if (env.NODE_TEST_CONTEXT && !env.KREBS_NATS_URL && !env.NATS_URL) return "nats://127.0.0.1:1";
   return env.KREBS_NATS_URL || env.NATS_URL || "nats://127.0.0.1:4222";
 }
 

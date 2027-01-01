@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { natsUrl } from "../deps.mjs";
 import { tempDir } from "./helpers.mjs";
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "krebs.mjs");
@@ -38,4 +39,15 @@ test("cli: a registry with no scopes ticks cleanly without touching Plane", () =
   assert.equal(report.ok, true);
   assert.deepEqual(report.scopes, []);
   assert.match(report.skipped[0].why, /bloodbank.enabled is false/);
+  // BB-54: the run has a tick event to send, and a test may not send it to the real bus.
+  assert.equal(report.events.sent, 0);
+  assert.equal(report.events.waiting, 1);
+  assert.ok(report.events.error);
+});
+
+test("natsUrl: a named server wins, and a test that names none reaches nobody", () => {
+  assert.equal(natsUrl({}), "nats://127.0.0.1:4222");
+  assert.equal(natsUrl({ NODE_TEST_CONTEXT: "child-v8" }), "nats://127.0.0.1:1");
+  assert.equal(natsUrl({ NODE_TEST_CONTEXT: "child-v8", NATS_URL: "nats://a:1" }), "nats://a:1");
+  assert.equal(natsUrl({ NATS_URL: "nats://a:1", KREBS_NATS_URL: "nats://b:1" }), "nats://b:1");
 });
