@@ -6,7 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { VERBS, exitCodeFor, mutateDetailed, publish } from "./index.mjs";
 import { defaultDbPath } from "./store.mjs";
 import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
-import { submit, submitDetailed } from "../binding/submit.mjs";
+import { submitDetailed } from "../binding/submit.mjs";
+import { startDetailed, startReceipt, startReconcile, startStatus } from "../start/index.mjs";
 
 export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
 
@@ -28,13 +29,19 @@ Verbs (request JSON on stdin, response JSON on stdout):
                  source, predecessor_rev, from_turn, to_turn, evidence} append assertion
   submit        {principal, workspace_key, incarnation, binding_key, prompt_id, turn_seq, evidence, candidates}
   observe-turn  {principal, operation_id, workspace_key, incarnation, binding_key, turn_seq, evidence}
+  start         {principal, operation_id, ticket_key, actor, to_state, provider_read, evidence?,
+                 writer?, causation_id?}                    may this agent start this ticket? (section 6)
+  start-receipt {operation_id, provider_receipt{writer_member_uuid, patch: applied|refused|unknown,
+                 to_state_id?, issue{state}, activities[]}} what Plane did with a permitted start
+  start-reconcile  the same request                         settle an open start, or change nothing
+  start-status  {}                                          the policy in force and the tallies so far
   publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
   backup        {dest}                                      SQLite online backup (marked restore_pending)
   restore       {from}                                      restore a backup and mint a new incarnation
   payload-hash  <any request>                               payload_sha256 = sha256(canonical JSON minus principal)
 
 Store: \${KREBS_STATE_DIR:-~/.local/state/krebs}/authority.sqlite3 (--db overrides). A committing
-mutate publishes the outbox before it exits (KREBS_AUTHORITY_PUBLISH=0 skips); krebs tick
+mutate or start publishes the outbox before it exits (KREBS_AUTHORITY_PUBLISH=0 skips); krebs tick
 publishes first thing too. Exit: 0 ok, 3 refused/conflict, 4 unknown, 2 bad request, 1 internal.`;
 
 function readStdin() {
@@ -68,7 +75,8 @@ export async function authorityMain(args, { env = process.env, stdout = process.
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown flag ${a}` }) + "\n");
     return 2;
   }
-  const fn = ({ ...VERBS, bind: (r, o) => bindDetailed(r, o).response, binding, submit, "observe-turn": observeTurn })[verb];
+  const detailed = { mutate: mutateDetailed, bind: bindDetailed, submit: submitDetailed, start: startDetailed };
+  const fn = detailed[verb] ?? ({ ...VERBS, binding, "observe-turn": observeTurn, "start-receipt": startReceipt, "start-reconcile": startReconcile, "start-status": startStatus })[verb];
   if (!fn) {
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown verb ${verb}; use krebs authority --help` }) + "\n");
     return 2;
@@ -86,8 +94,8 @@ export async function authorityMain(args, { env = process.env, stdout = process.
   try {
     let response;
     let committed = false;
-    if (verb === "mutate" || verb === "bind" || verb === "submit") {
-      const d = verb === "mutate" ? mutateDetailed(req, opts) : verb === "bind" ? bindDetailed(req, opts) : submitDetailed(req, opts);
+    if (detailed[verb]) {
+      const d = detailed[verb](req, opts);
       response = d.response ?? d;
       committed = Boolean(d.committed);
     } else {

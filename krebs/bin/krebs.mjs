@@ -20,7 +20,7 @@
 import { systemdLauncher, triageExecutor } from "../tick/triage-launch.mjs";
 import { parseArgs } from "node:util";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { fileURLToPath } from "node:url";
 import { loadBloodbank, loadDurable, loadPlane, natsUrl, realPublisher } from "../tick/deps.mjs";
@@ -39,6 +39,9 @@ import { SPEC_VERSION } from "../tick/lifecycle.mjs";
 import { observationSchema, observationHash, readInventoryInput, validateInventory, ingestInventory, readInventory, readInventorySnapshot } from "../tick/delivery/observations.mjs";
 import { sizeMain } from "../tick/workflow-size.mjs";
 import { authorityMain, publishIfPresent } from "../lineage/cli.mjs";
+import { defaultDbPath } from "../lineage/store.mjs";
+import { createStartGate } from "../start/gate.mjs";
+import { cutoverInForce, startPolicy } from "../start/index.mjs";
 import { buildStatus, collectBusy, collectTurns, formatStatus, formatTicket, recentActivity, ticketsInPool, ticketsWorthAsking, defaultInclude } from "../tick/status.mjs";
 
 const USAGE = `krebs: Krebs lifecycle v2 state manager (spec ${SPEC_VERSION})
@@ -53,7 +56,7 @@ Usage:
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-  krebs authority init|mutate|operation|close|snapshot|publish|backup|restore|payload-hash --json < request.json
+  krebs authority init|mutate|operation|close|snapshot|start|start-receipt|start-reconcile|start-status|publish|backup|restore|payload-hash --json < request.json
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.
@@ -122,7 +125,7 @@ Exit: 0 ok (also when there is nothing to do or another tick holds the lock),
 1 a scope or action failed, 2 usage error.
 Environment: NATS_URL (default nats://127.0.0.1:4222), KREBS_CANDYSTORE_URL
 (default http://127.0.0.1:8683), KREBS_TZ (start_date zone),
-KREBS_STATE_DIR, KREBS_PILOT_DIR, KREBS_BLOODBANK_N8N_DIR, PLANE_API_KEY / PLANE_BASE (as px).`;
+KREBS_START_GATE=0 (dispatch without start decisions), KREBS_STATE_DIR, KREBS_PILOT_DIR, KREBS_BLOODBANK_N8N_DIR, PLANE_API_KEY / PLANE_BASE (as px).`;
 
 /** Candystore's read API: where turn liveness comes from (local; the public hostname sits behind OIDC). */
 function candystoreUrl(env = process.env) {
@@ -131,6 +134,16 @@ function candystoreUrl(env = process.env) {
 
 function emit(json, value, human) {
   process.stdout.write(`${json ? JSON.stringify(value, null, 2) : human}\n`);
+}
+
+/**
+ * The start gate. KREBS_START_GATE=0 dispatches without start decisions, and so does a host without an authority
+ * store, until the cutover: from then on the gate runs and holds what it cannot decide.
+ */
+function startGateFor(plane, env = process.env) {
+  if (!plane || env.KREBS_START_GATE === "0") return null;
+  if (!existsSync(defaultDbPath(env)) && !cutoverInForce(startPolicy({ env }), Date.now())) return null;
+  return createStartGate({ plane, opts: { env }, publish: () => publishIfPresent(env) });
 }
 
 /** Registry, scopes and the lazily-built Plane client shared by `tick` and `status`. */
@@ -182,11 +195,13 @@ async function tick(flags) {
   try {
     events?.begin();
     const client = candystoreClient({ base: candystoreUrl() });
+    const planeClient = scopes.length ? (await plane()).plane : null;
     const report = await runTick({
       registry,
       scopes,
       skipped,
-      plane: scopes.length ? (await plane()).plane : null,
+      plane: planeClient,
+      startGate: dryRun ? null : startGateFor(planeClient),
       fleet: bb.fleet,
       nats: bb.nats,
       publish: dryRun

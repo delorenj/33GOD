@@ -45,6 +45,8 @@ function decisionOf(e) {
       return ["pause", `${e.stopped_by ?? "an operator"} stopped its last turn`, "cancelled_by_operator"];
     case "loop.park":
       return ["hold", `asked for ${e.stage === "review" ? "a review" : "triage"} ${e.attempts ?? "too many"} times and got no outcome`, e.error_code ?? `${e.stage}_turns_used_up`];
+    case "start.park":
+      return ["hold", e.reason === "native_start" ? "moved to In Progress without a start decision" : `its start could not be proven: ${e.why}`, e.reason];
     case "hold.wake":
       return e.reason === "unnamed"
         ? ["wake", `${LABEL.blocked} named no blocker and nothing changed for days`, "unnamed_blocker"]

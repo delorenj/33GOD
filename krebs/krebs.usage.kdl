@@ -129,6 +129,18 @@ cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON
     cmd observe-turn help="Record a certified native prompt turn" {
         flag --json help="Machine-readable (always on)"
     }
+    cmd start help="May this agent start this ticket? One stored, published decision (contract section 6)" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd start-receipt help="What Plane did with a permitted start; what the activity does not prove is unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd start-reconcile help="Settle an open start from Plane's activity, or change nothing" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd start-status help="The start policy in force and the decisions so far" {
+        flag --json help="Machine-readable (always on)"
+    }
     cmd publish help="Send unpublished outbox rows through bb emit --strict --ack under the publisher lease" {
         flag --json help="Machine-readable (always on)"
     }

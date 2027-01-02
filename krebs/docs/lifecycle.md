@@ -92,6 +92,7 @@ The dispatch guard requires all of the following:
 - no hold label
 - not an epic container
 - no open blocking relation
+- a permitted start decision from the lineage authority: no hold on any ancestor, no earlier start still unsettled, the children Plane shows and, for tickets created after the cutover date in `start/policy.json` (not set yet), an estimate
 
 Candidates are taken in Plane's Todo order (`sort_order`), then by priority, then by sequence id.
 

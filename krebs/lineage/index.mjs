@@ -28,7 +28,7 @@ export { CONTRACT, NS_KREBS, canonicalJson, eventId, payloadSha256, uuid5 } from
 export { LINEAGE_TYPE, PROVENANCE_TYPE } from "./mutate.mjs";
 export { bbEmitter } from "./publish.mjs";
 
-function resolve(opts = {}) {
+export function resolve(opts = {}) {
   const env = opts.env ?? process.env;
   const dbPath = opts.dbPath ?? defaultDbPath(env);
   return {
@@ -75,7 +75,7 @@ function badRequest(err) {
 }
 
 /** Open the store, run the host/incarnation guard, call fn(db, incarnation), close. */
-function withStore(r, fn) {
+export function withStore(r, fn) {
   let db;
   try {
     db = openDb(r.dbPath);

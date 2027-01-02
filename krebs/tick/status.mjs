@@ -52,6 +52,8 @@ const JOURNAL_ACTIONS = new Set([
   "orphan.release",
   "orphan.unstick",
   "orphan.fail",
+  "start.decision",
+  "start.park",
   "attention.publish",
   "repair",
 ]);
@@ -623,6 +625,8 @@ export function recentActivity(entries, { agentId, nowMs, limit = RECENT_LIMIT, 
     if (key && e.key !== key) continue;
     // A triage that worked shows as the ticket moving on; only a failed one needs its own line.
     if (e.action === "triage.end" && e.outcome !== "failed") continue;
+    // A permitted start shows as the dispatch that follows it.
+    if (e.action === "start.decision" && e.proceed) continue;
     const t = ms(e.ts);
     const base = { ts: e.ts, ageMinutes: t === null ? null : Math.round((nowMs - t) / 60000), action: e.action, key: e.key ?? null, ok: e.ok !== false && e.action !== "triage.end" };
     let detail = "";
@@ -652,6 +656,12 @@ export function recentActivity(entries, { agentId, nowMs, limit = RECENT_LIMIT, 
         break;
       case "orphan.fail":
         detail = `held with agent:failed after repeated releases: ${e.why}`;
+        break;
+      case "start.decision":
+        detail = `not started: ${e.why}`;
+        break;
+      case "start.park":
+        detail = e.ok === false ? `holding it over its start failed: ${e.error}` : `held with lifecycle:needs-input over its start: ${e.why}`;
         break;
       case "attention.publish":
         detail = e.ok === false ? `operator alert NOT delivered: ${e.error}` : "operator alerted that this ticket is stuck";

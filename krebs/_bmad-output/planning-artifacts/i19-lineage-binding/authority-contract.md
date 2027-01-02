@@ -506,6 +506,18 @@ Provider outcome of a `permitted` decision:
 This is read-decide-write-verify. It is not a fence, because Plane has no conditional write. Section 7
 lists what that leaves uncovered.
 
+As built (33GOD-208, `krebs/start/`, 2027-01-02; no change to the contract id):
+
+- `estimate_missing` refuses a leaf created at or after `cutover` in `krebs/start/policy.json`. For any other
+  leaf it is an advisory in the permitted decision. `provider_read.issue` therefore also carries `created_at`.
+- `actor` is the agent being started. The principal is that agent, or the relay agent `33god-pm`.
+- `provider_receipt` is `{writer_member_uuid, patch: applied|refused|unknown, to_state_id, issue: {state},
+  activities: [rows]}`. `provider_read.last_activity_at`, the newest row read before asking, tells an old edit
+  from a new one.
+- An `unknown` decision stores nothing, so its operation id can be used again.
+- `unknown` also ends, as `confirmed` or `not_applied`, once the ticket has left the started state.
+- `native_start` is recorded always. It is parked only for a ticket created at or after `cutover`.
+
 Writer coverage (inventory in [start-writers.md](start-writers.md)):
 
 | Writer | Path | Status under r3 |

@@ -117,6 +117,26 @@ function stopComment({ by, at }) {
   );
 }
 
+/** Why Krebs held a ticket over its start, by reason and by whether its work order went out. */
+const START_PARK = {
+  start_unproven: {
+    withheld: "Someone else may have edited this ticket while Krebs was starting it, so Krebs did not send the work order.",
+    sent: "Krebs started this ticket, but Plane's activity does not show that start on its own, so it may have been edited at the same moment.",
+  },
+  native_start: { sent: "This ticket was moved to In Progress without asking Krebs for a start decision, which every ticket created since the cutover needs." },
+};
+
+/** Did the ticket's last dispatch never send its work order? */
+function neverSent(entries, ticketId) {
+  const last = entries.findLast((e) => e.ticket_id === ticketId && (e.action === "dispatch.intent" || (e.action === "dispatch.publish" && e.ok)));
+  return last?.action === "dispatch.intent";
+}
+
+/** Why a start parked the ticket, in one paragraph for a person. */
+function startParkText(reason, withheld) {
+  return `${START_PARK[reason][withheld ? "withheld" : "sent"]} Nothing was changed back. Look at the ticket, then remove ${LABEL.needsInput} to let it go on.`;
+}
+
 /** The event ntfy-router pushes to the operator's phone, unthrottled (also sent by `px attention`). */
 export const ATTENTION_TYPE = "bloodbank.lifecycle.attention.requested";
 const PLANE_WEB = "https://plane.delo.sh";
@@ -379,6 +399,9 @@ function message(err) {
   return String(err?.message ?? err).split("\n")[0];
 }
 
+/** Tickets tried in place of ones whose start was refused, per scope per tick: each costs a few Plane reads. */
+export const START_REFILL_CAP = 5;
+
 /** A Plane write error whose outcome is known: the server refused it (4xx other than 429). */
 function definitiveFailure(err) {
   return Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 && err.status !== 429;
@@ -425,6 +448,9 @@ export async function runTick({
   // Epic containers are triage candidates (their planning pass) when the sized executor runs them.
   // When unspecified, match the configured executor in dry-run/status; live ticks require a launcher.
   triageEpics = null,
+  // The start decision (start/gate.mjs): asked before a dispatch is written, told what Plane did after. Null =
+  // dispatch without one (tests, dry runs, KREBS_START_GATE=0, no authority store).
+  startGate = null,
 }) {
   const epics = triageEpics ?? (Boolean(launchTriage) || (dryRun && triageExecutor() === "sized-cli"));
   const started = now();
@@ -450,10 +476,57 @@ export async function runTick({
       record({ ...base, event_id: eventId, ok: false, error: message(err) });
     }
   };
+  /**
+   * Hold a ticket over its start: lifecycle:needs-input and a comment. Nothing is moved back. A ticket under
+   * lifecycle:human, or already held, is left alone. `withheld`: no work order went out, so agent:working is
+   * ours to take off. Returns whether the ticket is held now.
+   */
+  const parkStart = async ({ scope, out, snap, ticket, reason, why, operationId = null, withheld = false }) => {
+    const entry = { ...ticketRef(ticket), kind: "start", reason, why };
+    out.parks.push(entry);
+    const [needsInputId, workingId] = [LABEL.needsInput, LABEL.working].map((name) => snap.labelIdOf.get(name));
+    const base = { action: "start.park", agent_id: scope.agentId, board_id: scope.boardId, workspace: scope.workspace, key: ticket.key, ticket_id: ticket.id, reason, why, operation_id: operationId };
+    let live;
+    try {
+      live = normalizeTicket(await plane.issue(ticket.id, scope.workspace, scope.boardId), snap.ctx);
+      if (live.archived || !["todo", "started"].includes(live.lane) || heldBy(live.labels).length) {
+        entry.result = "skipped";
+        entry.why = `${why}; ${heldBy(live.labels).length ? "already held" : "no longer open"}`;
+        return heldBy(live.labels).length > 0;
+      }
+      if (!needsInputId) throw new Error(`the board has no ${LABEL.needsInput} label`);
+      await plane.editIssue(ticket.id, { addLabels: [needsInputId], removeLabels: withheld && workingId ? [workingId] : [] }, scope.workspace, scope.boardId);
+      entry.result = "parked";
+      record({ ...base, ok: true });
+    } catch (err) {
+      entry.result = "failed";
+      entry.error = message(err);
+      out.errors.push(`${ticket.key}: holding it over its start failed: ${entry.error}`);
+      record({ ...base, ok: false, error: entry.error });
+      return false;
+    }
+    const text = startParkText(reason, withheld);
+    try {
+      await plane.comment(ticket.id, `<p>${text}</p>`, scope.workspace, scope.boardId);
+    } catch (err) {
+      out.warnings.push(`${ticket.key}: held, but the comment failed: ${message(err)}`);
+    }
+    await announcePark({ scope, out, ticket: live, reason, phase: "start", attempted: withheld ? "start written, work order not sent" : "nothing", text });
+    return true;
+  };
+  /** parkStart, then what the authority keeps about it. A hold that failed stays due there and is tried next tick. */
+  const holdStart = async ({ park, ...args }) => {
+    const ok = await parkStart({ ...args, reason: park.reason, why: park.why, operationId: park.operationId ?? null });
+    const r = ok ? startGate.held(park) : null;
+    if (r) record({ action: "start.receipt", agent_id: args.scope.agentId, board_id: args.scope.boardId, ticket_id: args.ticket.id, key: args.ticket.key, operation_id: park.operationId, provider_outcome: r.provider_outcome ?? "in_flight", why: park.why });
+    return ok;
+  };
+  const swept = new Map(); // board -> what startGate.sweep found there, once per tick
   const journalEntries = journal.read();
   const pending = pendingPublishes(journalEntries);
   const triaged = triagedCommandIds(journalEntries);
   const sentByTicket = sentCommands(journalEntries);
+  const refusedAt = new Map(journalEntries.filter((x) => x.action === "start.decision" && x.proceed === false).map((x) => [x.ticket_id, Date.parse(x.ts)]));
   const sizedOutages = triageOutageIds(journalEntries);
   const triageFailures = failedTriageEnds(journalEntries);
   const sizedEnds = endedTriageIds(journalEntries);
@@ -689,6 +762,24 @@ export async function runTick({
     out.tickets = mine.length;
     inspected.push({ scope, out, snap, tickets: () => mine });
 
+    const parkedNow = new Map(); // ticket id -> is it held? The snapshot above is older than these holds.
+    // 0. Starts an earlier tick could not settle, and starts nobody asked about (start/gate.mjs).
+    if (startGate) {
+      const first = !swept.has(`${ws}:${board}`);
+      if (first) swept.set(`${ws}:${board}`, await startGate.sweep({ ws, board, lanes: snap.lanes, tickets: snap.tickets }));
+      const found = swept.get(`${ws}:${board}`);
+      if (first) out.warnings.push(...found.warnings);
+      const own = (list) => list.map((x) => ({ x, ticket: mine.find((t) => t.id === x.ticketId) })).filter((y) => y.ticket);
+      const at = (ticket) => ({ agent_id: scope.agentId, board_id: board, key: ticket.key, ticket_id: ticket.id });
+      for (const { x, ticket } of own(found.settled)) record({ action: "start.receipt", ...at(ticket), operation_id: x.operationId, provider_outcome: x.provider_outcome, why: x.why });
+      for (const { x, ticket } of own(found.native)) record({ action: "start.native", ...at(ticket), activity_id: x.activity_id, disposition: x.disposition });
+      for (const { x, ticket } of own(found.parks)) {
+        const held = await holdStart({ park: x, scope, out, snap, ticket, withheld: x.reason === "start_unproven" && neverSent(journalEntries, ticket.id) });
+        parkedNow.set(ticket.id, held);
+        if (held) mine = mine.map((t) => (t.id === ticket.id ? { ...t, labels: [...new Set([...t.labels, LABEL.needsInput])].sort() } : t));
+      }
+    }
+
     // 1. Owed publishes from earlier ticks (same command id, byte-identical command).
     for (const p of pending.filter((x) => x.agentId === scope.agentId && x.boardId === board)) {
       const entry = { key: p.key, ticketId: p.ticketId, dispatchId: p.dispatchId, commandId: p.commandId, since: p.since, attempts: p.attempts };
@@ -703,6 +794,8 @@ export async function runTick({
       else if (!ticket) drop("ticket is no longer on the board");
       else if (ticket.lane !== "started") drop(`ticket left In Progress (${ticket.stateName ?? ticket.lane})`);
       else if (ticket.labels.includes(LABEL.review)) drop("ticket already handed back (lifecycle:review)");
+      else if (parkedNow.get(p.ticketId)) drop("ticket is held over its start");
+      else if (parkedNow.has(p.ticketId)) entry.result = "waiting"; // it should be held, and holding it failed
       else if (heldBy(ticket.labels).length) drop(`ticket is held (${heldBy(ticket.labels).join(", ")}): a turn already ran on it`);
       else if (!p.writeKnown && !ticket.labels.includes(LABEL.working)) drop("the dispatch write is not on the ticket (no agent:working)");
       else if (!p.command) drop("journal intent carries no command");
@@ -1238,9 +1331,21 @@ export async function runTick({
       }
       return null;
     };
-    const { picked, blocked, waiting } = await pickDispatches(candidates, slots.free, blockerOf);
+    let { picked, blocked, waiting } = await pickDispatches(candidates, slots.free, blockerOf);
     out.blocked = blocked.map((b) => ({ key: b.ticket.key, why: b.why }));
     out.waiting = waiting.map((t) => t.key);
+    // A ticket whose start is refused gives its slot to the next one waiting, so it cannot hold the queue up.
+    let refills = startGate ? START_REFILL_CAP : 0;
+    // The ones refused longest ago, or never, go first: the same few refusals cannot use up every tick's tries.
+    const refill = async () => {
+      if (refills-- <= 0) return;
+      const next = await pickDispatches([...waiting].sort((a, b) => (refusedAt.get(a.id) ?? 0) - (refusedAt.get(b.id) ?? 0)), 1, blockerOf);
+      picked.push(...next.picked);
+      const taken = new Set([...next.picked, ...next.blocked.map((b) => b.ticket)].map((t) => t.id));
+      waiting = waiting.filter((t) => !taken.has(t.id));
+      out.blocked.push(...next.blocked.map((b) => ({ key: b.ticket.key, why: b.why })));
+      out.waiting = waiting.map((t) => t.key);
+    };
 
     // 5. Dispatch.
     for (const candidate of picked) {
@@ -1281,6 +1386,34 @@ export async function runTick({
         continue;
       }
 
+      const ids = { agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key };
+      let started = null;
+      if (startGate) {
+        const d = await startGate.decide({
+          ws, board, identifier: scope.identifier, ticket, agentId: route.agentId, dispatchId, commandId,
+          toState: snap.lanes.inProgress,
+          labelName: (id) => snap.labelNameOf.get(id) ?? id,
+          stateName: (id) => snap.lanes.nameOf.get(id) ?? String(id),
+        });
+        record({ action: "start.decision", dispatch_id: dispatchId, ...ids, decision: d.decision ?? "none", proceed: d.proceed, ...(d.operationId ? { operation_id: d.operationId, policy_rev: d.policyRev } : {}), ...(d.reasons ? { reasons: d.reasons } : {}), ...(d.advisories?.length ? { advisories: d.advisories } : {}), ...(d.undecided ?? d.why ? { why: d.undecided ?? d.why } : {}) });
+        entry.start = d.decision ?? "none";
+        if (d.undecided) out.warnings.push(`${ticket.key}: started without a start decision: ${d.undecided}`);
+        if (!d.proceed) {
+          entry.result = "skipped";
+          entry.why = d.why;
+          await refill();
+          continue;
+        }
+        started = d.started ?? null;
+      }
+      /** What Plane did with the write, for the start's receipt. */
+      const settleStart = async (patch) => {
+        if (!started) return null;
+        const r = await startGate.settle(started, patch);
+        record({ action: "start.receipt", ...ids, operation_id: started.operationId, provider_outcome: r.provider_outcome ?? "in_flight", why: r.why ?? r.reason ?? null, ...(r.interleaved ? { other_fields: r.interleaved } : {}) });
+        return r;
+      };
+
       record({ action: "dispatch.intent", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, command });
       try {
         await plane.editIssue(ticket.id, { addLabels: [workingId], fields }, ws, board);
@@ -1292,8 +1425,20 @@ export async function runTick({
         // A refusal is final; any other failure may have applied, so the next
         // tick checks the ticket live and publishes if the write is there.
         record({ action: "dispatch.write", dispatch_id: dispatchId, command_id: commandId, agent_id: route.agentId, board_id: board, ticket_id: ticket.id, key: ticket.key, ok: false, definitive: definitiveFailure(err), error: entry.error });
+        await settleStart(definitiveFailure(err) ? "refused" : "unknown");
         continue;
       }
+      const receipt = await settleStart("applied");
+      if (receipt?.interleaved) {
+        // Never sent, even when holding the ticket fails: the next tick holds it then.
+        entry.result = "withheld";
+        entry.why = "someone else edited the ticket during its start";
+        record({ action: "dispatch.dropped", dispatch_id: dispatchId, command_id: commandId, ...ids, why: entry.why });
+        await holdStart({ park: { reason: "start_unproven", why: `also edited: ${receipt.interleaved.join(", ")}`, operationId: started.operationId, receipt: receipt.receipt }, scope, out, snap, ticket, withheld: true });
+        continue;
+      }
+      // The decision reaches the bus before the work order does: a turn is only billed to a start already on record.
+      if (started) await startGate.flushed();
       try {
         const res = await publish(command);
         entry.result = "dispatched";
@@ -1554,6 +1699,7 @@ export async function runTick({
     }
   }
 
+  if (startGate) await startGate.flushed();
   report.ok = report.errors.length === 0 && report.scopes.every((s) => s.errors.length === 0);
   // The finished plan, for read-only callers (`krebs status`). It changes nothing in the report.
   if (inspect) inspect(inspected.map((i) => ({ scope: i.scope, out: i.out, snap: i.snap, tickets: i.tickets(), triageEpics: epics })));
