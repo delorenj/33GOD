@@ -189,6 +189,7 @@ class ComposeSemanticValidationTests(unittest.TestCase):
             ("bloodbank-nats-ephemeral", lambda broker: broker.update(entrypoint=["/bin/sh", "-xc"])),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("memswap_limit")),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("ulimits")),
+            ("bloodbank-nats-ephemeral", lambda broker: broker.pop("tmpfs")),
             ("bloodbank-nats-ephemeral", lambda broker: broker.pop("profiles")),
         ):
             model = self.canonical_model("ephemeral")

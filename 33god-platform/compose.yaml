@@ -59,11 +59,20 @@ services:
         for name in $$(grep -o 'password: $$[A-Z0-9_]*' /etc/nats/ephemeral.conf | cut -d '$$' -f 2); do
           printenv "$$name" | grep -qxE '[A-Za-z][A-Za-z0-9]{31,}' || { echo "$$name must be 32 or more letters and digits, a letter first" >&2; exit 78; }
         done
+        umask 077
+        cp /etc/nats/broker.crt /etc/nats/tls/cert.pem
+        printenv BB_EPHEMERAL_TLS_KEY | base64 -d > /etc/nats/tls/key.pem
+        [ -s /etc/nats/tls/key.pem ] || { echo "BB_EPHEMERAL_TLS_KEY must be the TLS key as one line of base64" >&2; exit 78; }
+        unset BB_EPHEMERAL_TLS_KEY
         exec nats-server -c /etc/nats/ephemeral.conf -m 8222
+    # Names only; the passwords and the TLS key come from the environment of `docker compose`.
     env_file:
-      # Names only; the passwords come from the environment of `docker compose`.
       - path: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/logins
         required: false
+    environment:
+      - BB_EPHEMERAL_TLS_KEY
+    # nats-server takes its key from a file, so that file exists only in this container's memory.
+    tmpfs: ["/etc/nats/tls:mode=0700,size=64k"]
     ports:
       - target: 4222
         published: "${BLOODBANK_NATS_EPHEMERAL_PORT:-4223}"
@@ -76,8 +85,8 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/tls
-        target: /etc/nats/tls
+        source: ${BLOODBANK_EPHEMERAL_DIR:-${HOME}/.config/bloodbank/ephemeral}/broker.crt
+        target: /etc/nats/broker.crt
         read_only: true
         bind:
           create_host_path: false

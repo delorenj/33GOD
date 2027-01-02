@@ -144,6 +144,11 @@ EPHEMERAL_BROKER_COMMAND = """\
 for name in $$(grep -o 'password: $$[A-Z0-9_]*' /etc/nats/ephemeral.conf | cut -d '$$' -f 2); do
   printenv "$$name" | grep -qxE '[A-Za-z][A-Za-z0-9]{31,}' || { echo "$$name must be 32 or more letters and digits, a letter first" >&2; exit 78; }
 done
+umask 077
+cp /etc/nats/broker.crt /etc/nats/tls/cert.pem
+printenv BB_EPHEMERAL_TLS_KEY | base64 -d > /etc/nats/tls/key.pem
+[ -s /etc/nats/tls/key.pem ] || { echo "BB_EPHEMERAL_TLS_KEY must be the TLS key as one line of base64" >&2; exit 78; }
+unset BB_EPHEMERAL_TLS_KEY
 exec nats-server -c /etc/nats/ephemeral.conf -m 8222
 """
 
@@ -402,6 +407,10 @@ def validate_model(model_name: str, model: dict[str, Any], source_root: Path) ->
         )
         require(broker.get("ulimits") == {"core": 1}, "bloodbank-nats-ephemeral must leave no core dump")
         require(all(mount.get("read_only") is True for mount in broker.get("volumes", [])), "bloodbank-nats-ephemeral must mount its files read-only")
+        require(
+            broker.get("tmpfs") == ["/etc/nats/tls:mode=0700,size=64k"] and broker.get("environment") == {"BB_EPHEMERAL_TLS_KEY": None},
+            "bloodbank-nats-ephemeral must take its TLS key from the environment and keep it in memory",
+        )
 
     if model_name == "cloud":
         gate = _service(model, "cloud-unsupported")
