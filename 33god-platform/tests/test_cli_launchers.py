@@ -368,7 +368,7 @@ probe = { bin = "gtool", args = ["--version"], expect = "version" }
         self.assertIn("npm-global:@delorenj/skillex", packages)  # one install path for npm CLIs: the npm prefix, no mise npm tool
         self.assertFalse([p for p in packages if p.startswith("mise-npm:")])
         probed = {p["bin"] for item in config["node_cli"] for p in launchers.node_probes(item)}
-        self.assertTrue({"pj", "pjangler", "px", "pilot", "px-supervised", "flume", "fl", "krebs", "skillex"} <= probed)
+        self.assertTrue({"pj", "pjangler", "px", "pilot", "flume", "fl", "krebs", "skillex"} <= probed)
 
 
 if __name__ == "__main__":

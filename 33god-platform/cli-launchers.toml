@@ -47,13 +47,9 @@ probes = [{ bin = "pjangler", args = ["--version"], expect = "version" }]
 
 [[node_cli]]
 package = "repo:pilot"
-bins = ["px", "pilot", "px-supervised"]
+bins = ["px", "pilot"]
 probe = { bin = "px", args = ["--version"], expect = "version" }
-# px-supervised prints its usage and exits 1 when run without a run id.
-probes = [
-  { bin = "pilot", args = ["--version"], expect = "version" },
-  { bin = "px-supervised", args = ["--help"], expect = "prefix:pilot: usage: px-supervised", exit = 1 },
-]
+probes = [{ bin = "pilot", args = ["--version"], expect = "version" }]
 
 [[node_cli]]
 package = "repo:flume/packages/flume-hr"

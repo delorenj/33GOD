@@ -29,14 +29,14 @@ test("actual Pilot estimate command with injected writer emits a receipt our ada
   assert.equal(request.ifUnset,true); assert.equal(request.points,2);
   assert.equal(confirmOwnWork({status:0,document},{id:"child",ref:"PX-2"},2,id).points,2);
 });
-test("actual Pilot managed-board refusal is classified without a provider write", () => {
+test("actual Pilot read-only refusal is classified without a provider write", () => {
   const script=`import {estimate} from ${JSON.stringify(pathToFileURL(join(root,"src/commands/estimate.js")).href)};import {setJson} from ${JSON.stringify(pathToFileURL(join(root,"src/output.js")).href)};
 const i=${JSON.stringify(issue)};class P{async issues(){return [i]} async get(u){if(u.includes('expand=estimate_point'))return {estimate_point:null};throw Error('unexpected')} boardUrl(){return '/board'}};
-setJson(true);await estimate({...${JSON.stringify(cfg)},execution:{mode:'managed'}},['PX-2','2'],{'if-unset':true,'operation-id':${JSON.stringify(id)}},P);`;
-  const p=spawnSync(process.execPath,["--input-type=module","-e",script],{encoding:"utf8"});
+setJson(true);await estimate({...${JSON.stringify(cfg)}},['PX-2','2'],{'if-unset':true,'operation-id':${JSON.stringify(id)}},P);`;
+  const p=spawnSync(process.execPath,["--input-type=module","-e",script],{encoding:"utf8",env:{...process.env,PILOT_READ_ONLY:"1"}});
   assert.equal(p.status,1,p.stderr);
   const refusal=confirmRefusal({status:p.status,document:JSON.parse(p.stdout)}, {id:"child",ref:"PX-2"}, id);
-  assert.equal(refusal?.reason,"managed_board");
+  assert.equal(refusal?.reason,"read_only");
 });
 test("launcher carries Pilot state root without requiring manual migration flags", () => {
   const {argv}=launchArgv({key:'PX-2',projectPath:'/fixture',agentId:'a',commandId:'abc',triageId:'def',boardId:'board',ticketId:'child'},{env:{HOME:'/home/test',XDG_STATE_HOME:'/state'}});
