@@ -8,6 +8,8 @@ import { defaultDbPath } from "./store.mjs";
 import { bindDetailed, binding, observeTurn } from "../binding/index.mjs";
 import { submitDetailed } from "../binding/submit.mjs";
 import { startDetailed, startReceipt, startReconcile, startStatus } from "../start/index.mjs";
+import { startBegin, startSettle } from "../start/external.mjs";
+import { loadPlane } from "../tick/deps.mjs";
 
 export const AUTHORITY_USAGE = `krebs authority: the I-19 lineage authority (contract krebs-i19-authority/3)
 
@@ -34,6 +36,12 @@ Verbs (request JSON on stdin, response JSON on stdout):
   start-receipt {operation_id, provider_receipt{writer_member_uuid, patch: applied|refused|unknown,
                  to_state_id?, issue{state}, activities[]}} what Plane did with a permitted start
   start-reconcile  the same request                         settle an open start, or change nothing
+  start-begin   {schema, workspace_slug, board_uuid, issue_uuid, identifier, to_state_uuid,
+                 writer_member_uuid, client, writer, request_id, also_writes?{labels[], assignees[]}}
+                                                            a writer outside the tick asks before its PATCH;
+                                                            Krebs reads Plane and names the actor itself
+  start-settle  {schema, started, patch: applied|refused|unknown, writer_member_uuid?}
+                                                            and says afterwards what became of it
   start-status  {}                                          the policy in force and the tallies so far
   publish       {}                                          send unpublished outbox rows (bb-emit --strict --ack)
   backup        {dest}                                      SQLite online backup (marked restore_pending)
@@ -76,7 +84,7 @@ export async function authorityMain(args, { env = process.env, stdout = process.
     return 2;
   }
   const detailed = { mutate: mutateDetailed, bind: bindDetailed, submit: submitDetailed, start: startDetailed };
-  const fn = detailed[verb] ?? ({ ...VERBS, binding, "observe-turn": observeTurn, "start-receipt": startReceipt, "start-reconcile": startReconcile, "start-status": startStatus })[verb];
+  const fn = detailed[verb] ?? { "start-begin": startBegin, "start-settle": startSettle }[verb] ?? ({ ...VERBS, binding, "observe-turn": observeTurn, "start-receipt": startReceipt, "start-reconcile": startReconcile, "start-status": startStatus })[verb];
   if (!fn) {
     stdout.write(JSON.stringify({ outcome: "bad_request", reason: `unknown verb ${verb}; use krebs authority --help` }) + "\n");
     return 2;
@@ -94,7 +102,11 @@ export async function authorityMain(args, { env = process.env, stdout = process.
   try {
     let response;
     let committed = false;
-    if (detailed[verb]) {
+    if (verb === "start-begin" || verb === "start-settle") {
+      response = await (verb === "start-begin" ? startBegin : startSettle)(req, opts, () => loadPlane(env));
+      // After a permission the caller is waiting to write: its settle publishes the decision.
+      committed = verb === "start-settle" || response.decision === "refused";
+    } else if (detailed[verb]) {
       const d = detailed[verb](req, opts);
       response = d.response ?? d;
       committed = Boolean(d.committed);

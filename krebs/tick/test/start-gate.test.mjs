@@ -13,6 +13,7 @@ import { Journal, pendingPublishes } from "../journal.mjs";
 import * as A from "../../lineage/index.mjs";
 import { createStartGate } from "../../start/gate.mjs";
 import { startStatus } from "../../start/index.mjs";
+import { startBegin, startSettle } from "../../start/external.mjs";
 import { withDb } from "../../test/authority/helpers.mjs";
 import { FakePlane, NOW, SOLO, fakePublisher, issue, labelId, registryFixture, tempDir } from "./helpers.mjs";
 
@@ -392,4 +393,135 @@ test("more refused tickets than one tick tries do not keep the ones behind them 
   const r = rig([held, ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => ticket(n, { parent: 1, sort: n })), ticket(10, { sort: 10 })]);
   assert.equal((await r.tick()).dispatches.some((d) => d.result === "dispatched"), false);
   assert.deepEqual((await r.tick()).dispatches.filter((d) => d.result === "dispatched").map((d) => d.key), ["SOLO-10"]);
+});
+
+// --- a writer outside the tick: krebs authority start-begin / start-settle (PX-58) ---
+
+const PM = "member-pm";
+
+/** Pilot's side over the same rig: ask, write with the PM's key the way `px claim` does, say what happened. */
+function pilot(r, { member = PM, client = "hermes" } = {}) {
+  const opts = { ...r.opts, identities: { "solo-pm": PM }, pause: async () => {} };
+  const connect = async () => ({ plane: r.plane, base: "https://plane.example" });
+  let n = 0;
+  return {
+    begin: (id = "i-1", extra = {}) => startBegin({ schema: "krebs.start-begin/1", workspace_slug: "33god", board_uuid: SOLO, issue_uuid: id, identifier: "SOLO", to_state_uuid: "s-ip", writer_member_uuid: member, client, writer: "pilot", request_id: `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`, also_writes: { labels: [labelId("agent:working")], assignees: [PM] }, ...extra }, opts, connect),
+    write(id = "i-1", actor = member) {
+      const at = r.opts.now().toISOString();
+      r.plane.log(id, { field: "assignees", new_value: "pm", new_identifier: PM }, at, actor);
+      r.plane.log(id, { field: "labels", new_value: "agent:working", new_identifier: labelId("agent:working") }, at, actor);
+      r.plane.move(id, "s-ip", actor, at);
+    },
+    settle: (started, patch = "applied", extra = {}) => startSettle({ schema: "krebs.start-settle/1", started, patch, ...extra }, opts, connect),
+  };
+}
+
+test("PX-58: a registered agent's start is decided under its own name, and its claim is proven whole", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  const d = await px.begin();
+  assert.deepEqual([d.proceed, d.decision, d.undecided], [true, "permitted", null], JSON.stringify(d));
+  assert.equal(d.updated_at, r.plane.board(SOLO).issues.get("i-1").updated_at);
+  const [s] = r.starts();
+  assert.deepEqual([s.actor, s.writer, JSON.parse(s.inputs).expected.writer_member_uuid], ["solo-pm", "pilot", PM]);
+  px.write();
+  assert.deepEqual(await px.settle(d.started), { outcome: "ok", schema: "krebs.start-settle/1", provider_outcome: "confirmed", why: "activity_shows_this_start" });
+});
+
+test("PX-58: the same request gets the same answer, and its id serves no other ticket", async () => {
+  const r = rig([ticket(1), ticket(2), ticket(3, { labels: ["lifecycle:blocked"] })]);
+  const px = pilot(r);
+  const again = { request_id: "00000000-0000-4000-8000-0000000000aa" };
+  const first = await px.begin("i-1", again);
+  assert.deepEqual((await px.begin("i-1", again)).started, first.started);
+  assert.equal((await px.begin("i-2", again)).outcome, "bad_request");
+  const no = { request_id: "00000000-0000-4000-8000-0000000000ab" };
+  for (let i = 0; i < 2; i++) assert.deepEqual((({ proceed, decision, reasons }) => [proceed, decision, reasons.map((x) => x.code)])(await px.begin("i-3", no)), [false, "refused", ["held"]]);
+  assert.equal(r.starts().length, 2);
+});
+
+test("PX-58: two writers ask for one ticket: one may go, the other is told to wait", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  const [a, b] = [await px.begin(), await px.begin()];
+  assert.deepEqual([a.proceed, b.proceed, b.reasons[0].code], [true, false, "start_in_flight"]);
+  // The first one's PATCH is refused by Plane: the ticket is free again.
+  assert.equal((await px.settle(a.started, "refused")).provider_outcome, "not_applied");
+  assert.equal((await px.begin()).proceed, true);
+});
+
+test("PX-58: a start whose answer was lost is settled by the next one that asks, without a sweep", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  await px.begin();
+  px.write();
+  r.plane.move("i-1", "s-todo", PM);
+  const d = await px.begin();
+  assert.equal(d.decision, "permitted", JSON.stringify(d));
+  assert.deepEqual(r.starts().map((s) => s.provider_outcome), ["confirmed", "in_flight"]);
+});
+
+test("PX-58: the tick's sweep settles another writer's start by that writer's member and lane", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  const d = await px.begin();
+  r.plane.silent = true;
+  px.write();
+  assert.equal((await px.settle(d.started)).provider_outcome, "in_flight");
+  r.plane.silent = false;
+  px.write();
+  await r.tick();
+  assert.equal(r.starts()[0].provider_outcome, "confirmed");
+});
+
+test("PX-58: a PATCH that fell back to another key is proven by that key's member, also in a later sweep", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  const d = await px.begin();
+  assert.equal((await px.settle(d.started, "applied", { writer_member_uuid: OPERATOR })).provider_outcome, "in_flight");
+  px.write("i-1", OPERATOR);
+  await r.tick();
+  assert.equal(r.starts()[0].provider_outcome, "confirmed");
+});
+
+test("PX-58: a hold put on between the decision and the write is not called part of the start", async () => {
+  const r = rig([ticket(1)]);
+  const px = pilot(r);
+  const d = await px.begin();
+  r.plane.log("i-1", { field: "labels", new_value: "lifecycle:human", new_identifier: labelId("lifecycle:human") }, undefined, OPERATOR);
+  px.write();
+  const s = await px.settle(d.started);
+  assert.deepEqual([s.provider_outcome, s.why], ["in_flight", "another_writer"]);
+});
+
+test("PX-58: the operator is not asked; a session without an identity goes through until the cutover covers the ticket", async () => {
+  const ask = async (who, policy, created) => {
+    const r = rig([ticket(1, { created })], { policy });
+    const d = await pilot(r, who).begin();
+    assert.equal(r.starts().length, 0);
+    return [d.proceed, d.decision, d.reasons.map((x) => x.code)];
+  };
+  const person = { member: OPERATOR, client: null };
+  const session = { member: OPERATOR, client: "claude-code" };
+  assert.deepEqual(await ask(person, CUTOVER), [true, "not_asked", []]);
+  assert.deepEqual(await ask(session, undefined), [true, "not_asked", ["no_registered_agent"]]);
+  assert.deepEqual(await ask(session, CUTOVER), [false, "not_asked", ["no_registered_agent"]]);
+  assert.deepEqual(await ask(session, CUTOVER, "2026-10-01T00:00:00Z"), [true, "not_asked", ["no_registered_agent"]]);
+});
+
+test("PX-58: what Krebs cannot decide goes through before the cutover and is held after it", async () => {
+  for (const [policy, proceed] of [[undefined, true], [CUTOVER, false]]) {
+    const missing = await pilot(rig([ticket(1)], { registered: false, policy })).begin();
+    assert.deepEqual([missing.proceed, missing.decision, missing.undecided], [proceed, "undecided", "store_missing"]);
+    const r = rig([ticket(1)], { policy });
+    r.plane.failActivities = () => new Error("HTTP 502");
+    assert.deepEqual((({ proceed: p, decision }) => [p, decision])(await pilot(r).begin()), [proceed, "undecided"]);
+  }
+});
+
+test("PX-58: a malformed request is refused, and a test run never reaches the live store", async () => {
+  const px = pilot(rig([ticket(1)]));
+  for (const extra of [{ schema: "x" }, { request_id: "1" }, { also_writes: { labels: [1] } }, { to_state_uuid: "" }]) assert.equal((await px.begin("i-1", extra)).outcome, "bad_request", JSON.stringify(extra));
+  const d = await startBegin({ schema: "krebs.start-begin/1", workspace_slug: "33god", board_uuid: SOLO, issue_uuid: "i-1", to_state_uuid: "s-ip", writer_member_uuid: PM, writer: "pilot", request_id: "00000000-0000-4000-8000-0000000000ac" }, { env: { NODE_TEST_CONTEXT: "1", HOME: tempDir() } }, () => assert.fail("reached Plane"));
+  assert.equal(d.undecided, "a test run has no lineage authority");
 });

@@ -56,7 +56,7 @@ Usage:
   krebs delivery read-observation --id SHA256 --json
   krebs delivery read-snapshot --sha256 SHA256 --json
   krebs delivery observation-schema --json
-  krebs authority init|mutate|operation|close|snapshot|start|start-receipt|start-reconcile|start-status|publish|backup|restore|payload-hash --json < request.json
+  krebs authority init|mutate|operation|close|snapshot|start|start-receipt|start-reconcile|start-begin|start-settle|start-status|publish|backup|restore|payload-hash --json < request.json
 
 Observation intake retains producer evidence only; it grants no completion, delivery,
 cleanup or dispatch authority. Use 'krebs delivery --help' for result/exit semantics.

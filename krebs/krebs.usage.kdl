@@ -138,6 +138,12 @@ cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON
     cmd start-reconcile help="Settle an open start from Plane's activity, or change nothing" {
         flag --json help="Machine-readable (always on)"
     }
+    cmd start-begin help="A writer outside the tick (Pilot) asks before it moves a ticket to a started lane; Krebs reads Plane and names the actor from the writer's member" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd start-settle help="What became of that write: applied, refused or unknown" {
+        flag --json help="Machine-readable (always on)"
+    }
     cmd start-status help="The start policy in force and the decisions so far" {
         flag --json help="Machine-readable (always on)"
     }

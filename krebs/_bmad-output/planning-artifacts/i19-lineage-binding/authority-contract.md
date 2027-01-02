@@ -554,13 +554,34 @@ As built (33GOD-208, `krebs/start/`, 2027-01-02; no change to the contract id):
 - An `unknown` decision stores nothing, so its operation id can be used again.
 - `unknown` also ends, as `confirmed` or `not_applied`, once the ticket has left the started state.
 - `native_start` is recorded always. It is parked only for a ticket created at or after `cutover`.
+- `start` takes an optional `expected: {to_state_id, writer_member_uuid, labels[], assignees[]}`: what the PATCH
+  writes, and with whose key. A reconcile judges the start by it, so a claim's label and assignee rows belong to
+  the claim. It is kept with the decision's inputs and is not in the published event.
+
+A writer outside the tick uses two verbs over the same gate (PX-58, `krebs/start/external.mjs`), so nothing but
+Krebs reads Plane for a decision:
+
+- `start-begin` `{schema: "krebs.start-begin/1", workspace_slug, board_uuid, issue_uuid, identifier, to_state_uuid,
+  writer_member_uuid, client, writer, request_id, also_writes?, base?}` answers `{proceed, decision: permitted|
+  refused|undecided|not_asked, reasons: [{code, text}], undecided, cutover_in_force, updated_at, started}`. The
+  caller writes only when `proceed`, and only while the ticket's `updated_at` is still the one decided on. The same
+  `request_id` gets the same answer.
+- `start-settle` `{schema: "krebs.start-settle/1", started, patch: applied|refused|unknown, writer_member_uuid?}`
+  answers `{provider_outcome, why}`. `in_flight` is settled by the board's next sweep, or by the next
+  `start-begin` of that ticket.
+- The actor is the agent the authority certified `writer_member_uuid` to be (`agent_identities`). A caller never
+  names one. The operator's member with no agent client is the operator: `not_asked`, and free to go. Any other
+  member has no registered agent: `not_asked` with `no_registered_agent`, which goes through until the cutover
+  covers the ticket and is held from then on.
+- `undecided` proceeds before the cutover and holds after it, as in the tick.
 
 Writer coverage (inventory in [start-writers.md](start-writers.md)):
 
 | Writer | Path | Status under r3 |
 | --- | --- | --- |
-| Krebs tick and watch dispatch | `krebs/tick/select.mjs`, `run.mjs` | must call `start` (33GOD-208) |
-| Pilot claim, move, create, override, lifecycle callers, landing sweep | Pilot (PX-58) | must call `start` |
+| Krebs tick and watch dispatch | `krebs/tick/select.mjs`, `run.mjs` | calls `start` (33GOD-208) |
+| Pilot claim, move, create, override, lifecycle callers, landing sweep | Pilot `PlaneBoard.edit` / `move` and the creates (PX-58) | call `start-begin` and `start-settle` |
+| An attended agent session (Claude Code, Codex, ...) through Pilot | the operator's or a shared agent key | `not_asked`: it has no registered identity. It needs one before a cutover is set |
 | Operator in the Plane UI | native | exempt (operator move) |
 | Plane automation, imports, bulk edits, other API keys | native | detected only, through `ticket.state.observed` / `ticket.parent.observed` (or the tick's activity read until BB-101 lands) and parked; held under PX-30/PX-36 |
 

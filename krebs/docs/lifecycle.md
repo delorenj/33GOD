@@ -94,6 +94,8 @@ The dispatch guard requires all of the following:
 - no open blocking relation
 - a permitted start decision from the lineage authority: no hold on any ancestor, no earlier start still unsettled, the children Plane shows and, for tickets created after the cutover date in `start/policy.json` (not set yet), an estimate
 
+An agent that starts a ticket with `px` (claim, move, a `--state` override, a create in a started lane) gets the same start decision, from the same store: Pilot asks `krebs authority start-begin` before its write and reports with `start-settle` after it. The dispatch rules above stay the tick's: `px` does not check slots or triage.
+
 Candidates are taken in Plane's Todo order (`sort_order`), then by priority, then by sequence id.
 
 ## Orphans: the resume path

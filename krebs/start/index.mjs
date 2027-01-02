@@ -144,6 +144,8 @@ function startProblem(req) {
   if (!Array.isArray(p.children) || p.children.some((c) => typeof c?.ticket_key !== "string")) return "provider_read.children must be a list of tickets";
   if (!Array.isArray(p.ancestors) || p.ancestors.some((a) => typeof a?.ticket_key !== "string")) return "provider_read.ancestors must be a list of tickets";
   if ([i, ...p.ancestors].some((t) => !strings(t.labels) || !strings(t.assignees))) return "labels and assignees must be lists of strings on the issue and every ancestor";
+  const e = req.expected;
+  if (e !== undefined && (!e || typeof e !== "object" || typeof e.to_state_id !== "string" || !e.to_state_id || typeof e.writer_member_uuid !== "string" || !e.writer_member_uuid || !strings(e.labels) || !strings(e.assignees))) return "expected must be {to_state_id, writer_member_uuid, labels[], assignees[]}";
   if (req.payload_sha256 !== undefined && req.payload_sha256 !== payloadSha256(req)) return "payload_sha256 does not match the request";
   return null;
 }
@@ -203,7 +205,7 @@ export function startDetailed(req, opts = {}) {
     db.prepare("INSERT INTO operation (operation_id, principal, kind, payload_sha256, target_keys, incarnation, outcome, revision, result, recorded_at) VALUES (?, ?, 'start', ?, ?, ?, ?, ?, ?, ?)")
       .run(req.operation_id, principalString(req.principal), hash, JSON.stringify([req.ticket_key]), ctx.incarnation, response.outcome, head.revision, JSON.stringify(response), ctx.nowIso);
     db.prepare("INSERT INTO start_decision (operation_id, ticket_key, actor, decision, reasons, inputs, policy_rev, writer, provider_transition, provider_outcome) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(req.operation_id, req.ticket_key, req.actor, decision, JSON.stringify(reasons), JSON.stringify({ provider_read: read, advisories, evidence }), policy.policy_rev, writer, JSON.stringify(transition), decision === "permitted" ? "in_flight" : "none");
+      .run(req.operation_id, req.ticket_key, req.actor, decision, JSON.stringify(reasons), JSON.stringify({ provider_read: read, advisories, evidence, ...(req.expected ? { expected: req.expected } : {}) }), policy.policy_rev, writer, JSON.stringify(transition), decision === "permitted" ? "in_flight" : "none");
 
     const id = eventId(req.operation_id, START_TYPE);
     const subject = START_TYPE.replace(/^bloodbank\./, "bloodbank.evt.");
@@ -235,11 +237,12 @@ const idOf = (v) => (v && typeof v === "object" ? v.id : v) ?? null;
  *   issue: {state} | null, issue_missing?, activities: [Plane rows] | null}
  * lastActivityAt: the newest activity row the caller had read before it asked
  * (provider_read.last_activity_at), when it read them.
+ * expected: what the caller said its PATCH writes beside the state (see `start`).
  * Returns {provider_outcome, why, activity_id?, ended_by?}. `in_flight` means the
  * activity does not prove anything yet; `unknown` means it proves another writer
  * edited the ticket between the read and the PATCH.
  */
-export function judgeReceipt({ transition, decidedAt, lastActivityAt = null }, receipt, { operators, nowMs }) {
+export function judgeReceipt({ transition, decidedAt, lastActivityAt = null, expected = null }, receipt, { operators, nowMs }) {
   if (receipt.patch === "refused") return { provider_outcome: "not_applied", why: "plane_refused" };
   if (receipt.issue_missing === true) return { provider_outcome: "not_applied", why: "ticket_gone" };
   if (!Array.isArray(receipt.activities)) return { provider_outcome: "in_flight", why: "activity_unreadable" };
@@ -259,7 +262,9 @@ export function judgeReceipt({ transition, decidedAt, lastActivityAt = null }, r
   if (own) {
     // Same member and same second is not enough: the operator's own edits carry the tick's member. `epoch` is when
     // the edit was made, so an earlier edit still counts when Plane logs it after ours.
-    const ofThisPatch = (r) => r === own || (r.member === own.member && r.epoch === own.epoch && r.field === "labels" && r.new_value === WORKING);
+    const named = (r, list) => [r.new_identifier, r.old_identifier, r.new_value, r.old_value].some((v) => v && list.includes(v));
+    const inPatch = (r) => (r.field === "labels" ? (expected ? named(r, expected.labels) : r.new_value === WORKING) : r.field === "assignees" && named(r, expected?.assignees ?? []));
+    const ofThisPatch = (r) => r === own || (r.member === own.member && r.epoch === own.epoch && inPatch(r));
     const others = rows.filter((r) => material(r) && !ofThisPatch(r) && (r.at <= own.at || Number(r.epoch) < Number(own.epoch)));
     const moved = rows.find((r) => r.field === "state" && r.at > own.at);
     if (!others.length) return { provider_outcome: "confirmed", why: "activity_shows_this_start", activity_id: own.id };
@@ -284,7 +289,8 @@ function settle(req, opts, { final }) {
     if (!row) return unknown("no_operation_row", { operation_id: req.operation_id });
     if (row.decision !== "permitted") return { outcome: "refused", reason: "not_permitted", operation_id: req.operation_id };
     if (["confirmed", "not_applied"].includes(row.provider_outcome)) return answer(row.provider_outcome, { why: JSON.parse(row.provider_receipt).why, replay: true });
-    const verdict = judgeReceipt({ transition: JSON.parse(row.provider_transition), decidedAt: row.recorded_at, lastActivityAt: JSON.parse(row.inputs).provider_read.last_activity_at }, receipt, { operators: ctx.operators, nowMs: ms(ctx.nowIso) });
+    const inputs = JSON.parse(row.inputs);
+    const verdict = judgeReceipt({ transition: JSON.parse(row.provider_transition), decidedAt: row.recorded_at, lastActivityAt: inputs.provider_read.last_activity_at, expected: inputs.expected }, receipt, { operators: ctx.operators, nowMs: ms(ctx.nowIso) });
     let next = verdict.provider_outcome;
     if (next === "in_flight" && (final || row.provider_outcome === "unknown")) next = "unknown";
     // A reconcile only ever moves a start to a settled outcome. Saying "unknown" is the receipt's job.
@@ -300,11 +306,18 @@ export const startReceipt = (req, opts = {}) => settle(req, opts, { final: true 
 /** A later look at the same start. Moves `in_flight` or `unknown` to a settled outcome, or changes nothing. */
 export const startReconcile = (req, opts = {}) => settle(req, opts, { final: false });
 
-/** Permitted starts not settled yet on one board, oldest first. */
+/**
+ * Permitted starts not settled yet on one board, oldest first. `expected` is what the start's own PATCH writes,
+ * and by whom: the last receipt's writer when there is one (a PATCH can fall back to another key).
+ */
 export function openStarts({ project_uuid }, opts = {}) {
   const out = transact(opts, (db) => ({
-    starts: db.prepare("SELECT s.operation_id, s.ticket_key, s.provider_outcome, s.provider_transition, s.actor, o.recorded_at FROM start_decision s JOIN operation o USING (operation_id) JOIN ticket t USING (ticket_key) WHERE s.provider_outcome IN ('in_flight','unknown') AND t.project_uuid = ? ORDER BY o.recorded_at").all(project_uuid)
-      .map((r) => ({ ...r, provider_transition: JSON.parse(r.provider_transition) })),
+    starts: db.prepare("SELECT s.operation_id, s.ticket_key, s.provider_outcome, s.provider_transition, s.provider_receipt, s.inputs, s.actor, o.recorded_at FROM start_decision s JOIN operation o USING (operation_id) JOIN ticket t USING (ticket_key) WHERE s.provider_outcome IN ('in_flight','unknown') AND t.project_uuid = ? ORDER BY o.recorded_at").all(project_uuid)
+      .map(({ inputs, provider_receipt, ...r }) => {
+        const expected = JSON.parse(inputs).expected ?? null;
+        const writer = provider_receipt ? JSON.parse(provider_receipt).writer_member_uuid : null;
+        return { ...r, provider_transition: JSON.parse(r.provider_transition), expected: expected && writer ? { ...expected, writer_member_uuid: writer } : expected };
+      }),
   }));
   return out.starts ?? [];
 }

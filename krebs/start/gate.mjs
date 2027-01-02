@@ -12,6 +12,8 @@ import { activitiesOf } from "../tick/episode.mjs";
 import { RELAY_AGENT, SETTLE_MS, coveredByCutover, cutoverInForce, holdDone, holdsDue, lineageView, openStarts, recordNativeStarts, start, startPolicy, startReceipt, startReconcile, startsSince, unwatched } from "./index.mjs";
 
 export const WRITER = "krebs-tick";
+/** The label the tick writes in the same PATCH as the state. */
+const WORKING = "agent:working";
 const MAX_DEPTH = 20;
 /** Activity lists read per board per tick while looking for native starts; the rest wait for the next one. */
 export const NATIVE_READ_CAP = 20;
@@ -100,7 +102,7 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
   }
 
   /** Register the ticket with its ancestors and children, and read back what the decision needs. */
-  async function prepare({ ws, board, identifier, ticket, agentId, labelName, stateName, ref }) {
+  async function prepare({ ws, board, identifier, ticket, agentId, labelName, stateName, ref, source }) {
     const info = A.storeInfo(opts);
     if (info.outcome !== "ok") undecided(info.reason);
     const first = await read.issue(ticket.id, ws, board);
@@ -110,7 +112,7 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
     const c = {
       ws, board, identifier, info, workspace, principal,
       keyOf: (id) => `${workspace}:${id}`,
-      evidence: { source: "krebs_tick", ref, observed_at: now().toISOString(), actor_member_uuid: principal.plane_member_uuid },
+      evidence: { source, ref, observed_at: now().toISOString(), actor_member_uuid: principal.plane_member_uuid },
       view: (keys = []) => {
         const v = lineageView({ workspace_key: workspace, ticket_key: `${workspace}:${ticket.id}`, keys, actor: agentId }, opts);
         return v.outcome === "ok" ? v : undecided(v.reason);
@@ -160,31 +162,37 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
   }
 
   /**
-   * May this ticket be started? {proceed, why?, undecided?, decision?, reasons?, started?}.
-   * `started` is what settle() needs after the PATCH.
+   * May this ticket be started? {proceed, why?, undecided?, decision?, reasons?, started?, updatedAt?}.
+   * `started` is what settle() needs after the PATCH; `updatedAt` is the ticket version decided on.
+   *
+   * The tick decides for its own PATCH. Another writer (start/external.mjs) also says who it is: `writer`,
+   * `source` of the evidence, the member its PATCH carries, what else the PATCH writes, and the operation id of
+   * each attempt. Without ticket.updatedAt any version may be decided on.
    */
-  async function decide({ ws, board, identifier, ticket, agentId, dispatchId, commandId, toState, labelName, stateName }) {
+  async function decide({ ws, board, identifier, ticket, agentId, dispatchId, commandId = null, toState, labelName, stateName, writer = WRITER, source = "krebs_tick", writerMember = null, alsoWrites = { labels: [WORKING], assignees: [] }, operationIdOf = null }) {
     try {
-      let res;
+      let res, updatedAt;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const p = await prepare({ ws, board, identifier, ticket, agentId, labelName, stateName, ref: dispatchId });
-        if (p.provider_read.issue.updated_at !== ticket.updatedAt) return { proceed: false, why: "changed while the start was being decided" };
+        const p = await prepare({ ws, board, identifier, ticket, agentId, labelName, stateName, ref: dispatchId, source });
+        updatedAt = p.provider_read.issue.updated_at;
+        if (ticket.updatedAt && updatedAt !== ticket.updatedAt) return { proceed: false, why: "changed while the start was being decided" };
         const ticketKey = p.provider_read.issue.ticket_key;
         // The same facts ask the same question: a refusal is stored and announced once, not once per tick.
         const { lineage_revision: _r, read_at: _t, last_activity_at: _a, ...facts } = p.provider_read;
-        const operationId = uuid5(NS_KREBS, `start:${dispatchId}:${agentId}:${p.settled}:${policy.policy_rev}:${sha256Hex(canonicalJson({ facts, lineage: p.lineage }))}`);
-        const req = { principal: p.principal, operation_id: operationId, ticket_key: ticketKey, actor: agentId, to_state: toState.name, writer: WRITER, causation_id: commandId, evidence: p.evidence, provider_read: p.provider_read };
+        const operationId = operationIdOf?.(attempt) ?? uuid5(NS_KREBS, `start:${dispatchId}:${agentId}:${p.settled}:${policy.policy_rev}:${sha256Hex(canonicalJson({ facts, lineage: p.lineage }))}`);
+        const expected = { to_state_id: toState.id, writer_member_uuid: writerMember ?? (await read.writer()), labels: alsoWrites.labels, assignees: alsoWrites.assignees };
+        const req = { principal: p.principal, operation_id: operationId, ticket_key: ticketKey, actor: agentId, to_state: toState.name, writer, expected, causation_id: commandId, evidence: p.evidence, provider_read: p.provider_read };
         const stored = A.storedResult(operationId, p.principal, opts);
         res = stored?.decision === "refused" ? stored : start(req, opts);
         if (res.decision === "permitted") {
           flush();
-          return { proceed: true, decision: "permitted", operationId, advisories: res.advisories, policyRev: res.policy_rev, started: { operationId, ws, board, ticketId: ticket.id, toStateId: toState.id } };
+          return { proceed: true, decision: "permitted", operationId, advisories: res.advisories, policyRev: res.policy_rev, updatedAt, started: { operationId, ws, board, ticketId: ticket.id, toStateId: toState.id, writerMember: expected.writer_member_uuid } };
         }
         if (!["stale_lineage", "children_mismatch"].includes(res.reason)) break;
       }
       if (res.decision !== "refused") undecided(res.reason);
       flush();
-      return { proceed: false, decision: "refused", reasons: res.reasons, operationId: res.operation_id, policyRev: res.policy_rev, why: `start refused: ${res.reasons.join(", ")}` };
+      return { proceed: false, decision: "refused", reasons: res.reasons, operationId: res.operation_id, policyRev: res.policy_rev, updatedAt, why: `start refused: ${res.reasons.join(", ")}` };
     } catch (err) {
       const why = message(err);
       if (cutoverInForce(policy, now().getTime())) return { proceed: false, why: `no start decision: ${why}` };
@@ -193,8 +201,8 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
   }
 
   /** What Plane shows for one start now, as a provider receipt. */
-  async function receiptOf({ ws, board, ticketId, toStateId }, patch) {
-    const receipt = { writer_member_uuid: await read.writer(), patch, to_state_id: toStateId, issue: null, activities: null };
+  async function receiptOf({ ws, board, ticketId, toStateId, writerMember = null }, patch) {
+    const receipt = { writer_member_uuid: writerMember ?? (await read.writer()), patch, to_state_id: toStateId, issue: null, activities: null };
     if (patch === "refused") return receipt;
     try {
       const issue = await read.issue(ticketId, ws, board);
@@ -231,6 +239,19 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
     }
   }
 
+  /** One open start, against what Plane shows now. */
+  async function look(s, { ws, board, toStateId }) {
+    const receipt = await receiptOf({ ws, board, ticketId: s.ticket_key.split(":")[2], toStateId: s.expected?.to_state_id ?? toStateId, writerMember: s.expected?.writer_member_uuid }, "unknown");
+    return { receipt, res: startReconcile({ operation_id: s.operation_id, provider_receipt: receipt }, opts) };
+  }
+
+  /** Settle what Plane already proves about one ticket's open starts. A board no tick sweeps has only this. */
+  async function settleOpen({ ws, board, ticketId }) {
+    for (const s of openStarts({ project_uuid: board }, opts)) {
+      if (s.ticket_key.split(":")[2] === ticketId && s.expected) await look(s, { ws, board });
+    }
+  }
+
   /**
    * The ticket of this park is held now. Only then is the start `unknown`, or the native start done with: a hold
    * that failed is asked for again by the next sweep. Returns the start's receipt, when the park is over a start.
@@ -251,8 +272,7 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
     for (const s of openStarts({ project_uuid: board }, opts)) {
       const ticketId = s.ticket_key.split(":")[2];
       try {
-        const receipt = await receiptOf({ ws, board, ticketId, toStateId: lanes.inProgress?.id }, "unknown");
-        const res = startReconcile({ operation_id: s.operation_id, provider_receipt: receipt }, opts);
+        const { receipt, res } = await look(s, { ws, board, toStateId: lanes.inProgress?.id });
         const overdue = now().getTime() - Date.parse(s.recorded_at) >= SETTLE_MS;
         if (res.provider_outcome === "in_flight" && (overdue || res.why === "another_writer")) {
           out.parks.push({ ticketId, operationId: s.operation_id, reason: "start_unproven", why: res.why, receipt });
@@ -305,5 +325,5 @@ export function createStartGate({ plane, opts = {}, publish = () => A.publish({}
     clearTimeout(timer);
   }
 
-  return { policy, decide, settle, held, sweep, flushed };
+  return { policy, decide, settle, settleOpen, held, sweep, flushed };
 }
