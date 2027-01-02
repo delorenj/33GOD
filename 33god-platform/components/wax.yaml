@@ -24,7 +24,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.audio.* (task, session, transcription) via raw NATS TCP
-  evidence: ~/HeyMa/components/wax/src/wax/events.py:215
+  evidence: ~/HeyMa/components/wax/src/wax/events.py:211
   anchor: n.publish_ack(r["subject"], json.loads(r["envelope"]))
 - to: pjangler
   kind: calls
@@ -39,7 +39,7 @@ relations:
 - to: jev-litellm
   kind: calls
   via: POST jev.delo.sh/typesafe/v1/systemone (classification passes)
-  evidence: ~/HeyMa/components/wax/src/wax/jev.py:35
+  evidence: ~/HeyMa/components/wax/src/wax/jev.py:36
   anchor: DEFAULT_URL = "https://jev.delo.sh/typesafe/v1/systemone"
 - to: aai-gateway
   kind: routes-llm-via

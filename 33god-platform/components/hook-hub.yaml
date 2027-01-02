@@ -42,7 +42,7 @@ relations:
 - to: candybar
   kind: reads
   via: candybar/deploy/scheduling-policy.json, migration/ledger.yaml
-  evidence: bloodbank/services/hook-hub/native_clock_guard.py:92
+  evidence: bloodbank/services/hook-hub/native_clock_guard.py:95
   anchor: data = json.loads((candybar_root() / "deploy/scheduling-policy.json").read_text())
 evidence:
 - bloodbank/services/hook-hub/handlers.toml (36 handlers)

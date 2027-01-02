@@ -30,7 +30,7 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.evt.cron.candybar.invoked/completed/failed
-  evidence: candybar/src/candybar/executor/worker.py:673
+  evidence: candybar/src/candybar/executor/worker.py:667
   anchor: await self._publish(
 - to: postgres
   kind: stores-in

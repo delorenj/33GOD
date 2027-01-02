@@ -52,7 +52,7 @@ relations:
 - to: agents-registry
   kind: writes
   via: ~/.hermes/agents-registry.yaml
-  evidence: flume/packages/flume-hr/src/org/inventory.ts:605
+  evidence: flume/packages/flume-hr/src/org/inventory.ts:606
   anchor: const agentsDefault = join(resolveFleetHome(env, home), "agents-registry.yaml");
 - to: pilot
   kind: calls
@@ -82,7 +82,7 @@ relations:
 - to: candybar
   kind: calls
   via: GET CANDYBAR_API_URL /candybars (parity check)
-  evidence: flume/packages/flume-hr/src/parity/rules.ts:3255
+  evidence: flume/packages/flume-hr/src/parity/rules.ts:3621
   anchor: 'let body: unknown;'
 - to: cloudflare
   kind: calls

@@ -80,7 +80,7 @@ relations:
 - to: candybar-steward
   kind: calls
   via: API publishes bloodbank.cmd.cron.candybar.steward
-  evidence: candybar/src/candybar/api/app.py:1229
+  evidence: candybar/src/candybar/api/app.py:1252
   anchor: command = build_candybar_steward(
 - to: n8n-devjournal
   kind: schedules

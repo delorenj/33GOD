@@ -37,12 +37,12 @@ relations:
 - to: bb-nats
   kind: publishes-to
   via: deckard.evt.attention (Deckard's own copy of an alert, core NATS)
-  evidence: bloodbank/services/agent-hooks/core/publisher.py:567
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:585
   anchor: nats_publish(
 - to: bb-nats
   kind: publishes-to
   via: bloodbank.agent.attention.raised (every alert, stored, same id as Deckard's copy)
-  evidence: bloodbank/services/agent-hooks/core/publisher.py:583
+  evidence: bloodbank/services/agent-hooks/core/publisher.py:601
   anchor: ack = publish_stored(envelope["subject"], json.dumps(envelope).encode("utf-8"),
 - to: redis
   kind: writes

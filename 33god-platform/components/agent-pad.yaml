@@ -51,7 +51,7 @@ relations:
 - to: agents-registry
   kind: reads
   via: pad_roster.py yaml.safe_load of agents-registry.yaml
-  evidence: holocene/services/pad-roster/pad_roster.py:95
+  evidence: holocene/services/pad-roster/pad_roster.py:99
   anchor: rows = yaml.safe_load(registry.read_text(encoding="utf-8")).get("agents") or {}
 - to: holocene-api
   kind: reads

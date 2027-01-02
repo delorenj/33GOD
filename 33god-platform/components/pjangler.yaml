@@ -53,7 +53,7 @@ relations:
 - to: open-notebook
   kind: calls
   via: HTTP /api/notebooks, /api/config, /api/auth/status
-  evidence: pjangler/src/notebook/open-notebook-client.ts:171
+  evidence: pjangler/src/notebook/open-notebook-client.ts:173
   anchor: const value = await this.request("/api/notebooks");
 - to: redis
   kind: reads
