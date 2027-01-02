@@ -58,7 +58,7 @@ test("orphanKind: which tickets are suspects, before asking about liveness", () 
   assert.equal(kind({ seq: 4, state: "ip", labels: ["agent:working", "lifecycle:review"] }), "stale-working");
   assert.equal(kind({ seq: 5, state: "ip", labels: ["lifecycle:review"] }), null, "waiting on a verdict is not an orphan");
   assert.equal(kind({ seq: 6, state: "ip", labels: ["lifecycle:blocked"] }), null);
-  assert.equal(kind({ seq: 7, state: "ip", labels: ["epic"] }), null, "an epic someone started keeps its slot");
+  assert.equal(kind({ seq: 7, state: "ip", labels: ["epic"] }), null, "an epic someone started stays In Progress");
   assert.equal(kind({ seq: 8, state: "ip", labels: ["epic", "agent:working"] }), "stale-working");
   assert.equal(kind({ seq: 9, state: "todo", labels: ["agent:working"] }), "stale-working", "a dead triage turn's label");
   assert.equal(kind({ seq: 10, state: "todo", labels: ["lifecycle:triaged"] }), null);

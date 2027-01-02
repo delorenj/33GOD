@@ -81,9 +81,9 @@ export function repairsFor(tickets, { holdCap = FINISHED_HOLD_CAP } = {}) {
   return out;
 }
 
-/** spec slots.occupied_by: In Progress AND NOT lifecycle:review AND NOT any hold label. */
+/** spec slots.occupied_by: In Progress AND NOT lifecycle:review AND NOT any hold label AND NOT an epic container. */
 export function occupies(ticket) {
-  return ticket.lane === "started" && !ticket.labels.includes(LABEL.review) && heldBy(ticket.labels).length === 0;
+  return ticket.lane === "started" && !ticket.labels.includes(LABEL.review) && heldBy(ticket.labels).length === 0 && !isContainer(ticket.labels);
 }
 
 /** Slot math for one scope. Over the limit drains: free is 0 and nothing is evicted. */
@@ -160,13 +160,13 @@ export async function pickDispatches(candidates, free, blockerOf) {
  * spec orphans: a ticket that may have nobody on it, judged on labels, lane and
  * quiet time alone (the caller then asks Candystore whether a turn is live).
  *
- *   "release"        In Progress, holds a slot (no review, no hold), not an epic:
+ *   "release"        In Progress, holds a slot (no review, no hold, not an epic):
  *                    if no turn is live it goes back to Todo.
- *   "pooled"         In Progress, holds a slot (no review, no hold), not an epic:
+ *   "pooled"         In Progress, holds a slot (no review, no hold, not an epic):
  *                    if the latest failed turn has error_code=cancelled_by_operator,
  *                    the ticket is not released, but pooled with +lifecycle:needs-input
  *   "stale-working"  carries agent:working in Todo or Backlog, or in In Progress
- *                    without holding a slot (review or hold), or on an epic: if
+ *                    without holding a slot (review, hold or epic): if
  *                    no turn is live the label is removed.
  *
  * Returns null for everything else, and for any ticket updated within quietMs
@@ -178,7 +178,7 @@ export function orphanKind(ticket, nowMs, quietMs) {
   if (!Number.isFinite(updated) || nowMs - updated <= quietMs) return null;
   const working = ticket.labels.includes(LABEL.working);
   if (ticket.lane === "started") {
-    if (occupies(ticket) && !isContainer(ticket.labels)) return "release";
+    if (occupies(ticket)) return "release";
     return working ? "stale-working" : null;
   }
   if (working && ticket.lane !== "terminal") return "stale-working"; // Todo, Backlog, any other open lane

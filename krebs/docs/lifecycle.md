@@ -13,7 +13,7 @@ It replaces two things:
 2. **Todo means triage, then two slots.** A ticket entering Todo starts a triage turn. When triage finishes it adds `lifecycle:triaged`, and the pickup chip removes `agent:working`. Each project keeps two implementation slots busy with triaged Todo tickets. It stops only when no tickets are left, or when the rest are waiting on a person.
 3. **Krebs replaces Momo.** A deterministic state manager now does the work that a prompt-driven skill used to do.
 4. **Out of scope.** TIKT keeps its own lanes: it is a human content pipeline, not a ticket board. Boards in the `automaticai` client workspace are skipped entirely, and Krebs never writes there. Its old AAI and JIMB boards were abandoned on 2026-12-21: client-portal and james-brennan were rebound to new 33god boards PORTAL and BRENNAN, which Krebs manages like any other board. Archived boards are left alone.
-5. **Epics take a slot.** An epic in In Progress counts against the project's two slots like any other ticket. Krebs never starts an epic itself, so whoever moves one to In Progress spends a slot on it.
+5. **Epics take no slot (2026-11-20, reversing 2026-11-14; spec 2.11.0).** An epic in In Progress does not count against the project's two slots. Its stories do the work, and each story in progress takes its own slot. Krebs never starts or releases an epic.
 
 6. **Nobody working means no slot (2026-11-18, 33GOD-93).** A ticket whose agent turn ended without a handback or a hold label used to keep its slot, and its leftover `agent:working`, forever. Krebs now asks Candystore whether a turn is live and, if not, releases the ticket to Todo or removes the stale label. See [Orphans](#orphans-the-resume-path).
 
@@ -69,7 +69,7 @@ stateDiagram-v2
 
 - **Unit:** one registry row in `agents-registry.yaml`, meaning a board, or a board plus a scope label. TOLT, for example, has separate slots for `repo:game`, `repo:forge` and `repo:tolt`.
 - **Count:** 2 by default. A row can override it with `plane.wip`. When the scope's repo commits a `.launch.yaml` with `mode: polish`, the scope runs more lanes: `max(plane.wip or 2, polish.wip or 4)`. Any other mode (or a missing or broken file) changes nothing. Krebs reads the mode, never writes it; `krebs status` and the tick summary show it in the scope header (`mode:polish`, `mode:launch`) for the modes that are not the default.
-- **What counts as occupied:** an In Progress ticket that has neither `lifecycle:review` nor a hold label. Waiting on a verdict or on a person does not hold a slot. An epic in In Progress does hold one.
+- **What counts as occupied:** an In Progress ticket that has neither `lifecycle:review` nor a hold label. Waiting on a verdict or on a person does not hold a slot. Neither does an epic (label `epic` or `epic:*`).
 - **Over the limit:** the queue drains. Krebs never evicts a ticket; it dispatches nothing until a slot frees up.
 
 ## Who does what

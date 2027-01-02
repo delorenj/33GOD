@@ -1,4 +1,4 @@
-spec_version: 2.10.0
+spec_version: 2.11.0
 lanes:
 - name: Backlog
   group: backlog
@@ -84,7 +84,7 @@ slots:
   unit: scope
   default: 2
   polish: 4
-  occupied_by: In Progress AND NOT lifecycle:review AND NOT any hold_label
+  occupied_by: In Progress AND NOT lifecycle:review AND NOT any hold_label AND NOT any container_label
   over_limit: drain
 transitions:
 - id: intake
