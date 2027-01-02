@@ -9,10 +9,9 @@
 // size (px estimate --if-unset, so an existing size always wins) is the caller's job
 // (triage-runner.mjs), which also posts the basis comment.
 
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { askJev, choiceOf } from "./jev.mjs";
+
+export { JEV_TIMEOUT_MS, JEV_URL, jevKey } from "./jev.mjs";
 
 export const SIZES = ["XS", "S", "M", "L", "XL"];
 
@@ -41,8 +40,6 @@ export function rollupOwnWork(values) {
   return { status: incomplete ? "incomplete" : "complete", total: incomplete ? null : known, known_points: known, missing: incomplete };
 }
 export const SIZER_VERSION = "triage-size:v1";
-export const JEV_URL = process.env.JEV_SYSTEMONE_URL ?? "https://jev.delo.sh/typesafe/v1/systemone";
-export const JEV_TIMEOUT_MS = 1500;
 export const JEV_MIN_CONFIDENCE = 0.5;
 
 /**
@@ -152,48 +149,14 @@ const SIZE_CRITERIA = {
   XL: "an epic or initiative: several deliverables, a planning document, a story breakdown",
 };
 
-/** Resolve the Jev key at the point of use (JEV_API_KEY, else op read JEV_API_KEY_REF). Never written anywhere. */
-let cachedKey = null;
-export function jevKey(env = process.env, exec = execFileSync) {
-  if (env.JEV_API_KEY) return env.JEV_API_KEY;
-  if (cachedKey) return cachedKey;
-  let ref = env.JEV_API_KEY_REF;
-  if (!ref) {
-    try {
-      const host = readFileSync(join(homedir(), ".config/33god/host.env"), "utf8");
-      ref = host.match(/^JEV_API_KEY_REF=(\S+)/m)?.[1];
-    } catch {
-      ref = null;
-    }
-  }
-  if (!ref) return null;
-  try {
-    cachedKey = exec("op", ["read", ref], { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
-  } catch {
-    cachedKey = null;
-  }
-  return cachedKey;
-}
-
-function logJevCall(entry) {
-  try {
-    const file = join(homedir(), ".local/state/jev-clairic/calls.jsonl");
-    mkdirSync(dirname(file), { recursive: true });
-    appendFileSync(file, JSON.stringify({ ts: Date.now() / 1000, consumer: "krebs-triage-size", tool: "systemone", vendor: "jev", ...entry }) + "\n");
-  } catch {
-    // the call log is best effort
-  }
-}
-
 /**
  * One Jev systemone call: {size, confidence, difficulty, model, latency_ms} or {error}.
  * 1.5 s timeout, no retry. The body carries only the brief.
  */
-export async function jevClassify(brief, { fetchImpl = globalThis.fetch, key = undefined, timeoutMs = JEV_TIMEOUT_MS, log = logJevCall } = {}) {
-  const apiKey = key === undefined ? jevKey() : key;
-  if (!apiKey) return { error: "no_key" };
-  const body = {
-    model: "jev-latest",
+export async function jevClassify(brief, opts = {}) {
+  const res = await askJev({
+    consumer: "krebs-triage-size",
+    primary: "size",
     state: {
       ticket_title: brief.title,
       ticket_description: brief.description,
@@ -216,45 +179,13 @@ export async function jevClassify(brief, { fetchImpl = globalThis.fetch, key = u
         criteria: ["trivial, mechanical", "routine for the codebase", "needs design or investigation", "hard: unknowns, cross-system risk"],
       },
     },
-  };
-  const started = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetchImpl(JEV_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const latency = Date.now() - started;
-    if (!res.ok) {
-      log({ latency_ms: latency, ok: false, error: `http_${res.status}`, cost: null });
-      return { error: `http_${res.status}`, latency_ms: latency };
-    }
-    const data = await res.json();
-    const ans = data?.answers?.size ?? {};
-    const choice = typeof ans.choice === "string" ? ans.choice.toUpperCase() : null;
-    const probs = ans.probabilities && typeof ans.probabilities === "object" ? ans.probabilities : null;
-    const confidence = typeof ans.confidence === "number" ? ans.confidence : probs && choice ? Number(probs[choice] ?? probs[choice.toLowerCase()]) : null;
-    log({ latency_ms: latency, ok: Boolean(choice), error: choice ? null : "malformed", cost: data?.usage?.cost ?? null, model: data?.model ?? null });
-    if (!choice || !SIZES.includes(choice)) return { error: "malformed", latency_ms: latency };
-    return {
-      size: choice,
-      confidence: Number.isFinite(confidence) ? confidence : null,
-      difficulty: typeof data?.answers?.difficulty?.score === "number" ? data.answers.difficulty.score : null,
-      model: data?.model ?? data?.version ?? "jev-latest",
-      latency_ms: latency,
-      usage: data?.usage ?? null,
-    };
-  } catch (err) {
-    const latency = Date.now() - started;
-    const error = err?.name === "AbortError" ? "timeout" : "unreachable";
-    log({ latency_ms: latency, ok: false, error, cost: null });
-    return { error, latency_ms: latency };
-  } finally {
-    clearTimeout(timer);
-  }
+  }, opts);
+  if (res.error) return res;
+  const { choice, confidence } = choiceOf(res.answers.size);
+  const size = choice.toUpperCase();
+  if (!SIZES.includes(size)) return { error: "malformed", latency_ms: res.latency_ms };
+  const difficulty = res.answers.difficulty?.score;
+  return { size, confidence, difficulty: typeof difficulty === "number" ? difficulty : null, model: res.model, latency_ms: res.latency_ms, usage: res.usage };
 }
 
 /** The one-line basis, e.g. `S: Jev S 0.81, difficulty 0.3; no children; 381 chars, 4 items`. */

@@ -492,6 +492,62 @@ turns of `(harness, native_session_id)`, the process of the last turn submitted 
 ±2 s guard band. If the guard band holds turns of two processes, or two processes of one session submitted turns in
 alternation, the process is not known and the request is `unknown`.
 
+### 5.5 Session intake (r5 clarification, 2027-01-02; the contract id stays `krebs-i19-authority/3`)
+
+Decided for BB-103, BB-104, BB-105 and PX's `px bind`. One set of verbs turns what the hook hub saw into
+bindings. Krebs decides, reads Plane and writes; a caller states facts and never names a ticket key, a binding
+revision or an operation id. The writer is the relay agent, and the evidence names the native session and turn.
+
+**What it adds to 5.2 and 5.3**
+
+1. **Turns.** The hub's counter is the order (5.4). A turn that never reached Krebs is a gap and does not stop
+   the later ones; one that arrives late is kept in its place.
+2. **First binding at turn N.** A session that has no ticket can get its first one at any turn N that Krebs has
+   observed: the row covers `[N, NULL)`. Turns before N stay unattributed. A row is refused when a later own row
+   already exists, so a slow answer for turn 3 never moves turn 4.
+3. **A mention never rebinds.** Once a turn has a ticket, refs in later prompts write nothing. A new verified
+   Krebs dispatch is not a mention: it binds from its own turn unless a tier 1 row holds.
+4. **The same session in another process.** A resumed session has a new binding key. At its first turn without a row
+   it takes over what the earlier process's last turn resolved to, with the same source (a correction or repair is
+   carried as `explicit`) and `evidence.carried_from`. It is not matched again. `inherited` rows are not carried: the
+   edge is between sessions, so rule 5 gives them again.
+5. **Children.** An edge says session C was started by session P. Each turn of C takes the ticket of P's last turn
+   submitted before it, written as open-ended `inherited` rows `[t, NULL)`, a new one only where the ticket
+   changes. When P is bound or corrected later, its children are worked out again, and theirs, so a late
+   parent binding reaches children that already ran. C's own tier 1 and 2 rows always win. A missing edge, a parent
+   turn nobody observed, or an unbound parent writes nothing.
+6. **Correction** (`session-bind` on a session that has a ticket) starts at the turn after the last observed one.
+   The current turn and the ones before it do not move.
+7. **Which evidence, in order.** The ticket named in the prompt, when a person typed it and it names exactly one open
+   ticket; then a dispatch or a launch Krebs finds in its own journal; then a verified parent; then Jev. Several
+   named tickets, or none that is open, is not a choice. Jev's answer binds only from
+   `binding/policy.json` `match_threshold`, which stays `null` until it is calibrated on real sessions: until then it is a
+   suggestion, and it is kept with its confidence so the threshold can be measured.
+8. **Attribution only.** Binding registers the ticket and its ancestors in the lineage (origin from Plane's
+   activity, as `start` does). It never creates a ticket, never changes a state and is not a start. A ticket the
+   start cutover covers must already be registered.
+9. **Who may ask for a new ticket.** Only an operator's own untagged prompt, which the directive names by its event id.
+   A Crank tag anywhere in the prompt is a no. Under a parent, only when the parent is covered by the cutover.
+
+**Verbs.** All answer `{outcome: "ok" | "refused" | "unknown" | "bad_request", ...}`; `reasons` is `[{code, text}]`.
+`session` below is `harness, native_session_id`.
+
+| Verb | Request | Answer |
+| --- | --- | --- |
+| `session-intake` | `schema: "krebs.session-intake/1"`, session, `session_incarnation`, `turn_seq`, `submitted_at`, `event_id` (the turn's `conversation.turn.started`), `origin_kind`, `prompt` (text or null), `board` (below, or null), `parent` `{harness, native_session_id, source}` or null, `dispatch` `{platform, sender_id, profile}` or null, `command_id` or null, `lookup?: true` | `action`: `bound`, `carried`, `inherited`, `unchanged`, `ask` or `none`; `ticket` `{ref, title, ticket_key}` or null, `source`, `binding_rev`, `from_turn`, `why`, `suggestion` `{ref, title, confidence, relation}` or null, `line` (one line for the agent, or null), `replayed`. With `lookup` nothing is done: `found` and, if so, the first answer |
+| `session-edge` | `schema: "krebs.session-edge/1"`, `child` session, `parent` session, `observed_at`, `source`, `ref` | `action`: `recorded`, `known` or `conflict` (a child has one parent, the first) |
+| `session-bind` | `schema: "krebs.session-bind/1"`, session, `request_id` (UUID), and `ref` + `workspace_slug`, or `skip: true`; `directive_event_id?` | `action`: `bound`, `corrected`, `unchanged` or `skipped`; `ticket`, `from_turn`, `binding_rev`, `line` |
+| `session-directive` | `schema: "krebs.session-directive/1"`, session, `parent_ref?`, `workspace_slug?` | `ok` with `event_id`, `turn_seq`, `submitted_at`; or `refused` with reasons |
+| `session-show` | `schema: "krebs.session-show/1"`, session | `known`, `binding_key`, `turn_seq`, `status`, `ticket`, `source`, `from_turn`, `next` `{from_turn, ticket}` when the next prompt resolves differently, `last` (the last intake's `action`, `why`, `suggestion`) |
+
+`board` is what the project's owner answers: `{state, project_id, board_uuid, workspace_slug, identifier, detail}` with
+`state` one of `ok`, `no_project`, `no_board`, `trello`, `other_workspace`, `stale`, `conflict`, `unavailable`. Only `ok`
+gives a default board. Any other state is said in the one question a session gets and stops nothing: a named ticket, a dispatch and an
+earlier binding need no default board.
+
+**Replay.** The operation is the turn: the same `event_id` (or `request_id`) commits once, and asking again returns the
+first answer. So a caller that lost the answer sends the same request again.
+
 ## 6. Start authority
 
 `krebs authority start` is the single agent-start decision. NEW, built by **33GOD-208**; Pilot wires every

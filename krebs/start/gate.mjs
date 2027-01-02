@@ -7,42 +7,19 @@
 
 import { NS_KREBS, sha256Hex, canonicalJson, uuid5 } from "../lineage/canonical.mjs";
 import * as A from "../lineage/index.mjs";
-import { originFromActivity } from "../lineage/reconcile.mjs";
-import { activitiesOf } from "../tick/episode.mjs";
-import { RELAY_AGENT, SETTLE_MS, coveredByCutover, cutoverInForce, holdDone, holdsDue, lineageView, openStarts, recordNativeStarts, start, startPolicy, startReceipt, startReconcile, startsSince, unwatched } from "./index.mjs";
+import { RELAY_AGENT, SETTLE_MS, cutoverInForce, holdDone, holdsDue, lineageView, openStarts, recordNativeStarts, start, startPolicy, startReceipt, startReconcile, startsSince, unwatched } from "./index.mjs";
+import { createRegistrar, idOf, message, notFound, reader, undecided } from "./register.mjs";
 
 export const WRITER = "krebs-tick";
 /** The label the tick writes in the same PATCH as the state. */
 const WORKING = "agent:working";
-const MAX_DEPTH = 20;
 /** Activity lists read per board per tick while looking for native starts; the rest wait for the next one. */
 export const NATIVE_READ_CAP = 20;
 /** Plane logs an edit a moment after making it, so a ticket's activity is read once the ticket has been quiet this long. */
 const QUIET_MS = 60_000;
 
-const idOf = (v) => (v && typeof v === "object" ? v.id : v) ?? null;
 const idsOf = (list) => (list ?? []).map(idOf).filter(Boolean);
-const message = (err) => (err instanceof Error ? err.message : String(err)).split("\n")[0].slice(0, 300);
-const notFound = (err) => err?.status === 404;
 const newest = (rows) => rows.reduce((at, r) => (at === "" || Date.parse(r.created_at) > Date.parse(at) ? r.created_at : at), "");
-
-/** A reason the authority could not decide. */
-class Undecided extends Error {}
-const undecided = (why) => {
-  throw new Undecided(why);
-};
-
-/** The reads a start needs, never from Pilot's caches. Test planes without the HTTP layer answer directly. */
-function reader(plane) {
-  const http = typeof plane.request === "function" && typeof plane.boardUrl === "function";
-  let member = null;
-  return {
-    writer: async () => (member ??= (await plane.me()).id),
-    issue: (id, ws, board) => (http ? plane.request("GET", `${plane.boardUrl(ws, board)}/issues/${id}/?expand=estimate_point`) : plane.issue(id, ws, board)),
-    rows: (ws, board) => (http ? plane.pages(`${plane.boardUrl(ws, board)}/issues/?fields=id,parent,state&per_page=100`, (url) => plane.request("GET", url)) : plane.issues({ ws, board })),
-    activities: (id, ws, board) => activitiesOf(plane, id, ws, board),
-  };
-}
 
 /**
  * opts: the authority options (dbPath, hostId, registry, operators, policy, now).
@@ -51,55 +28,11 @@ function reader(plane) {
 export function createStartGate({ plane, opts = {}, publish = () => A.publish({}, opts), pause = (ms) => new Promise((r) => setTimeout(r, ms)), flushMs = 10_000 } = {}) {
   const read = reader(plane);
   const policy = startPolicy(opts);
+  const { ensure, chainOf, ensureFamily } = createRegistrar({ read, policy, opts });
   const now = () => (opts.now ? opts.now() : new Date());
   let flushing = Promise.resolve();
 
   const relay = (info) => ({ agent_id: RELAY_AGENT, plane_member_uuid: info.identities[RELAY_AGENT] ?? undecided(`${RELAY_AGENT} has no enrolled member`) });
-
-  /** One ticket and its parent, as Plane has them, in the authority. */
-  async function ensure(raw, c) {
-    const key = c.keyOf(raw.id);
-    const parentKey = idOf(raw.parent) ? c.keyOf(idOf(raw.parent)) : null;
-    let activity = null;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const view = c.view([key]);
-      const registered = Object.hasOwn(view.parents, key);
-      if (registered && view.parents[key] === parentKey) return;
-      if (!registered && coveredByCutover(policy, raw.created_at)) undecided("ticket_not_registered");
-      const base = { principal: c.principal, operation_id: null, workspace_key: c.workspace, incarnation: view.incarnation, expected_revision: view.revision, targets: [key] };
-      let req;
-      if (registered) {
-        req = { ...base, kind: "reparent", parent_key: parentKey, evidence: c.evidence };
-      } else {
-        // Only an enrolled agent member proves an origin here. The operator's member also signs px and Krebs
-        // writes, so it never makes a ticket `human`.
-        activity ??= originFromActivity(await read.activities(raw.id, c.ws, c.board), { agentMembers: Object.values(c.info.identities) });
-        const evidence = activity.origin_evidence;
-        req = { ...base, kind: "create", parent_key: parentKey, evidence: evidence ?? c.evidence, ticket: { project_uuid: c.board, origin: activity.origin, origin_evidence: evidence, aliases: c.identifier && raw.sequence_id ? [`${c.identifier}-${raw.sequence_id}`] : [] } };
-      }
-      req.operation_id = uuid5(NS_KREBS, `start.register:${view.incarnation}:${view.revision}:${canonicalJson({ ...req, principal: null })}`);
-      const res = A.mutate(req, opts);
-      if (res.outcome !== "committed" && !["stale_revision", "duplicate_ticket", "no_change"].includes(res.reason)) undecided(`register: ${res.reason ?? res.outcome}`);
-    }
-    undecided("register: the lineage kept moving");
-  }
-
-  /** The chain above an issue, nearest first. */
-  async function chainOf(raw, c) {
-    const chain = [];
-    for (let id = idOf(raw.parent); id; id = idOf(chain.at(-1).parent)) {
-      if (chain.length >= MAX_DEPTH) undecided("ancestors deeper than 20, or a cycle");
-      chain.push(await read.issue(id, c.ws, c.board));
-    }
-    return chain;
-  }
-
-  async function ensureFamily(raw, c) {
-    const chain = await chainOf(raw, c);
-    for (const a of [...chain].reverse()) await ensure(a, c);
-    await ensure(raw, c);
-    return chain;
-  }
 
   /** Register the ticket with its ancestors and children, and read back what the decision needs. */
   async function prepare({ ws, board, identifier, ticket, agentId, labelName, stateName, ref, source }) {

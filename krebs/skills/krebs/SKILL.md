@@ -219,13 +219,18 @@ fixture with `python3 krebs/skills/krebs/check-generated-commands.py`.
 - `krebs authority close` — `--json`
 - `krebs authority snapshot` — `--json`
 - `krebs authority project` — `--rebuild`, `--json`
-- `krebs authority submit` — `--json`
 - `krebs authority bind` — `--json`
 - `krebs authority binding` — `--json`
-- `krebs authority observe-turn` — `--json`
+- `krebs authority session-intake` — `--json`
+- `krebs authority session-edge` — `--json`
+- `krebs authority session-bind` — `--json`
+- `krebs authority session-directive` — `--json`
+- `krebs authority session-show` — `--json`
 - `krebs authority start` — `--json`
 - `krebs authority start-receipt` — `--json`
 - `krebs authority start-reconcile` — `--json`
+- `krebs authority start-begin` — `--json`
+- `krebs authority start-settle` — `--json`
 - `krebs authority start-status` — `--json`
 - `krebs authority publish` — `--json`
 - `krebs authority backup` — `--json`

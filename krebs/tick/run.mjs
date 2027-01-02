@@ -30,7 +30,7 @@ import {
   triageCandidatesOf,
   triageGuard,
 } from "./select.mjs";
-import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, endedTriageIds, failedTriageEnds, lastBoardTurns, lastWakes, pendingPublishes, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
+import { PENDING_MAX_AGE_MS, PROVIDER_UNAVAILABLE_CAUSE, TURN_WINDOW_MS, boardTurnSends, endedTriageIds, failedTriageEnds, lastBoardTurns, lastWakes, pendingPublishes, promptSha, releaseCounts, sentBoardTurnsByAgent, sentCommands, triageOutageIds, triagedCommandIds } from "./journal.mjs";
 import { MAX_OPEN_TRIAGE_MS, QUIET_MS, mapLimit } from "./liveness.mjs";
 import { judgeBoardTurn, parkComment } from "./turns.mjs";
 import { dispatchPrompt, reviewPrompt } from "./prompt.mjs";
@@ -1591,7 +1591,7 @@ export async function runTick({
     const { reviewId, commandId } = reviewIds({ fleet, nats }, { boardId: board, ticketId: ticket.id, updatedAt: ticket.updatedAt, agentId: route.agentId, attempt });
     Object.assign(entry, { reviewId, commandId });
     const command = reviewCommand({ fleet }, { scope, ticket, route, commandId, attempt, observedAt: new Date(ticket.updatedAt).toISOString() });
-    const base = { command_id: commandId, review_id: reviewId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, ticket_updated_at: ticket.updatedAt, attempt };
+    const base = { command_id: commandId, review_id: reviewId, agent_id: route.agentId, board_id: board, workspace: ws, ticket_id: ticket.id, key: ticket.key, ticket_updated_at: ticket.updatedAt, attempt, prompt_sha256: promptSha(command.data.prompt) };
     try {
       const res = await publish(command);
       entry.result = "published";

@@ -328,6 +328,7 @@ test("launcher: a transient user unit named for the ticket and command, running 
   assert.ok(limit > 2 * Math.max(...Object.values(loadPolicy(HUB).sizes).map((s) => s.wall_seconds)), "a real run, escalated once, fits");
   assert.ok(argv.some((a) => a.endsWith("triage-runner.mjs")));
   assert.equal(argv[argv.indexOf("--profile") + 1], "pool-pm");
+  assert.ok(argv.includes("--setenv=KREBS_COMMAND_ID=0f3a9c21-aaaa"), "the run's session can prove which ticket it is for");
   assert.equal(triageExecutor({}), "sized-cli");
   assert.equal(triageExecutor({ KREBS_TRIAGE_EXECUTOR: "bloodbank" }), "bloodbank");
 });

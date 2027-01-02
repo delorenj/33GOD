@@ -35,6 +35,8 @@ export function launchArgv(spec, { node = process.execPath, env = process.env } 
       `--property=RuntimeMaxSec=${RUNTIME_MAX_S}`,
       `--setenv=PATH=${path}`,
       `--setenv=HOME=${env.HOME || homedir()}`,
+      // The run's session says which launch it is, so its cost goes to this ticket (binding/evidence.mjs).
+      `--setenv=KREBS_COMMAND_ID=${spec.commandId}`,
       ...(env.XDG_STATE_HOME ? [`--setenv=XDG_STATE_HOME=${env.XDG_STATE_HOME}`] : []),
       ...(env.TRIAGE_PILOT_JOURNAL_DIR !== undefined ? [`--setenv=TRIAGE_PILOT_JOURNAL_DIR=${env.TRIAGE_PILOT_JOURNAL_DIR}`] : []),
       ...(env.KREBS_STATE_DIR ? [`--setenv=KREBS_STATE_DIR=${env.KREBS_STATE_DIR}`] : []),

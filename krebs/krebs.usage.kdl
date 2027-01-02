@@ -117,16 +117,25 @@ cmd authority help="I-19 lineage authority (krebs-i19-authority/3): request JSON
         flag --rebuild help="Rebuild the current projection"
         flag --json help="Machine-readable (always on)"
     }
-    cmd submit help="Consume a certified native prompt and qualified initial binding candidates" {
-        flag --json help="Machine-readable (always on)"
-    }
     cmd bind help="Append a revisioned session binding assertion" {
         flag --json help="Machine-readable (always on)"
     }
     cmd binding help="Resolve a binding by certified turn and optional binding revision" {
         flag --json help="Machine-readable (always on)"
     }
-    cmd observe-turn help="Record a certified native prompt turn" {
+    cmd session-intake help="One prompt of one session, as the hook hub saw it: which ticket is it for? The same event gets the same answer" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd session-edge help="Who started a session, so it takes its parent's ticket" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd session-bind help="What `px bind` asks for: this session works on REF, or on no ticket" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd session-directive help="Did the operator ask for a new ticket in the prompt this session answers now?" {
+        flag --json help="Machine-readable (always on)"
+    }
+    cmd session-show help="The ticket of a session's newest turn, and how it got it" {
         flag --json help="Machine-readable (always on)"
     }
     cmd start help="May this agent start this ticket? One stored, published decision (contract section 6)" {

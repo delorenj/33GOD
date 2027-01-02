@@ -18,6 +18,7 @@
 // (the process died between the write and journaling it); the tick then checks
 // the ticket live before republishing.
 
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -32,6 +33,9 @@ export function stateDir(env = process.env) {
 export function defaultJournalPath(env = process.env) {
   return join(stateDir(env), "tick-journal.jsonl");
 }
+
+/** What a command's prompt is known by where the journal does not keep its words. */
+export const promptSha = (text) => createHash("sha256").update(String(text).trim()).digest("hex");
 
 export class Journal {
   constructor(path) {

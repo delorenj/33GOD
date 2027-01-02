@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { transact } from "../../binding/index.mjs";
 import * as A from "../../lineage/index.mjs";
 
 export { A };
@@ -70,6 +71,14 @@ export function makeAuthority({ hostId = HOST } = {}) {
     },
   };
   return auth;
+}
+
+/** Put turns of a binding key on record, as session intake does. */
+export function observe(auth, key, ...turns) {
+  const session = key.split(":").slice(0, -2).join(":");
+  transact(auth.opts, (db, ctx) => {
+    for (const n of turns) db.prepare("INSERT INTO binding_turn_fact VALUES (?, ?, ?, ?, ?, ?, ?)").run(key, n, session, new Date(Date.UTC(2027, 0, 2, 12, n)).toISOString(), `${key}#${n}`, "operator", ctx.incarnation);
+  });
 }
 
 /** Bump a root to a given root_rev by creating throwaway children under it. */
