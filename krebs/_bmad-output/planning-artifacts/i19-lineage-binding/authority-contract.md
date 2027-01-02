@@ -565,7 +565,8 @@ Krebs reads Plane for a decision:
   writer_member_uuid, client, writer, request_id, also_writes?, base?}` answers `{proceed, decision: permitted|
   refused|undecided|not_asked, reasons: [{code, text}], undecided, cutover_in_force, updated_at, started}`. The
   caller writes only when `proceed`, and only while the ticket's `updated_at` is still the one decided on. The same
-  `request_id` gets the same answer.
+  request gets the same answer until its start is settled, then `request_finished`. A `request_id` sent with another
+  ticket, lane, writer or `also_writes` is another request.
 - `start-settle` `{schema: "krebs.start-settle/1", started, patch: applied|refused|unknown, writer_member_uuid?}`
   answers `{provider_outcome, why}`. `in_flight` is settled by the board's next sweep, or by the next
   `start-begin` of that ticket.

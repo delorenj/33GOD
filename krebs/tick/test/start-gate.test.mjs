@@ -428,16 +428,22 @@ test("PX-58: a registered agent's start is decided under its own name, and its c
   assert.deepEqual(await px.settle(d.started), { outcome: "ok", schema: "krebs.start-settle/1", provider_outcome: "confirmed", why: "activity_shows_this_start" });
 });
 
-test("PX-58: the same request gets the same answer, and its id serves no other ticket", async () => {
+test("PX-58: the same request gets the same answer, and its id serves nothing else", async () => {
   const r = rig([ticket(1), ticket(2), ticket(3, { labels: ["lifecycle:blocked"] })]);
   const px = pilot(r);
   const again = { request_id: "00000000-0000-4000-8000-0000000000aa" };
   const first = await px.begin("i-1", again);
   assert.deepEqual((await px.begin("i-1", again)).started, first.started);
-  assert.equal((await px.begin("i-2", again)).outcome, "bad_request");
+  // Another lane, another writer's writes or another ticket is another request, decided on its own.
+  for (const other of [{ also_writes: { labels: [], assignees: [] } }, { writer_member_uuid: "member-solo" }]) assert.notEqual((await px.begin("i-1", { ...again, ...other })).started?.operation_id, first.started.operation_id);
+  assert.notEqual((await px.begin("i-2", again)).started.operation_id, first.started.operation_id);
+  // What became of it is recorded: asking again is not a second permission.
+  await px.settle(first.started, "refused");
+  const late = await px.begin("i-1", again);
+  assert.deepEqual([late.proceed, late.started, late.reasons[0].code], [false, null, "request_finished"]);
   const no = { request_id: "00000000-0000-4000-8000-0000000000ab" };
   for (let i = 0; i < 2; i++) assert.deepEqual((({ proceed, decision, reasons }) => [proceed, decision, reasons.map((x) => x.code)])(await px.begin("i-3", no)), [false, "refused", ["held"]]);
-  assert.equal(r.starts().length, 2);
+  assert.equal(r.starts().length, 5);
 });
 
 test("PX-58: two writers ask for one ticket: one may go, the other is told to wait", async () => {

@@ -322,6 +322,13 @@ export function openStarts({ project_uuid }, opts = {}) {
   return out.starts ?? [];
 }
 
+/** Is this permitted start still waiting for what became of it? An authority that cannot say throws. */
+export function isOpenStart(operation_id, opts = {}) {
+  const out = transact(opts, (db) => ({ row: db.prepare("SELECT provider_outcome FROM start_decision WHERE operation_id = ?").get(operation_id) ?? null }));
+  if (!("row" in out)) throw new Error(out.reason ?? "the lineage authority did not answer");
+  return ["in_flight", "unknown"].includes(out.row?.provider_outcome);
+}
+
 // --- starts nobody asked about -----------------------------------------------------
 
 /** The tickets among {ticket_key, updated_at} whose activity has not been read at this version. */

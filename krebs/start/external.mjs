@@ -7,10 +7,10 @@
 // one: a session that writes with the operator's key, or with a shared agent key,
 // has no registered agent, and there is no decision to take for it.
 
-import { NS_KREBS, TICKET_KEY_RE, isUuid, uuid5 } from "../lineage/canonical.mjs";
+import { NS_KREBS, isUuid, uuid5 } from "../lineage/canonical.mjs";
 import * as A from "../lineage/index.mjs";
 import { createStartGate } from "./gate.mjs";
-import { RELAY_AGENT, coveredByCutover, startPolicy } from "./index.mjs";
+import { RELAY_AGENT, coveredByCutover, isOpenStart, startPolicy } from "./index.mjs";
 
 export const BEGIN = "krebs.start-begin/1";
 export const SETTLE = "krebs.start-settle/1";
@@ -20,6 +20,7 @@ const TEXT = {
   start_in_flight: "an earlier start of this ticket is not settled yet; it clears by itself within 15 minutes",
   children_mismatch: "the ticket's children changed while the start was being decided; try again",
   estimate_missing: "the ticket has no effort estimate; set one with `px estimate` first",
+  request_finished: "what became of this request's start is already recorded; ask again with a new request_id",
   actor_unknown: "this agent is not in the agents registry",
   no_registered_agent: "this session writes to Plane without an identity of its own, so there is no registered agent to decide for",
 };
@@ -84,14 +85,16 @@ export async function startBegin(r, opts = {}, connect) {
       const issue = await plane.issue(r.issue_uuid, ws, board);
       return answer(!coveredByCutover(policy, issue.created_at), "not_asked", ["no_registered_agent"]);
     }
-    // The same request asks once: a caller that lost the answer gets the same one.
-    const idOf = (attempt) => uuid5(NS_KREBS, `start.begin:${r.request_id}:${attempt}`);
+    // The same request asks once: a caller that lost the answer gets the same one. Anything else
+    // asked under its id is another request.
+    const asked = JSON.stringify([r.request_id, ws, board, r.issue_uuid, r.to_state_uuid, r.writer_member_uuid, r.also_writes?.labels ?? [], r.also_writes?.assignees ?? []]);
+    const idOf = (attempt) => uuid5(NS_KREBS, `start.begin:${asked}:${attempt}`);
     const principal = { agent_id: RELAY_AGENT, plane_member_uuid: info.identities[RELAY_AGENT] };
     const started = (operation_id) => ({ operation_id, workspace_slug: ws, board_uuid: board, issue_uuid: r.issue_uuid, to_state_uuid: r.to_state_uuid, writer_member_uuid: r.writer_member_uuid });
     for (const attempt of principal.plane_member_uuid ? [1, 0] : []) {
       const was = A.storedResult(idOf(attempt), principal, opts);
       if (!was || was.outcome === "unknown") continue;
-      if (!TICKET_KEY_RE.test(was.ticket_key ?? "") || !was.ticket_key.endsWith(`:${r.issue_uuid}`)) return bad(BEGIN, "request_id was used for another ticket");
+      if (was.decision === "permitted" && !isOpenStart(was.operation_id, opts)) return answer(false, "refused", ["request_finished"], { policy_rev: was.policy_rev });
       if (was.decision === "permitted") return answer(true, "permitted", was.advisories, { started: started(was.operation_id), policy_rev: was.policy_rev });
       if (attempt === 1 || !was.reasons.includes("children_mismatch")) return answer(false, "refused", was.reasons, { policy_rev: was.policy_rev });
     }
