@@ -455,6 +455,43 @@ inside the transaction, or the write is a `conflict`. This serialises concurrent
 Independently proven attribution (a request that carries a Krebs dispatch ticket header, or a direct
 dispatch record) is usable without any native-session join.
 
+### 5.4 Wire terms (r4 clarification, 2027-01-02; the contract id stays `krebs-i19-authority/3`)
+
+Decided for BB-33, BB-102, MONI-8 and CANDYS. It adds fields and says what a number means. No earlier rule changes.
+
+**What a turn number certifies.** `turn_seq` counts the prompt submits the hook hub accepted for one binding
+key, in the order it accepted them. The binding writer and the cost reader use the same number, so they agree
+with each other. A submit whose hook never reached the hub has no number, and its requests are joined to the
+turn before it. So one lost hook can move at most the requests of that one turn, and only when a binding changed
+at exactly that turn. A turn submitted before the last counted one (a late replay) gets no number.
+
+**Turn event.** `bloodbank.conversation.turn.started` carries `harness`, `native_session_id`,
+`session_incarnation`, `turn_seq` and `submitted_at` in `data`. `bloodbank.conversation.turn.completed` carries the
+same, for the turn it ends. `bloodbank.agent.session.started` and `.ended` carry the first three.
+`session_incarnation` is `<pid>:<start time in clock ticks since boot>` of the agent process, read by the hook client
+while that process is waiting for it. When it cannot be read it is `uncertified`, and `turn_seq` is absent.
+
+**Request.** `bloodbank.llm.usage.recorded` carries two optional objects, copied from the gateway ledger row and
+absent when the row does not have them:
+
+| Field | Meaning |
+| --- | --- |
+| `data.ledger.incarnation` | `pg:<system identifier of the ledger's Postgres cluster>`. A rebuilt ledger is another ledger. |
+| `data.ledger.logical_request_id` | the id the gateway mints once at the request door and keeps through its retries |
+| `data.ledger.cost_scope` | `request` for a completed relay (ledger row type 2), whose figure is the whole request's; `attempt` for a failed one (type 5), keyed by its row |
+| `data.ledger.usage_source` | `operator_correction`, `completed`, `provisional` or `heuristic`, when the row states it |
+| `data.work.binding_key` | the session the request named; its incarnation is `uncertified` unless the caller stated it |
+| `data.work.turn_seq`, `data.work.dispatch_ticket` | as the request stated them |
+
+`request_id` is never a certificate: it can be made up from the row number. A row without
+`data.ledger.logical_request_id` or `data.ledger.incarnation` is not a certified request.
+
+**Joining a request that names a session but not its process.** The harness sends its session id with each
+request and cannot send its own pid. So the reader looks up which process had that session: of all certified
+turns of `(harness, native_session_id)`, the process of the last turn submitted before the request, with the
+±2 s guard band. If the guard band holds turns of two processes, or two processes of one session submitted turns in
+alternation, the process is not known and the request is `unknown`.
+
 ## 6. Start authority
 
 `krebs authority start` is the single agent-start decision. NEW, built by **33GOD-208**; Pilot wires every
@@ -535,7 +572,7 @@ These are stated as unsupported so that nobody builds as if they work.
 | --- | --- | --- |
 | Preventing a native Plane writer from starting or reparenting a ticket between the read and the PATCH | Plane has no conditional write. r3 detects the interleave and parks the ticket. | Infrastructure/Plane under PX-30 and PX-36 (holds stay) |
 | Discovering every external Plane writer (automations, imports, other keys) | not enumerated yet | Infrastructure/Plane, PX-30 and PX-36 |
-| Certified session incarnation and `turn_seq` | ASM identity is broken | Bloodbank/ASM, BB-33 |
+| A turn number for a prompt whose hook never reached the hook hub | the hook is fail-open; §5.4 says what that costs | Bloodbank/ASM |
 | More than one authority host, or failover | single host by design | Krebs; a change needs an r4 |
 | Gateway per-attempt to logical-request mapping when the retry id is lost | gateway ledger may not carry it | gateway, PORTAL-5 and PORTAL-6 |
 | As-of spend composition and frozen snapshots | Candystore's projection | Candystore, CANDYS-95..99 |
