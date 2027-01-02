@@ -76,11 +76,11 @@ export async function startBegin(r, opts = {}, connect) {
     if (info.outcome !== "ok") return undecided(info.reason);
     const agentId = Object.keys(info.identities).sort().find((id) => info.identities[id] === r.writer_member_uuid) ?? null;
     if (!agentId && !r.client && info.operators.includes(r.writer_member_uuid)) return answer(true, "not_asked");
+    if (!agentId && !inForce) return answer(true, "not_asked", ["no_registered_agent"]);
     const { plane, base, gate } = await open(opts, connect);
     if (r.base && base && trimmed(r.base) !== trimmed(base)) return undecided("another Plane server");
     const [ws, board] = [r.workspace_slug, r.board_uuid];
     if (!agentId) {
-      if (!inForce) return answer(true, "not_asked", ["no_registered_agent"]);
       const issue = await plane.issue(r.issue_uuid, ws, board);
       return answer(!coveredByCutover(policy, issue.created_at), "not_asked", ["no_registered_agent"]);
     }
