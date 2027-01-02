@@ -1410,6 +1410,8 @@ are not prerequisites for that linkage. [Integration build flow](value-evidence-
 
 **Status (2026-12-21):** Architecture final ([spine](architecture/architecture-i19-value-evidence-2026-12-20/ARCHITECTURE-SPINE.md), AD-1..AD-9). Owner epics-and-stories kickoff sent to all eight owner PMs through the `i19-desk` project skill, which also publishes the [dashboard](https://s3.delo.sh/projects/33god/2026-12-21/i19-desk/index.html) and runs the analyze-and-decide pass every 10 minutes (Candybar `i19-desk`). Critical path: the Krebs lineage, binding and start authority contract (33GOD-195). The operator board-move prerequisite is gone: on 2026-12-21 client-portal and james-brennan were rebound to new 33god boards PORTAL and BRENNAN (old `automaticai` AAI and JIMB boards abandoned, not migrated), and client-portal-pm re-files its I-19 gateway tickets (was AAI-87/91/93/97) on PORTAL.
 
+**Status (2027-01-02):** Cost attribution works up to the session. Usage events carry the gateway's request identity (from 15:46Z on), turns carry a certified agent process and number, and Candystore certifies each request and finds its session and turn (BB-33, BB-102, MONI-8, CANDYS-96). Every Krebs dispatch and every agent start through px asks Krebs for a start decision (33GOD-208, PX-58). Next on the path to ticket totals: record which ticket a session works on (BB-103, BB-104, BB-105), then the numbers for Grafana (CANDYS-139, MONI-9). The estimate cutover stays null until attended sessions have an identity Krebs knows (33GOD-241) and new tickets are registered and estimated when created.
+
 ## I-20 Agent Lake — reproducible evidence and outcomes
 
 **Outcome.** For every participating project's recorded agent work, the operator can inspect a reproducible,
