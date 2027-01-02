@@ -10,7 +10,7 @@ import { NS_KREBS, isUuid, uuid5, workspaceOfTicket } from "../lineage/canonical
 import * as A from "../lineage/index.mjs";
 import { RELAY_AGENT, coveredByCutover, lineageView, startPolicy } from "../start/index.mjs";
 import { createRegistrar, idOf, message, reader, undecided } from "../start/register.mjs";
-import { dispatchOf, isOpen, namedTickets, saysEnough, suggestTicket, ticketReads } from "./evidence.mjs";
+import { asksForTicket, dispatchOf, isOpen, namedTickets, saysEnough, suggestTicket, ticketReads } from "./evidence.mjs";
 import { TIER1, bindIn, latestTurn, rowsOf, sessionOf, transact, turnOf } from "./index.mjs";
 import { parseBindingKey, resolveBinding } from "./resolve.mjs";
 
@@ -41,8 +41,9 @@ const TEXT = {
   ticket_unknown: "no board has that ticket",
   crank_prompt: "the last prompt carries a Crank tag, and Crank cannot ask for a new ticket; the operator has to",
   not_operator: "the last prompt was not typed by the operator, so nobody has asked for a new ticket",
+  not_asked_for: "the operator's last prompt neither asks for a ticket nor says yes to one; ask, and run this again after the answer",
   parent_not_eligible: "a ticket under that parent is only for parents the start cutover covers; bind to the parent itself, or make a ticket of its own",
-  directive_unknown: "directive_event_id is not an operator prompt of this session",
+  directive_unknown: "directive_event_id is not a prompt of this session in which the operator asked for a ticket",
   event_id_reused: "this id already answered another request",
   turn_conflict: "another prompt is already on record as this turn",
 };
@@ -92,7 +93,11 @@ function sessionProblem(s, name = "session") {
 // --- what is on record -----------------------------------------------------------
 
 const answerAt = (db, key, turn) => resolveBinding({ binding_key: key, turn }, rowsOf(db, key));
-const lastTurnOf = (db, session, { before = null, notKey = "" } = {}) => db.prepare("SELECT * FROM binding_turn_fact WHERE session = ? AND binding_key <> ? AND (? IS NULL OR submitted_at <= ?) ORDER BY submitted_at DESC, turn_seq DESC LIMIT 1").get(session, notKey, before, before) ?? null;
+/** A session's newest turn: of the process that was prompted last, the highest turn. The counter is the order, not the clock. */
+const lastTurnOf = (db, session, { before = null, notKey = "" } = {}) => db.prepare(`
+  WITH seen AS (SELECT * FROM binding_turn_fact WHERE session = ? AND binding_key <> ? AND (? IS NULL OR submitted_at <= ?))
+  SELECT * FROM seen WHERE binding_key = (SELECT binding_key FROM seen ORDER BY submitted_at DESC, turn_seq DESC LIMIT 1)
+  ORDER BY turn_seq DESC LIMIT 1`).get(session, notKey, before, before) ?? null;
 const said = (db, session, what) => Boolean(db.prepare("SELECT 1 FROM session_said WHERE session = ? AND what = ?").get(session, what));
 /** True the first time. */
 const sayOnce = (db, session, what) => db.prepare("INSERT OR IGNORE INTO session_said VALUES (?, ?)").run(session, what).changes === 1;
@@ -143,7 +148,7 @@ function followParent(db, ctx, session, cause, since = "", seen = new Set()) {
   if (seen.has(session)) return;
   seen.add(session);
   const edge = db.prepare("SELECT * FROM session_edge WHERE child = ?").get(session);
-  const turns = edge ? db.prepare("SELECT * FROM binding_turn_fact WHERE session = ? AND submitted_at >= ? ORDER BY submitted_at, turn_seq").all(session, since) : [];
+  const turns = edge ? db.prepare("SELECT * FROM binding_turn_fact WHERE session = ? AND submitted_at >= ? ORDER BY MIN(submitted_at) OVER (PARTITION BY binding_key), binding_key, turn_seq").all(session, since) : [];
   for (const t of turns) {
     const at = lastTurnOf(db, edge.parent, { before: t.submitted_at });
     const parent = at ? answerAt(db, at.binding_key, at.turn_seq) : null;
@@ -223,7 +228,7 @@ function intakeProblem(r) {
 }
 
 const DONE = { named_in_prompt: "named in the prompt", dispatch: "Krebs sent this turn out for it", resumed: "carried over from before the restart", parent: "the ticket of the session that started this one", match: "matched by Jev" };
-const clip = (title) => String(title ?? "").replace(/[\x00-\x1f\x7f<>]+/g, " ").trim().slice(0, 90);
+const clip = (title) => String(title ?? "").replace(/[\x00-\x1f\x7f<>"`]+/g, " ").trim().slice(0, 90);
 const boundLine = (t, why) => `[ticket] This session's cost goes to ${t.ref} "${clip(t.title)}" (${DONE[why]}). If the work is another ticket's, run: px bind REF`;
 
 /** The question, put once per session. Work never waits for it. */
@@ -250,7 +255,11 @@ function decideTurn(db, ctx, r, found, policy) {
   const fact = turnOf(db, key, turn);
   if (fact && fact.event_id !== r.event_id) return { answer: because("refused", INTAKE, "turn_conflict") };
   const origin = CRANK.test(r.prompt ?? "") ? "crank" : (r.origin_kind ?? "unknown");
-  if (!fact) db.prepare("INSERT INTO binding_turn_fact VALUES (?, ?, ?, ?, ?, ?, ?)").run(key, turn, session, submitted, r.event_id, origin, ctx.incarnation);
+  if (!fact) {
+    db.prepare("INSERT INTO binding_turn_fact VALUES (?, ?, ?, ?, ?, ?, ?)").run(key, turn, session, submitted, r.event_id, origin, ctx.incarnation);
+    // The words are not kept, so what px bind --new may need from them is settled here.
+    if (PERSON.has(origin) && asksForTicket(r.prompt, said(db, session, "question"))) sayOnce(db, session, `yes:${r.event_id}`);
+  }
   const evidence = { source: "hook_hub", ref: r.event_id, observed_at: submitted, turn_event_id: r.event_id };
   const newParent = r.parent && recordEdge(db, session, sessionOf(r.parent), { source: r.parent.source, ref: r.event_id, observed_at: submitted }) === "recorded";
   const inherit = () => followParent(db, ctx, session, r.event_id, newParent ? "" : submitted);
@@ -422,8 +431,7 @@ export async function sessionBind(r, opts = {}, connect) {
     const last = lastTurnOf(db, session);
     if (!last) return { answer: because("refused", BIND, "session_unknown") };
     if (r.directive_event_id != null) {
-      const by = db.prepare("SELECT origin FROM binding_turn_fact WHERE session = ? AND event_id = ?").get(session, r.directive_event_id);
-      if (!by || !PERSON.has(by.origin)) return { answer: because("refused", BIND, "directive_unknown") };
+      if (!said(db, session, `yes:${r.directive_event_id}`)) return { answer: because("refused", BIND, "directive_unknown") };
     }
     return { last };
   };
@@ -474,12 +482,16 @@ export async function sessionDirective(r, opts = {}, connect) {
   if (problem) return { response: bad(DIRECTIVE, problem) };
   try {
     assertNotATest(opts);
-    const { last, ...off } = run(opts, (db) => ({ last: lastTurnOf(db, sessionOf(r)) }));
+    const { last, yes, ...off } = run(opts, (db) => {
+      const at = lastTurnOf(db, sessionOf(r));
+      return { last: at, yes: at !== null && said(db, sessionOf(r), `yes:${at.event_id}`) };
+    });
     if (off.outcome === "unknown") undecided(off.reason);
     const no = (code) => ({ response: because("refused", DIRECTIVE, code) });
     if (!last) return no("session_unknown");
     if (last.origin.startsWith("crank")) return no("crank_prompt");
     if (!PERSON.has(last.origin)) return no("not_operator");
+    if (!yes) return no("not_asked_for");
     if (r.parent_ref != null) {
       const policy = startPolicy(opts);
       if (policy.cutover === null) return no("parent_not_eligible");

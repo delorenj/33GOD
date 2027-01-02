@@ -31,7 +31,8 @@ agent  → px bind  ──session-bind────▶   │
 5. The session that started this one has a ticket. If the parent gets one later, the child's turns from then on get it too.
 6. Jev names the closest open ticket. Until `policy.json` has a threshold that is a suggestion, kept with its
    confidence so that a threshold can be measured.
-7. Otherwise the agent is told once: bind it, ask the operator about a new ticket, or skip.
+7. Otherwise the agent is told once: bind it, ask the operator about a new ticket, or skip. A new ticket needs the
+   operator's own prompt asking for one or saying yes; a prompt with a Crank tag anywhere in it never counts.
 
 A session that gets nothing stays unattributed, which is what Candystore then reports. Nothing here creates a ticket,
 moves one, or starts work.

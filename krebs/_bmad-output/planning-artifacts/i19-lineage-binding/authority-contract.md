@@ -508,8 +508,8 @@ revision or an operation id. The writer is the relay agent, and the evidence nam
 3. **A mention never rebinds.** Once a turn has a ticket, refs in later prompts write nothing. A new verified
    Krebs dispatch is not a mention: it binds from its own turn unless a tier 1 row holds.
 4. **The same session in another process.** A resumed session has a new binding key. At its first turn without a row
-   it takes over what the earlier process's last turn resolved to, with the same source (a correction or repair is
-   carried as `explicit`) and `evidence.carried_from`. It is not matched again. `inherited` rows are not carried: the
+   it takes over what the earlier process's next turn would have resolved to, so a correction made after its last turn
+   counts. The source stays the same (a correction or repair is carried as `explicit`), with `evidence.carried_from`. It is not matched again. `inherited` rows are not carried: the
    edge is between sessions, so rule 5 gives them again.
 5. **Children.** An edge says session C was started by session P. Each turn of C takes the ticket of P's last turn
    submitted before it, written as open-ended `inherited` rows `[t, NULL)`, a new one only where the ticket
@@ -519,15 +519,16 @@ revision or an operation id. The writer is the relay agent, and the evidence nam
 6. **Correction** (`session-bind` on a session that has a ticket) starts at the turn after the last observed one.
    The current turn and the ones before it do not move.
 7. **Which evidence, in order.** The ticket named in the prompt, when a person typed it and it names exactly one open
-   ticket; then a dispatch or a launch Krebs finds in its own journal; then a verified parent; then Jev. Several
+   ticket (pasted blocks, addresses, file paths and branch names name nothing; Plane's own ticket address does); then a dispatch or a launch Krebs finds in its own journal; then a verified parent; then Jev. Several
    named tickets, or none that is open, is not a choice. Jev's answer binds only from
    `binding/policy.json` `match_threshold`, which stays `null` until it is calibrated on real sessions: until then it is a
    suggestion, and it is kept with its confidence so the threshold can be measured.
 8. **Attribution only.** Binding registers the ticket and its ancestors in the lineage (origin from Plane's
    activity, as `start` does). It never creates a ticket, never changes a state and is not a start. A ticket the
    start cutover covers must already be registered.
-9. **Who may ask for a new ticket.** Only an operator's own untagged prompt, which the directive names by its event id.
-   A Crank tag anywhere in the prompt is a no. Under a parent, only when the parent is covered by the cutover.
+9. **Who may ask for a new ticket.** Only an operator's own untagged prompt that asks for a ticket, or says yes after the
+   session was given the question. The directive names that prompt by its event id. Krebs settles it when the turn
+   arrives, because the words are not kept; what it cannot tell is a no, and the agent asks. A Crank tag anywhere in the prompt is a no. Under a parent, only when the parent is covered by the cutover.
 
 **Verbs.** All answer `{outcome: "ok" | "refused" | "unknown" | "bad_request", ...}`; `reasons` is `[{code, text}]`.
 `session` below is `harness, native_session_id`.

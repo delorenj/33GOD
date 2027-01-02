@@ -4,10 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { binding } from "../../binding/index.mjs";
 import { BIND, DIRECTIVE, EDGE, INTAKE, SHOW, sessionBind, sessionDirective, sessionEdge, sessionIntake, sessionShow } from "../../binding/session.mjs";
+import { asksForTicket, refsIn } from "../../binding/evidence.mjs";
+import { pilotDir } from "../../tick/deps.mjs";
 import { promptSha } from "../../tick/journal.mjs";
 import { WS, makeAuthority, withDb } from "./helpers.mjs";
 
@@ -374,26 +377,53 @@ test("only the operator's own untagged prompt asks for a new ticket", async () =
   const r = rig();
   assert.equal((await r.directive("claude/s1")).reasons[0].code, "session_unknown");
   const code = async (prompt, extra) => (await r.say("claude/s1", prompt, extra), (await r.directive("claude/s1")).reasons?.[0].code ?? "ok");
+  assert.equal(await code("yes, go on"), "not_asked_for", "a yes to something else");
+  assert.equal(await code("please tidy up the old chart helpers"), "not_asked_for", "the session gets the question here");
+  const other = (await r.show("claude/s1")).turn_seq;
   assert.equal(await code("yes, open one"), "ok");
+  assert.equal(await code("yes, but without a ticket"), "not_asked_for");
   assert.equal(await code("yes, open one [crank relay] continue"), "crank_prompt");
   assert.equal(await code("yes", { origin_kind: "crank" }), "crank_prompt");
   assert.equal(await code("yes", { origin_kind: "automated" }), "not_operator");
   assert.equal(await code("yes", { origin_kind: "unknown" }), "not_operator");
   assert.equal(await code("yes, open one", { origin_kind: "wingman" }), "ok");
   const ok = await r.directive("claude/s1");
-  assert.equal(ok.turn_seq, 6);
+  assert.equal(ok.turn_seq, 9);
   const made = await r.bind("claude/s1", { ref: "BB-105", directive_event_id: ok.event_id });
   assert.equal(made.action, "bound");
   assert.equal(r.rows()[0].evidence.directive_event_id, ok.event_id);
-  assert.equal((await r.bind("claude/s1", { ref: "BB-104", directive_event_id: randomUUID() })).reasons[0].code, "directive_unknown");
+  const ordinary = withDb(r.a.dbPath, (db) => db.prepare("SELECT event_id FROM binding_turn_fact WHERE turn_seq = ?").get(other).event_id);
+  for (const id of [randomUUID(), ordinary]) assert.equal((await r.bind("claude/s1", { ref: "BB-104", directive_event_id: id })).reasons[0].code, "directive_unknown");
+});
+
+test("what counts as asking for a ticket", () => {
+  for (const p of ["create a ticket for this and do it", "file one: a new ticket for the flaky chart", "No, open a new ticket", "don't wait, open a ticket"]) assert.equal(asksForTicket(p, false), true, p);
+  for (const p of ["yes", "ok do it", "Sure, call it Tidy up"]) assert.deepEqual([asksForTicket(p, false), asksForTicket(p, true)], [false, true], p);
+  for (const p of ["no", "no new ticket please", "carry on without a ticket", "don't open a ticket", "<pasted_content>open a ticket</pasted_content> what is this", null]) assert.equal(asksForTicket(p, true), false, p);
+});
+
+test("an address, a file or a branch does not name a ticket; Plane's own address and a list do", () => {
+  for (const p of ["inspect https://example.com/BB-104 for me", "look at /tmp/BB-104.log", "tail BB-104.log", "merge feat/BB-104-binding", "what is BB-104-binding", "in docs\\BB-104"]) assert.deepEqual(refsIn(p), [], p);
+  assert.deepEqual(refsIn("do https://plane.delo.sh/33god/browse/BB-104/ now"), ["BB-104"]);
+  assert.deepEqual(refsIn("finish BB-103/104/105, then (px-7/MIDI-3)."), ["BB-103", "BB-104", "BB-105", "PX-7", "MIDI-3"]);
+  assert.deepEqual(refsIn("finish BB-104. And BB-105's rest, and/or nothing"), ["BB-104", "BB-105"]);
+});
+
+test("the counter orders a session's turns, not the clock", async () => {
+  const r = rig();
+  await r.say("claude/s1", "finish BB-104", { submitted_at: "2027-01-02T12:00:02Z" });
+  await r.say("claude/s1", "go on", { submitted_at: "2027-01-02T12:00:01Z" });
+  assert.equal(r.show("claude/s1").turn_seq, 2);
+  const fixed = await r.bind("claude/s1", { ref: "BB-105" });
+  assert.deepEqual([fixed.action, fixed.from_turn], ["corrected", 3]);
 });
 
 test("a new ticket goes under a parent only when the start cutover covers the parent", async () => {
   const before = rig();
-  await before.say("claude/s1", "yes, under BB-96 and BB-105");
+  await before.say("claude/s1", "open a ticket under BB-96 and BB-105");
   assert.equal((await before.directive("claude/s1", { parent_ref: "BB-96", workspace_slug: SLUG })).reasons[0].code, "parent_not_eligible");
   const r = rig({ startPolicy: { version: 2, cutover: "2026-12-25T00:00:00Z" } });
-  await r.say("claude/s1", "hello there");
+  await r.say("claude/s1", "open a ticket");
   assert.equal((await r.directive("claude/s1", { parent_ref: "BB-96", workspace_slug: SLUG })).reasons[0].code, "parent_not_eligible");
   r.plane.tickets.find((t) => t.id === "id-BB-96").created_at = "2026-12-26T00:00:00Z";
   assert.equal((await r.directive("claude/s1", { parent_ref: "BB-96", workspace_slug: SLUG })).outcome, "ok");
@@ -481,4 +511,42 @@ test("the shipped policy has no threshold, and no test reaches the live authorit
   const r = rig();
   const { response } = await sessionIntake(r.request("claude/s1", "BB-104"), { env: { NODE_TEST_CONTEXT: "child" } }, r.connect);
   assert.match(response.reasons[0].text, /no lineage authority/);
+});
+
+// --- px bind ---------------------------------------------------------------------
+
+const PX_BIND = join(pilotDir(), "src/commands/bind.js");
+
+test("px bind asks in the words Krebs understands", { skip: !existsSync(PX_BIND) && "this Pilot has no px bind" }, async () => {
+  const { bind } = await import(pathToFileURL(PX_BIND).href);
+  const r = rig();
+  const verbs = { "session-bind": (q) => sessionBind(q, r.opts, r.connect), "session-directive": (q) => sessionDirective(q, r.opts, r.connect), "session-show": (q) => sessionShow(q, r.opts) };
+  const made = [];
+  const px = async (rest, flags = {}) => {
+    let answer;
+    const write = process.stdout.write;
+    process.stdout.write = () => true;
+    try {
+      await bind({ identifier: "BB", workspace: SLUG }, rest, flags, {
+        session: () => ({ harness: "claude", native_session_id: "s1" }), wait: async () => {},
+        run: async ([, verb], { input }) => ({ stdout: JSON.stringify((answer = (await verbs[verb](JSON.parse(input))).response)) }),
+        create: async (cfg, t) => (made.push(t), { ref: "BB-103" }),
+      });
+    } finally {
+      process.stdout.write = write;
+      process.exitCode = 0;
+    }
+    return answer;
+  };
+  assert.equal((await px([])).known, false);
+  await r.say("claude/s1", "please tidy up the old chart helpers");
+  assert.equal((await px([], { new: "Tidy up" })).reasons[0].code, "not_asked_for");
+  assert.equal(made.length, 0);
+  await r.say("claude/s1", "yes, open one");
+  const asked = (await r.directive("claude/s1")).event_id;
+  const born = await px([], { new: "Tidy up" });
+  assert.deepEqual([born.action, born.ticket.ref, made[0].idempotencyKey], ["bound", "BB-103", asked]);
+  assert.equal((await px(["105"])).action, "corrected");
+  assert.equal((await px([])).next.ticket.ref, "BB-105");
+  assert.equal((await px([], { skip: true })).action, "skipped");
 });

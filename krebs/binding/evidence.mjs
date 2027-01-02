@@ -9,13 +9,35 @@ import { defaultJournalPath, promptSha } from "../tick/journal.mjs";
 
 /** Text that came into a prompt from somewhere else. What it names, the person did not. */
 const QUOTED = /<(pasted_content|system-reminder|task-notification)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const REF = /(?<![\w-])([a-z0-9]{1,12})-(\d{1,6})(?![\w])/gi;
+const REF = /(?<![\w-])([a-z0-9]{1,12})-(\d{1,6})(?!\w|-\w|\.\w)/gi;
+/** Plane's own address of a ticket, which people paste to name it. */
+const TICKET_URL = /https?:\/\/plane\.[^\s/]+\/[^\s]*?\/browse\/([a-z0-9]{1,12}-\d{1,6})(?!\w|-\w)\S*/gi;
+/** BB-103/BB-104 and BB-103/104: several tickets, not a path. */
+const SEVERAL = /(?<!\S)["'(]*([a-z0-9]{1,12})-\d{1,6}(?:\/(?:[a-z0-9]{1,12}-)?\d{1,6})+["').,;:!?]*(?!\S)/gi;
+/** Every other word with a slash in it is an address, a file or a branch. What it is called says nothing about the work. */
+const PATH = /\S*[\\/]\S*/g;
 const MAX_REFS = 8;
 
 export const ownWords = (prompt) => String(prompt ?? "").replace(QUOTED, " ");
 
-/** Everything in the text shaped like a ticket ref, upper case, each once. */
-export const refsIn = (text) => [...new Set([...text.matchAll(REF)].filter((m) => /[a-z]/i.test(m[1])).map((m) => `${m[1].toUpperCase()}-${Number(m[2])}`))];
+/** Everything in the text that names something the way a ticket is named, upper case, each once. */
+export function refsIn(text) {
+  const plain = String(text)
+    .replace(TICKET_URL, " $1 ")
+    .replace(SEVERAL, (all, board) => ` ${all.split("/").map((part) => (part.includes("-") ? part : `${board}-${part}`)).join(" ")} `)
+    .replace(PATH, " ");
+  return [...new Set([...plain.matchAll(REF)].filter((m) => /[a-z]/i.test(m[1])).map((m) => `${m[1].toUpperCase()}-${Number(m[2])}`))];
+}
+
+const NO_TICKET = /\b(no|not|never|without|skip|don['\u2019]?t)\b[^,;.?!\n]{0,40}\btickets?\b/i;
+const WANTS_TICKET = /\b(open|create|file|make|add|raise|log|write|new)\b[^;.?!\n]{0,60}\b(ticket|issue|story)\b/i;
+const YES = /^\W*(yes|yep|yeah|yup|ya|sure|ok|okay|please do|do it|do that|go ahead|go for it|sounds good|open (it|one)|create (it|one))\b/i;
+
+/** Do these words of a person ask for a new ticket? They say so, or they say yes to the question the session was given. */
+export function asksForTicket(prompt, wasAsked) {
+  const own = ownWords(prompt);
+  return !NO_TICKET.test(own) && (WANTS_TICKET.test(own) || (wasAsked && YES.test(own)));
+}
 
 // --- Plane -----------------------------------------------------------------------
 
