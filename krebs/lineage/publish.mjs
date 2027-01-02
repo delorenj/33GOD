@@ -2,7 +2,9 @@
 //
 // Only the holder of publisher_lease publishes. A publisher takes or renews
 // the 60 s lease inside BEGIN IMMEDIATE; any other process that finds a live
-// lease returns at once. Within a workspace rows go out in revision order and
+// lease returns at once: the holder looks for new rows in the transaction that
+// lets go of the lease, so a row written meanwhile goes out with this run and
+// not with the next tick. Within a workspace rows go out in revision order and
 // the publisher stops at the first failed row, so revision 11 is never sent
 // before revision 10. Delivery is at least once: a crash after the ack and
 // before published_at is written resends that row, which consumers drop by id.
@@ -59,46 +61,56 @@ export async function publishOutbox(db, { emit, holder = newHolder(), now = () =
   const failed = [];
   let lost = false;
   try {
-    // `limit` is per workspace, so one workspace's failed backlog never starves another.
-    const workspaces = db.prepare("SELECT DISTINCT workspace_key FROM outbox WHERE published_at IS NULL ORDER BY workspace_key").all().map((r) => r.workspace_key);
+    // `limit` is per workspace and run, so one workspace's failed backlog never starves another.
+    const workspaces = db.prepare("SELECT DISTINCT workspace_key FROM outbox WHERE published_at IS NULL ORDER BY workspace_key");
     const pending = db.prepare("SELECT event_id, type, subject, ordering_key, payload, workspace_key, revision FROM outbox WHERE published_at IS NULL AND workspace_key = ? ORDER BY revision, rowid LIMIT ?");
-    const rows = workspaces.flatMap((ws) => pending.all(ws, limit));
     const stopped = new Set();
-    for (const row of rows) {
-      if (stopped.has(row.workspace_key)) continue;
-      // Renew before every send. The emitter's hard deadline is well under the lease,
-      // so a send that started under this lease finishes (or is abandoned) inside it.
-      if (!takeLease(db, holder, now(), leaseMs).held) {
-        lost = true;
-        break;
+    const waiting = () => workspaces.all().map((r) => r.workspace_key).filter((ws) => !stopped.has(ws)).map((ws) => pending.all(ws, limit));
+    let batches = waiting();
+    do {
+      const rows = batches.flat();
+      for (const row of rows) {
+        if (stopped.has(row.workspace_key)) continue;
+        // Renew before every send. The emitter's hard deadline is well under the lease,
+        // so a send that started under this lease finishes (or is abandoned) inside it.
+        if (!takeLease(db, holder, now(), leaseMs).held) {
+          lost = true;
+          break;
+        }
+        let ok = false;
+        let detail = null;
+        try {
+          const r = await emit({ ...row, payload: JSON.parse(row.payload) });
+          ok = r === undefined || r === true || r?.ok === true;
+          if (!ok) detail = r?.detail ?? "emit refused";
+        } catch (err) {
+          detail = String(err?.message ?? err).slice(0, 300);
+        }
+        if (!ok) {
+          failed.push({ event_id: row.event_id, workspace_key: row.workspace_key, revision: row.revision, detail });
+          stopped.add(row.workspace_key);
+          continue;
+        }
+        // Fence the mark: only a publisher that still holds a live lease records published_at.
+        const marked = tx(db, () => {
+          const l = db.prepare("SELECT holder, expires_at FROM publisher_lease WHERE id = 1").get();
+          if (!l || l.holder !== holder || Date.parse(l.expires_at) <= now()) return false;
+          db.prepare("UPDATE outbox SET published_at = ? WHERE event_id = ? AND published_at IS NULL").run(new Date(now()).toISOString(), row.event_id);
+          return true;
+        });
+        sent.push(row.event_id);
+        if (!marked) {
+          lost = true;
+          break;
+        }
       }
-      let ok = false;
-      let detail = null;
-      try {
-        const r = await emit({ ...row, payload: JSON.parse(row.payload) });
-        ok = r === undefined || r === true || r?.ok === true;
-        if (!ok) detail = r?.detail ?? "emit refused";
-      } catch (err) {
-        detail = String(err?.message ?? err).slice(0, 300);
-      }
-      if (!ok) {
-        failed.push({ event_id: row.event_id, workspace_key: row.workspace_key, revision: row.revision, detail });
-        stopped.add(row.workspace_key);
-        continue;
-      }
-      // Fence the mark: only a publisher that still holds a live lease records published_at.
-      const marked = tx(db, () => {
-        const l = db.prepare("SELECT holder, expires_at FROM publisher_lease WHERE id = 1").get();
-        if (!l || l.holder !== holder || Date.parse(l.expires_at) <= now()) return false;
-        db.prepare("UPDATE outbox SET published_at = ? WHERE event_id = ? AND published_at IS NULL").run(new Date(now()).toISOString(), row.event_id);
-        return true;
+      for (const batch of batches) if (batch.length >= limit) stopped.add(batch[0].workspace_key);
+      batches = lost ? [] : tx(db, () => {
+        const more = waiting();
+        if (!more.length) db.prepare("DELETE FROM publisher_lease WHERE id = 1 AND holder = ?").run(holder);
+        return more;
       });
-      sent.push(row.event_id);
-      if (!marked) {
-        lost = true;
-        break;
-      }
-    }
+    } while (batches.length);
   } finally {
     if (!lost) releaseLease(db, holder);
   }

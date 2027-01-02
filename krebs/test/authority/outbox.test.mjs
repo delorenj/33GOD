@@ -58,6 +58,26 @@ test("V09 an ack lost to a crash resends the same id; the consumer keeps one", a
   assert.equal(countRows(a.dbPath, "outbox", "published_at IS NULL"), 0);
 });
 
+test("a row written while another publisher holds the lease goes out with that publisher's run", async () => {
+  const a = makeAuthority();
+  a.create("R");
+  let late;
+  const out = await A.publish({}, {
+    ...a.opts,
+    emit: async () => {
+      if (!late) {
+        a.create("S", "R");
+        late = await A.publish({}, { ...a.opts, emit: async () => assert.fail("the lease is not theirs") });
+      }
+      return { ok: true };
+    },
+  });
+  assert.equal(late.status, "leased");
+  assert.deepEqual([out.status, out.sent], ["ok", 4]);
+  assert.equal(countRows(a.dbPath, "outbox", "published_at IS NULL"), 0);
+  assert.equal(countRows(a.dbPath, "publisher_lease"), 0, "and lets go of the lease");
+});
+
 test("V30 two publishers start together and revision 10 fails: one holds the lease, 11 is never sent before 10", async () => {
   const a = makeAuthority();
   a.create("R");

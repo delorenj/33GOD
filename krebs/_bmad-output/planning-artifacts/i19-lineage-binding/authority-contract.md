@@ -375,7 +375,8 @@ every ticket that entered a started-group state since its last pass and treats a
 
 Delivery: `krebs authority publish` sends unpublished outbox rows through `bb emit --strict --ack` and marks
 `published_at` on ack. Only the holder of `publisher_lease` publishes: a publisher takes or renews the lease
-(60 s) inside `BEGIN IMMEDIATE`, and any other process that finds a live lease returns at once. Within a
+(60 s) inside `BEGIN IMMEDIATE`, and any other process that finds a live lease returns at once. The holder
+looks for new rows in the transaction that lets go of the lease, so it also sends theirs. Within a
 workspace rows go out in revision order, and the publisher stops at the first failed row, so revision 11 is
 never sent before revision 10. A crash after Bloodbank acks but before `published_at` is written resends that
 row once more, which consumers drop by `id`. `publish` runs at the end of every committing CLI call and at the
