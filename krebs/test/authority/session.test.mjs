@@ -397,16 +397,34 @@ test("only the operator's own untagged prompt asks for a new ticket", async () =
 });
 
 test("what counts as asking for a ticket", () => {
-  for (const p of ["create a ticket for this and do it", "file one: a new ticket for the flaky chart", "No, open a new ticket", "don't wait, open a ticket"]) assert.equal(asksForTicket(p, false), true, p);
+  for (const p of ["create a ticket for this and do it", "file a new ticket for the flaky chart", "No, open a new ticket", "don't wait, open a ticket", "can you make a follow-up ticket?", "Could you track this as an issue?", "ok go ahead and open one ticket under BB-96"]) assert.equal(asksForTicket(p, false), true, p);
   for (const p of ["yes", "ok do it", "Sure, call it Tidy up"]) assert.deepEqual([asksForTicket(p, false), asksForTicket(p, true)], [false, true], p);
-  for (const p of ["no", "no new ticket please", "carry on without a ticket", "don't open a ticket", "<pasted_content>open a ticket</pasted_content> what is this", null]) assert.equal(asksForTicket(p, true), false, p);
+  for (const p of ["no", "no new ticket please", "carry on without a ticket", "don't open a ticket", "Do not create an issue", "yes, but do not file an issue", "<pasted_content>open a ticket</pasted_content> what is this", null]) assert.equal(asksForTicket(p, true), false, p);
+  for (const p of ["Create a fix for the existing ticket BB-123", "open the ticket and read it", "why did you open a ticket for this?", "add a ticket column to the table", "the button that should create a ticket is broken", "create tickets from recordings faster", "Do not open a new story", "write a story about it"]) assert.equal(asksForTicket(p, false), false, p);
+});
+
+test("a yes counts just after the agent was told to ask, and px bind --new without one tells it to", async () => {
+  const r = rig();
+  await r.say("claude/s1", "please tidy up the old chart helpers");
+  for (let n = 0; n < 4; n += 1) await r.say("claude/s1", "ok, go on with the next helper");
+  assert.equal((await r.directive("claude/s1")).reasons[0].code, "not_asked_for", "the question was put too long ago");
+  await r.say("claude/s1", "yes");
+  assert.equal((await r.directive("claude/s1")).outcome, "ok");
 });
 
 test("an address, a file or a branch does not name a ticket; Plane's own address and a list do", () => {
   for (const p of ["inspect https://example.com/BB-104 for me", "look at /tmp/BB-104.log", "tail BB-104.log", "merge feat/BB-104-binding", "what is BB-104-binding", "in docs\\BB-104"]) assert.deepEqual(refsIn(p), [], p);
   assert.deepEqual(refsIn("do https://plane.delo.sh/33god/browse/BB-104/ now"), ["BB-104"]);
   assert.deepEqual(refsIn("finish BB-103/104/105, then (px-7/MIDI-3)."), ["BB-103", "BB-104", "BB-105", "PX-7", "MIDI-3"]);
+  assert.deepEqual(refsIn("Fix BB-123.Thanks"), ["BB-123"]);
   assert.deepEqual(refsIn("finish BB-104. And BB-105's rest, and/or nothing"), ["BB-104", "BB-105"]);
+});
+
+test("a prompt of one endless word is read in no time", () => {
+  const began = performance.now();
+  for (const word of ["a", "BB-1/", "https://plane.a", "("]) refsIn(word.repeat(Math.ceil(65_536 / word.length)));
+  asksForTicket("please ".repeat(9_000), true);
+  assert.ok(performance.now() - began < 500, `${performance.now() - began} ms`);
 });
 
 test("the counter orders a session's turns, not the clock", async () => {

@@ -101,6 +101,8 @@ const lastTurnOf = (db, session, { before = null, notKey = "" } = {}) => db.prep
 const said = (db, session, what) => Boolean(db.prepare("SELECT 1 FROM session_said WHERE session = ? AND what = ?").get(session, what));
 /** True the first time. */
 const sayOnce = (db, session, what) => db.prepare("INSERT OR IGNORE INTO session_said VALUES (?, ?)").run(session, what).changes === 1;
+/** Was the agent told to ask for a new ticket just before this turn? The line can reach it a prompt late, and it may ask a prompt later. */
+const askedBefore = (db, session, key, turn) => db.prepare("SELECT event_id FROM binding_turn_fact WHERE binding_key = ? AND turn_seq BETWEEN ? AND ?").all(key, turn - 3, turn - 1).some((t) => said(db, session, `question:${t.event_id}`));
 
 function ticketOf(db, ticketKey) {
   if (!ticketKey) return null;
@@ -258,7 +260,7 @@ function decideTurn(db, ctx, r, found, policy) {
   if (!fact) {
     db.prepare("INSERT INTO binding_turn_fact VALUES (?, ?, ?, ?, ?, ?, ?)").run(key, turn, session, submitted, r.event_id, origin, ctx.incarnation);
     // The words are not kept, so what px bind --new may need from them is settled here.
-    if (PERSON.has(origin) && asksForTicket(r.prompt, said(db, session, "question"))) sayOnce(db, session, `yes:${r.event_id}`);
+    if (PERSON.has(origin) && asksForTicket(r.prompt, askedBefore(db, session, key, turn))) sayOnce(db, session, `yes:${r.event_id}`);
   }
   const evidence = { source: "hook_hub", ref: r.event_id, observed_at: submitted, turn_event_id: r.event_id };
   const newParent = r.parent && recordEdge(db, session, sessionOf(r.parent), { source: r.parent.source, ref: r.event_id, observed_at: submitted }) === "recorded";
@@ -326,6 +328,7 @@ function decideTurn(db, ctx, r, found, policy) {
     if (write(ticket, "match", { confidence: suggestion.confidence, threshold: policy.match_threshold, policy_version: policy.version }).outcome === "committed") return bound("bound", "match");
   }
   sayOnce(db, session, "question");
+  sayOnce(db, session, `question:${r.event_id}`);
   return finish("ask", closed.length ? "named_ticket_closed" : why, { suggestion, line: askLine({ named: closed, suggestion, board: r.board }) });
 }
 
@@ -484,7 +487,10 @@ export async function sessionDirective(r, opts = {}, connect) {
     assertNotATest(opts);
     const { last, yes, ...off } = run(opts, (db) => {
       const at = lastTurnOf(db, sessionOf(r));
-      return { last: at, yes: at !== null && said(db, sessionOf(r), `yes:${at.event_id}`) };
+      const agreed = at !== null && said(db, sessionOf(r), `yes:${at.event_id}`);
+      // The refusal below tells the agent to ask, so a yes to the next prompts counts.
+      if (at && !agreed) sayOnce(db, sessionOf(r), `question:${at.event_id}`);
+      return { last: at, yes: agreed };
     });
     if (off.outcome === "unknown") undecided(off.reason);
     const no = (code) => ({ response: because("refused", DIRECTIVE, code) });

@@ -526,8 +526,8 @@ revision or an operation id. The writer is the relay agent, and the evidence nam
 8. **Attribution only.** Binding registers the ticket and its ancestors in the lineage (origin from Plane's
    activity, as `start` does). It never creates a ticket, never changes a state and is not a start. A ticket the
    start cutover covers must already be registered.
-9. **Who may ask for a new ticket.** Only an operator's own untagged prompt that asks for a ticket, or says yes after the
-   session was given the question. The directive names that prompt by its event id. Krebs settles it when the turn
+9. **Who may ask for a new ticket.** Only an operator's own untagged prompt that asks for a ticket, or says yes within
+   three turns after the agent was told to ask. The directive names that prompt by its event id. Krebs settles it when the turn
    arrives, because the words are not kept; what it cannot tell is a no, and the agent asks. A Crank tag anywhere in the prompt is a no. Under a parent, only when the parent is covered by the cutover.
 
 **Verbs.** All answer `{outcome: "ok" | "refused" | "unknown" | "bad_request", ...}`; `reasons` is `[{code, text}]`.
