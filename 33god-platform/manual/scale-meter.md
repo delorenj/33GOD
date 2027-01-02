@@ -80,7 +80,7 @@ Evidence column format: map row id; where it lives or how it was proved. All row
 | 2 | `███` | Memory | 33GOD | live | `memory` |
 | 3 | `██` | Candystore | Memory | live | `candystore`; `candystore/candystore/ingest.py` `SUBSCRIBE_TOPIC bloodbank.evt.>`. **Code wins:** the map says FastAPI, the code is a Python stdlib `http.server` (`main.py:9`) |
 | 3 | `██` | Enricher | Memory | live | `enricher`; durable `enricher-events`, deliverPolicy `new` |
-| 3 | `██` | Hindsight | Memory | live | `hindsight`; `api.hs.delo.sh` healthy |
+| 3 | `██` | Hindsight | Memory | live | `hindsight`; `api-hs.delo.sh` healthy |
 | 2 | `███` | Candybar | 33GOD | live | `clock`; `candybar.delo.sh/healthz` 200; own repo |
 | 3 | `██` | heartbeat + dispatcher + api | Candybar | live | `cb-heartbeat`; consumer `candybar-dispatcher-ticks` |
 | 3 | `██` | executor | Candybar | live | `cb-executor`; `candybar-executor.service` |

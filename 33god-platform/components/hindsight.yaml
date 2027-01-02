@@ -36,7 +36,7 @@ tech:
 - hindsight
 - litellm
 - postgres
-runtime: docker stack, API https://api.hs.delo.sh
+runtime: docker stack, API https://api-hs.delo.sh
 relations:
 - to: aai-gateway
   kind: routes-llm-via

@@ -50,7 +50,7 @@ specs, templates, CLIs, and agent bundles are first-class.
 | **[Pipeline MCP Hub](mcp-hub/)** | Hosted MCP endpoint | Fronts many tool domains behind three tools (`list_domains`, `list_domain_tools`, `call_domain_tool`) so agents aren't flooded with schemas. Served at `https://mcp.delo.sh/mcp`. |
 | **[Candybar](candybar/)**     | Optional desktop/web | Service registry hub and topology visualization. Real-time service health, event flows, and system architecture.                      |
 | **Skillex** (`~/code/skillex`) | External registry   | Skill registry and distribution — one source of truth for skills across the stack.                                                   |
-| **Hindsight** (`~/.agents`)   | External service     | Persistent agent memory. Recall, retain, reflect, with per-project banks. API at `https://api.hs.delo.sh`.                            |
+| **Hindsight** (`~/.agents`)   | External service     | Persistent agent memory. Recall, retain, reflect, with per-project banks. API at `https://api-hs.delo.sh`.                            |
 | **HeyMa** (`~/code/HeyMa`)    | Optional service     | Voice interface. WhisperLiveKit transcription plus ElevenLabs text-to-speech, with Chrome extension support.                          |
 
 Skillex, Hindsight, and HeyMa live outside this checkout; their manifests point

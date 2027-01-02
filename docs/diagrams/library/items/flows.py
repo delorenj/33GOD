@@ -101,7 +101,7 @@ def flow_durable(x=0, y=0):
 
 
 def flow_memory(x=0, y=0):
-    return _flow_unit(x, y, "memory", "recall / retain", "api.hs.delo.sh",
+    return _flow_unit(x, y, "memory", "recall / retain", "api-hs.delo.sh",
                       "Agent", "Hindsight", "Memory · advisory",
                       "Advisory. Not ticket authority.", both=True)
 

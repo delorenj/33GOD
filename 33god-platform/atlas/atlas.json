@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "registry_digest": "f0467aa3db1fb1c1a68be7abcc1675078e4879159c366d958a02f6f3e25524ed",
+  "registry_digest": "d5d8d4f24aa4aa581e0cd6341de8bdc4a49719b05a789fce2af89a930ae0dc87",
   "system": {
     "id": "33god",
     "name": "33GOD",
@@ -1062,7 +1062,7 @@
         "litellm",
         "postgres"
       ],
-      "runtime": "docker stack, API https://api.hs.delo.sh",
+      "runtime": "docker stack, API https://api-hs.delo.sh",
       "public_card": {
         "title": "Persistent Memory",
         "promise": "Recall, retain, and journal agent work across sessions."
@@ -3133,7 +3133,7 @@
       "from": "infra-doctor",
       "to": "hindsight",
       "kind": "calls",
-      "via": "HTTPS probe api.hs.delo.sh/health"
+      "via": "HTTPS probe api-hs.delo.sh/health"
     },
     {
       "from": "infra-doctor",

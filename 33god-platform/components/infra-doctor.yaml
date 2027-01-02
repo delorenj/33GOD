@@ -29,9 +29,9 @@ relations:
   anchor: 'url: https://n8n.delo.sh/healthz'
 - to: hindsight
   kind: calls
-  via: HTTPS probe api.hs.delo.sh/health
+  via: HTTPS probe api-hs.delo.sh/health
   evidence: ~/.config/infra-doctor/probes.yaml:28
-  anchor: 'url: https://api.hs.delo.sh/health'
+  anchor: 'url: https://api-hs.delo.sh/health'
 - to: aai-gateway
   kind: calls
   via: HTTPS probe api.automaticai.io/api/status
